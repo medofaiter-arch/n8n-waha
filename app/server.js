@@ -167,7 +167,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v136-rules';
+const BUILD = 'v137-cldr';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -179,6 +179,7 @@ pool.on('error', (e) => console.error('[db] idle error', e.message));
 
 async function init() {
   loadEmojiVersions().catch(() => {});
+  loadCldrAnnotations().catch(() => {});
   console.log('[db] connecting, DATABASE_URL length ' + DB.length + ', ssl=require');
   await pool.query('create table if not exists messages (id bigserial primary key, chat_id text not null, role text not null, content text not null, created_at timestamptz default now())');
   await pool.query('create index if not exists messages_chat_idx on messages (chat_id, id desc)');
@@ -1160,6 +1161,47 @@ async function loadEmojiVersions() {
     if (m.size > 500) { EMOJI_VER = m; console.log('[emoji] version table loaded: ' + m.size); }
     else console.log('[emoji] version table too small: ' + m.size);
   } catch (e) { console.log('[emoji] version table failed: ' + e.message); }
+}
+// ===== v137: أسماء ومعاني الإيموجي بالعربي من CLDR (Unicode) =====
+let CLDR = null;
+const CLDR_URL = 'https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json/cldr-annotations-full/annotations/ar/annotations.json';
+async function loadCldrAnnotations() {
+  try {
+    const r = await fetch(CLDR_URL, { signal: AbortSignal.timeout(20000) });
+    if (!r.ok) throw new Error('http ' + r.status);
+    const j = await r.json();
+    const src = (j.annotations && j.annotations.annotations) || {};
+    const m = new Map();
+    for (const em of Object.keys(src)) {
+      const v = src[em] || {};
+      const def = Array.isArray(v.default) ? v.default : [];
+      const tts = Array.isArray(v.tts) ? v.tts : [];
+      const name = tts[0] || def.slice().sort((a, b) => String(b).length - String(a).length)[0] || '';
+      const kw = def.filter((w) => w && w !== name).slice(0, 5);
+      if (name || kw.length) m.set(String(em).replace(/[\uFE0F\u200D]/g, ''), { name: String(name), kw: kw.map(String) });
+    }
+    if (m.size > 500) { CLDR = m; console.log('[cldr] arabic annotations loaded: ' + m.size); }
+    else console.log('[cldr] annotations too small: ' + m.size);
+  } catch (e) { console.log('[cldr] annotations failed: ' + e.message); }
+}
+function emojiGloss(text) {
+  if (!CLDR) return [];
+  const out = [];
+  const seen = new Set();
+  for (const c of graphemes(text)) {
+    if (!isEmojiCluster(c)) continue;
+    const core = emojiCore(c);
+    if (!core || seen.has(core)) continue;
+    seen.add(core);
+    const g = CLDR.get(core);
+    if (g) out.push({ emoji: core, name: g.name, kw: g.kw });
+  }
+  return out;
+}
+function glossLine(text) {
+  const g = emojiGloss(text);
+  if (!g.length) return '';
+  return g.map((x) => x.emoji + ' = ' + (x.name || 'إيموجي') + (x.kw.length ? ' (' + x.kw.slice(0, 4).join('، ') + ')' : '')).join(' | ');
 }
 function emojiTooNew(core) {
   if (EMOJI_VER) { const v = EMOJI_VER.get(core); return typeof v === 'number' && v > EMOJI_VER_MAX; }
