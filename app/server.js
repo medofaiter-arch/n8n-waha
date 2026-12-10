@@ -76,7 +76,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v89-chathist';
+const BUILD = 'v90-gemretry';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1473,24 +1473,22 @@ function cleanModelText(j) {
 }
 async function geminiCall(sys, user, maxTok, tag) {
   const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent';
-  const build = (withThinking) => {
-    const g = { maxOutputTokens: maxTok || 2500, temperature: 0.2 };
-    if (withThinking) g.thinkingConfig = { thinkingBudget: 0 };
-    return JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: g });
-  };
-  const send = async (withThinking) => {
-    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY }, body: build(withThinking) });
+  const body = JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { maxOutputTokens: maxTok || 2500, temperature: 0.2 } });
+  const send = async () => {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY }, body });
     const j = await r.json().catch(() => ({}));
     return { r, j };
   };
-  let { r, j } = await send(true);
-  if (r.status === 400) {
-    console.log('[gemini] 400 with thinkingConfig -> retry without (' + (tag || '') + ') body=' + JSON.stringify(j).slice(0, 160));
-    ({ r, j } = await send(false));
+  let { r, j } = await send();
+  for (const wait of [1200, 2600]) {
+    if (r.status !== 503 && r.status !== 429 && r.status !== 500) break;
+    console.log('[gemini] busy ' + r.status + ' -> retry in ' + wait + 'ms (' + (tag || '') + ')');
+    await new Promise((res) => setTimeout(res, wait));
+    ({ r, j } = await send());
   }
   const fr = (j.candidates && j.candidates[0] && j.candidates[0].finishReason) || 'none';
   const text = cleanModelText(j);
-  if (!text) console.log('[gemini] empty tag=' + (tag || '') + ' status=' + r.status + ' finish=' + fr + ' body=' + JSON.stringify(j).slice(0, 300));
+  if (!text) console.log('[gemini] empty tag=' + (tag || '') + ' status=' + r.status + ' finish=' + fr + ' body=' + JSON.stringify(j).slice(0, 240));
   else if (fr !== 'STOP') console.log('[gemini] tag=' + (tag || '') + ' finish=' + fr + ' chars=' + text.length);
   return { text, finishReason: fr, status: r.status };
 }
