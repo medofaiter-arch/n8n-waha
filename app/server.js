@@ -27,6 +27,12 @@ const SELF_CHAT_ONLY = String(process.env.SELF_CHAT_ONLY || '').trim() === '1';
 // نافذة النشاط: طول ما هو بيبعت أي رسالة في أي شات، مفيش رد تلقائي خالص.
 const WINDOW_MS = Number(process.env.ACTIVITY_WINDOW_MS || 8 * 60 * 1000);
 const IDENTITY = 'السلام عليكم، أنا خالد، المساعد الشخصي لمحمد شريف إسماعيل.';
+// قائمة حظر ثابتة في الكود — مفيش أمر ولا إعداد يقدر يشيلها. الأرقام دي اتكلمت بالغلط كتجربة.
+const BLOCKED_NUMBERS = new Set(['201000000009', '201000000010', '201000000011']);
+function blockedChat(chatId) {
+  const n = String(chatId || '').split('@')[0].replace(/\D/g, '');
+  return BLOCKED_NUMBERS.has(n);
+}
 
 // هويات محمد على واتساب: الرقم (@c.us) والـLID (@lid) اللي واتساب بيستخدمه في النسخ الجديدة
 const OWN_IDS = new Set([OWN]);
@@ -47,7 +53,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v22-sendgate';
+const BUILD = 'v23-hardblock';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -100,6 +106,7 @@ async function recordOutbox(chatId, text, blocked, reason) {
   console.log((blocked ? '[blocked] ' : '[sim] ') + chatId + ' | ' + (reason || '') + ' | ' + String(text).slice(0, 100).replace(/\n/g, ' | '));
 }
 async function send(chatId, text) {
+  if (blockedChat(chatId)) { await recordOutbox(chatId, text, true, 'BLOCKED NUMBER (hardcoded)'); console.log('[blocked] hardcoded blocklist refused send to ' + chatId); return false; }
   if ((await getSetting('paused', '0')) === '1') { await recordOutbox(chatId, text, true, 'paused'); return false; }
   if ((await getSetting('simulate', '0')) === '1') { await recordOutbox(chatId, text, false, 'simulate'); return false; }
   if (!(await heWroteBefore(chatId))) { await recordOutbox(chatId, text, true, 'no prior fromMe message in this chat'); return false; }
@@ -824,6 +831,18 @@ const server = http.createServer(async (req, res) => {
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify(info));
+    }
+    if (req.method === 'POST' && url.pathname === '/admin/testsend') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      let raw = '';
+      for await (const chunk of req) raw += chunk;
+      let spec = {};
+      try { spec = JSON.parse(raw || '{}'); } catch (e) {}
+      const to = String(spec.to || '');
+      const txt = String(spec.text || 'اختبار');
+      const sent = await send(to, txt);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ to, sent, blocked_number: blockedChat(to), simulate: await getSetting('simulate', '0'), paused: await getSetting('paused', '0') }));
     }
     if (url.pathname === '/admin/outbox') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
