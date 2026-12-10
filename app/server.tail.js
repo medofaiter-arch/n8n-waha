@@ -1,3 +1,12 @@
+      }).filter((x) => x.title && x.url);
+    }
+  }
+  if (!list.length) { console.log('[news] no results'); return null; }
+  const NEWS_JUNK = /(youtube\.com|youtu\.be|facebook\.com|instagram\.com|tiktok\.com|pinterest\.|quora\.com|threads\.net|x\.com)/i;
+  const NEWS_SEC = /\/(?:category|categories|section|sections|tag|tags)\//i;
+  list = list.filter((x) => !NEWS_JUNK.test(x.url) && !NEWS_SEC.test(x.url));
+  const uSeen = new Set();
+  list = list.filter((x) => { if (uSeen.has(x.url)) return false; uSeen.add(x.url); return true; });
   if (list.length < 3) { console.log('[news] too few clean news items (' + list.length + ') -> general deep search'); return null; }
   const newsScore = (x) => Math.round(tierOf(x.url).score * 0.35 + recencyScore(x.when) * 0.65);
   list = list.map((x) => Object.assign({}, x, { tier: tierOf(x.url).tier, weak: tierOf(x.url).weak, score: newsScore(x) }));
@@ -1765,7 +1774,8 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/admin/imagine') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const q = String(url.searchParams.get('q') || 'قمر فوق القاهرة');
-      const u = 'https://image.pollinations.ai/prompt/' + encodeURIComponent(q) + '?width=768&height=768&nologo=true';
+      const seed = Math.floor(Math.random() * 1e9);
+      const u = 'https://image.pollinations.ai/prompt/' + encodeURIComponent(q) + '?width=768&height=768&nologo=true&model=flux&seed=' + seed;
       let sent = null;
       if (url.searchParams.get('send') === '1') sent = await sendFileUrl(selfChatId(), u, 'image.jpg', 'image/jpeg', q);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
