@@ -60,7 +60,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v56-liveprice';
+const BUILD = 'v57-pricemulti';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1283,6 +1283,24 @@ function looksLikePriceQuestion(t) {
   if (!hasAsset) return false;
   return /(سعر|بكام|بكم|كام|اسعار|صرف|يساوي|تساوي|بقى|بقت|عامل|دلوقتي|النهارده|اليوم|حاليا|الان)/.test(n);
 }
+// سعر العملة الرقمية بالدولار: CoinGecko الأول، وبعده Binance وبعده Coinbase
+const COIN_SYMS = { bitcoin: 'BTCUSDT', ethereum: 'ETHUSDT', solana: 'SOLUSDT', dogecoin: 'DOGEUSDT', ripple: 'XRPUSDT', binancecoin: 'BNBUSDT' };
+async function cryptoUsd(coinId) {
+  const j = await fetchJson('https://api.coingecko.com/api/v3/simple/price?ids=' + coinId + '&vs_currencies=usd,egp', 9000);
+  const p = j && j[coinId];
+  if (p && p.usd) return { usd: Number(p.usd), egp: p.egp ? Number(p.egp) : null, via: 'CoinGecko' };
+  console.log('[price] coingecko miss for ' + coinId + ', trying binance/coinbase');
+  const sym = COIN_SYMS[coinId];
+  if (!sym) return null;
+  const b = await fetchJson('https://api.binance.com/api/v3/ticker/price?symbol=' + sym, 9000);
+  const px = b && Number(b.price);
+  if (px) return { usd: px, egp: null, via: 'Binance' };
+  const c = await fetchJson('https://api.coinbase.com/v2/prices/' + sym.replace('USDT', '') + '-USD/spot', 9000);
+  const cp = c && c.data && Number(c.data.amount);
+  if (cp) return { usd: cp, egp: null, via: 'Coinbase' };
+  return null;
+}
+
 // بيرجع نص الرد لو جاب رقم لحظي، أو null لو الواجهة وقعت (ساعتها نرجع للبحث)
 async function livePrice(text, cid) {
   const n = norm(text);
@@ -1292,11 +1310,16 @@ async function livePrice(text, cid) {
   const base = fx ? fx[1] : 'USD';
   const now = cairoStamp(Date.now());
   if (coin) {
-    const j = await fetchJson('https://api.coingecko.com/api/v3/simple/price?ids=' + coin[1] + '&vs_currencies=usd,egp', 9000);
-    const p = j && j[coin[1]];
-    if (!p || !p.usd) { console.log('[price] coingecko failed for ' + coin[1]); return null; }
-    await audit(cid, String(text).slice(0, 200), 'live_price', 'coingecko ' + coin[1]);
-    return 'سعر ' + coin[0] + ' دلوقتي ' + fmtNum(p.usd) + ' دولار' + (p.egp ? ' (حوالي ' + fmtNum(p.egp) + ' جنيه)' : '') + '.\nرقم لحظي من CoinGecko — وقت القراءة ' + now + ' بتوقيت القاهرة.';
+    const p = await cryptoUsd(coin[1]);
+    if (!p) { console.log('[price] all crypto sources failed for ' + coin[1]); return null; }
+    let egp = p.egp;
+    if (!egp) {
+      const er0 = await fetchJson('https://open.er-api.com/v6/latest/USD', 9000);
+      const r0 = er0 && er0.rates && Number(er0.rates.EGP);
+      if (r0) egp = p.usd * r0;
+    }
+    await audit(cid, String(text).slice(0, 200), 'live_price', p.via + ' ' + coin[1]);
+    return 'سعر ' + coin[0] + ' دلوقتي ' + fmtNum(p.usd) + ' دولار' + (egp ? ' (حوالي ' + fmtNum(Math.round(egp)) + ' جنيه)' : '') + '.\nرقم لحظي من ' + p.via + ' — وقت القراءة ' + now + ' بتوقيت القاهرة.';
   }
   if (metal) {
     const metalAr = metal === 'SI=F' ? 'الفضة' : 'الذهب';
