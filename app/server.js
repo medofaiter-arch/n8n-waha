@@ -56,7 +56,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v34-audit';
+const BUILD = 'v35-spacing';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -355,7 +355,7 @@ async function askGemini(chatId, text, mode) {
     'ولو سأل عن حاجة مش من قدراتك: قول إنها مش متاحة عندك، جملة واحدة من غير لفة ولا اعتذار طويل. متوعدش بحاجة هتعملها بعدين.',
     'متعرفش مواعيده ولا أسعاره ولا تفاصيل شغله، ولو سألك عنها قول مش عارف واسأله هو.',
     'مبتفتحش روابط ولا بتنفذ حاجة بره واتساب، ومبتبعتش لحد من نفسك.',
-    'عربي مصري بس، ومتستخدمش أي حروف من لغات تانية.',
+    'عربي مصري بس، ومتستخدمش أي حروف من لغات تانية، ومتكتبش مسافة جوه الكلمة (اكتب «بقرأ» مش «ب قرأ»).',
     'قواعد إضافية من محمد (نفّذها زي ما هي، واللي فوق أهم):',
     rules,
   ].filter(Boolean).join('\n');
@@ -397,7 +397,7 @@ async function askGemini(chatId, text, mode) {
   const j = await res.json();
   const out = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map((p) => p.text).filter(Boolean).join(' ').trim();
   if (!out) throw new Error('gemini empty: ' + JSON.stringify(j).slice(0, 300));
-  return fixScript(out);
+  return fixArabicSpacing(fixScript(out));
 }
 
 function stripOwnerIntro(t) {
@@ -628,6 +628,10 @@ const HEB_MAP = { 'א':'ا','ב':'ب','ג':'ج','ד':'د','ה':'ه','ו':'و','�
 function fixScript(s) {
   return String(s || '').replace(/[\u0590-\u05FF]/g, (c) => HEB_MAP[c] || '');
 }
+// ب/ل الملزوقة بالكلمة بتطلع من الموديل أحيانًا مفصولة بمسافة: «ب قرأ» بدل «بقرأ»
+function fixArabicSpacing(s) {
+  return String(s || '').replace(/(^|[\s«"(])([بل])\s+([\u0621-\u064A]{3,})/g, '$1$2$3');
+}
 
 async function learnGroup(groupId, name, size) {
   if (!groupId) return;
@@ -816,7 +820,7 @@ async function composeDraft(incoming) {
     body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: String(incoming) }] }], generationConfig: { maxOutputTokens: 300, temperature: 0.4 } }),
   });
   const j = await res.json();
-  let out = fixScript((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map((x) => x.text).filter(Boolean).join(' ').trim());
+  let out = fixArabicSpacing(fixScript((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map((x) => x.text).filter(Boolean).join(' ').trim()));
   if (!out) return null;
   if (PROMISE_RE.test(out) || /\d{7,}/.test(out)) {
     console.log('[draft] promise or number in draft, falling back to canned');
