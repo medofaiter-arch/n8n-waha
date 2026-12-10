@@ -47,7 +47,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v16-selfping';
+const BUILD = 'v18-intent';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -235,8 +235,18 @@ async function rulesList() {
 }
 async function askGemini(chatId, text, autoMode) {
   const rules = (await rulesList()).join('\n') || '(مفيش)';
-  const sys = [
-    autoMode ? 'إنت بترد على شخص بيكلم محمد مش على محمد نفسه. سطر الترحيب بيتكتب تلقائيًا قبلك، فمتكتبش تحية ولا تعرّف بنفسك تاني، كمّل الرد على طول في سطرين بالكتير.' : null,
+  const autoSys = [
+    'إنت خالد، المساعد الشخصي لمحمد شريف إسماعيل، وبترد على واتساب بالنيابة عنه.',
+    'مهمتك ترد على اللي بيكلمه رد مفيد ومختصر، زي مساعد شخصي محترم بيعرف شغله. رد على السؤال نفسه.',
+    'سطر الترحيب بيتكتب تلقائيًا قبلك في أول رسالة، فمتكتبش تحية ولا تعرّف بنفسك تاني، كمّل على طول.',
+    'لو الرسالة فيها فلوس أو دفع أو التزام أو وعد أو موعد ملزم أو بيانات شخصية، متوافقش ومتقولش إنك هتبعت: قول إن ده محمد هو اللي هيرد عليه بنفسه.',
+    'متقولش أبدًا إنك بعتت أو بلّغت حد حاجة. إنت بترد في الشات ده بس.',
+    'متقولش إنك مش قادر تبعت رسايل ولا تحكي عن نفسك كبوت — إنت بتساعد هنا وخلاص.',
+    'رد بالمصري، جملة أو اتنين، من غير مقدمات.',
+    'قواعد إضافية من محمد (نفّذها زي ما هي، واللي فوق أهم):',
+    rules,
+  ].filter(Boolean).join('\n');
+  const sys = autoMode ? autoSys : [
     'انت المساعد الشخصي لصاحب هذا الرقم على واتساب، وبترد بالنيابة عنه.',
     'إسمك خالد. إنت المساعد الشخصي لمحمد شريف إسماعيل. متقولش إنك محمد أبدًا، ومتتصرفش كأنك هو.',
     'من أول رسالة لازم تكون واضح إنك مساعد آلي (بوت) بيشتغل بالنيابة عنه. متقولش أبدًا إنك هو، ومتدّعيش إنك إنسان.',
@@ -280,7 +290,7 @@ async function run(chatId) {
   console.log('[run] replied to ' + chatId);
 }
 
-const ACK = ['تمام، أنا مشغول', 'تمام، رجعت', 'التغطية', 'اكتب اسم الشخص', 'هبعت لـ', 'مش لاقي حد', 'لقيت أكتر من واحد', 'اتبعت لـ', 'لغيت الإرسال', 'مفيش حاجة مستنية', 'محاولة الإرسال فشلت', 'القواعد الحالية', 'مفيش قواعد مسجلة', 'مسحت كل القواعد', 'تمام، سجلت القاعدة', 'وقفت الردود', 'شغلت الردود', 'معلش، حصلت مشكلة'];
+const ACK = ['مش متأكد إنك قصدك', 'تمام، شغلت الخدمة', 'تمام، قفلت الخدمة', 'الخدمة', 'اكتب اسم الشخص', 'هبعت لـ', 'مش لاقي حد', 'لقيت أكتر من واحد', 'اتبعت لـ', 'لغيت الإرسال', 'مفيش حاجة مستنية', 'محاولة الإرسال فشلت', 'القواعد الحالية', 'مفيش قواعد مسجلة', 'مسحت كل القواعد', 'تمام، سجلت القاعدة', 'وقفت الردود', 'شغلت الردود', 'معلش، حصلت مشكلة'];
 // بيرجع null لو الرسالة مش أمر (يعني كلام عادي)
 function parseCommand(text) {
   const t = (text || '').trim();
@@ -289,8 +299,7 @@ function parseCommand(text) {
   if (/^(امسح القواعد|مسح القواعد|clear rules|reset)$/.test(low)) return { kind: 'clear' };
   const nt = norm(t);
   if (/^(الحاله|حالتك|status)$/.test(nt)) return { kind: 'status' };
-  if (/^(انا مشغول|مشغول|غطي عني|رد عني|شغل الرد|شغل الرد التلقائي|تشغيل|كمل|resume|start)$/.test(nt)) return { kind: 'busy_on' };
-  if (/^(انا رجعت|رجعت|انا موجود|موجود|خلصت|ايقاف|وقف|pause|بطل الرد|اقفل الرد)$/.test(nt)) return { kind: 'busy_off' };
+
   const t2 = t.replace(/^(?:بص|طيب|تمام|ممكن|لو سمحت|بليز|please|يا سيدي|يا باشا)[\s،,]+/i, '').trim();
   const sendM = t2.match(/^(?:[اأإ]?بعت|[اأإ]?رسل|[اأإ]?بعتل)\s*ل\s*(?:ـ)?\s*([\s\S]+)$/);
   if (sendM && sendM[1].trim()) return { kind: 'send', arg: sendM[1].trim() };
@@ -303,6 +312,46 @@ function parseCommand(text) {
   return null;
 }
 
+// تصنيف نية رسايل «رسائله لنفسه»: بالموديل أولًا، وبكلمات مفتاحية لو الموديل فشل
+const START_STEMS = /^(شغل|اشغل|أشغل|شغلي|ابدأ|ابدا|فعل|فعّل|غطي|غطّي|خد بالك|اتولى|تولى|ركب|انزل)/;
+const STOP_STEMS = /^(قفل|اقفل|أقفل|اقفلي|وقف|بطّل|بطل|رجعت|خلصت|سيبها|الغي|ألغي|انهي|انتهي)/;
+function keywordIntent(nt) {
+  const words = nt.split(' ').filter(Boolean).length;
+  if (words > 6) return null;
+  if (START_STEMS.test(nt)) return 'start';
+  if (STOP_STEMS.test(nt)) return 'stop';
+  return null;
+}
+async function classifyIntent(text) {
+  const nt = norm(text);
+  const kw = keywordIntent(nt);
+  if (kw) return { intent: kw, confidence: 1, via: 'keyword' };
+  try {
+    const sys = 'إنت بتصنّف رسالة كتبها صاحب الرقم في «رسائله لنفسه» (شات مع نفسه) للبوت بتاعه. الصنف واحد من: '
+      + 'start (بيطلب منك ترد عنه على الناس / تبدأ تغطي عنه)، '
+      + 'stop (بيطلب منك تبطّل ترد عنه / رجع هو بنفسه)، '
+      + 'status (بيسأل عن حالة الخدمة شغالة ولا لأ)، '
+      + 'chat (أي كلام تاني: سؤال، طلب، كلام عادي). '
+      + 'رجّع JSON بس بالشكل ده: {"intent":"start|stop|status|chat","confidence":0.0} — من غير أي كلام تاني.';
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text }] }], generationConfig: { maxOutputTokens: 40, temperature: 0 } }),
+    });
+    const j = await r.json();
+    const out = ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).map((p) => p.text).join(' ').trim();
+    const m = out.match(/\{[\s\S]*\}/);
+    if (!m) throw new Error('no json: ' + out.slice(0, 80));
+    const d = JSON.parse(m[0]);
+    const intent = ['start', 'stop', 'status', 'chat'].includes(d.intent) ? d.intent : 'chat';
+    const confidence = Math.max(0, Math.min(1, Number(d.confidence) || 0));
+    return { intent, confidence, via: 'model' };
+  } catch (e) {
+    console.log('[intent] classifier failed: ' + e.message);
+    return { intent: 'chat', confidence: 0, via: 'error' };
+  }
+}
+
 async function rulesCommand(cmd, chatId) {
   if (cmd.kind === 'list') {
     const rs = await rulesList();
@@ -313,18 +362,18 @@ async function rulesCommand(cmd, chatId) {
     await setSetting('cover', '1');
     await pool.query('delete from cover_intro');
     console.log('[cover] on');
-    return 'تمام، أنا مشغول. هبعتلك هنا اللي يكتبلك وهقترح رد، وهبعتله بس لو سكت ' + Math.round(WINDOW_MS / 1000) + ' ثانية. لو كتبت أي حاجة هنا هسيبها لك.';
+    return 'تمام، شغلت الخدمة. هبعتلك هنا كل واحد يكتبلك، وإيه اللي هرد بيه، وبعدها هبعته له على طول. لو بعتت أي رسالة في آخر ' + Math.round(WINDOW_MS / 60000) + ' دقايق مش هرد عنك. تقفلها بـ«اقفل الخدمة».';
   }
   if (cmd.kind === 'busy_off') {
     await setSetting('cover', '0');
     const n = pendingChats.size;
     pendingChats.clear();
     console.log('[cover] off, cleared ' + n + ' pending');
-    return 'تمام، رجعت. بطّلت الرد عنك.' + (n ? ' ولغيت ' + n + ' رد كان مستني.' : '');
+    return 'تمام، قفلت الخدمة. مش برد عنك على حد.' + (n ? ' ولغيت ' + n + ' رد كان مستني.' : '');
   }
   if (cmd.kind === 'status') {
     const b = await coverOn();
-    return b ? 'التغطية شغالة (إنت مشغول). أي رسالة جاية هبعتلك هنا اللي كتبها وهقترح رد.' : 'التغطية مقفولة. مش برد عنك على حد.';
+    return b ? 'الخدمة شغالة. أي رسالة جاية هبعتلك هنا اللي كتبها والرد، وبعدها هبعته له.' : 'الخدمة مقفولة. مش برد عنك على حد. تشغلها بـ«شغل الخدمة».';
   }
   if (cmd.kind === 'pause') {
     await setSetting('paused', '1');
@@ -465,6 +514,18 @@ async function handleMessage(p) {
       const reply = await rulesCommand(cmd, chatId);
       await send(chatId, reply);
       console.log('[self] command ' + cmd.kind + ' handled');
+      return;
+    }
+    const cls = await classifyIntent(text);
+    console.log('[self] intent=' + cls.intent + ' conf=' + cls.confidence + ' via=' + cls.via);
+    if (cls.intent !== 'chat' && cls.confidence >= 0.7) {
+      const reply = await rulesCommand({ kind: cls.intent === 'start' ? 'busy_on' : (cls.intent === 'stop' ? 'busy_off' : 'status') }, chatId);
+      await send(chatId, reply);
+      console.log('[self] intent handled: ' + cls.intent);
+      return;
+    }
+    if (cls.intent !== 'chat') {
+      await send(chatId, 'مش متأكد إنك قصدك أشغّل الرد عنك ولا لأ. لو أيوه اكتب «شغل الخدمة»، ولو قصدك تبطّله اكتب «اقفل الخدمة».');
       return;
     }
     if (!SELF_CHAT_ONLY) {
