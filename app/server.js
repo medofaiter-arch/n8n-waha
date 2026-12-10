@@ -186,7 +186,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v160-selfcall';
+const BUILD = 'v161-switch';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -918,6 +918,36 @@ async function pickEmojiFor(text, avoid) {
     const e = out.match(/\p{Extended_Pictographic}/u);
     return e ? e[0] : '';
   } catch (e) { console.log('[emoji] picker failed: ' + e.message); return ''; }
+}
+async function ensureChatSwitch() {
+  await pool.query('create table if not exists chat_switch (chat_id text primary key, is_on int not null default 0, updated_at timestamptz default now())');
+}
+async function isChatOn(chatId) {
+  try { await ensureChatSwitch(); const r = await pool.query('select is_on from chat_switch where chat_id=$1', [String(chatId)]); return r.rows.length ? Number(r.rows[0].is_on) === 1 : false; } catch (e) { console.log('[switch] read failed: ' + e.message); return false; }
+}
+async function setChatSwitch(chatId, on) {
+  await ensureChatSwitch();
+  await pool.query('insert into chat_switch (chat_id, is_on, updated_at) values ($1,$2,now()) on conflict (chat_id) do update set is_on=excluded.is_on, updated_at=now()', [String(chatId), on ? 1 : 0]);
+}
+function squashAr(t) { return norm(String(t || '')).replace(/[^\u0621-\u064A\s]+/g, ' ').replace(/(.)\1+/g, '$1').replace(/\s+/g, ' ').trim(); }
+const DISMISS_WORDS = /(^|\s)(خلص|خلاص|وقف|بس|كفايه|كفاية|انتهى|انتهي|شكرا|سلام|تمام كفايه)(\s|$)/;
+function hasName(t) { const s = squashAr(t); return /(^|\s)ليث(\s|$)/.test(s) || /ل\s*ي\s*ث/.test(String(t || '')); }
+function isSummon(t) {
+  const s = squashAr(t);
+  if (!/(^|\s)ليث(\s|$)/.test(s)) return false;
+  return /(^|\s)(يا|اي|أي|هي|هيا)\s*ليث(\s|$)/.test(s) || /^ليث(\s|$)/.test(s) || s === 'ليث';
+}
+function isDismiss(t) {
+  const s = squashAr(t);
+  if (!/(^|\s)ليث(\s|$)/.test(s)) return false;
+  return DISMISS_WORDS.test(s);
+}
+async function sendInChat(chatId, text) {
+  // الجدار: مفيش أي إرسال لشات مش شات محمد إلا لو الشات ده متشغّل بكلمة النداء.
+  if (OWN_IDS.has(String(chatId))) return send(chatId, text);
+  const on = await isChatOn(chatId);
+  if (!on) { console.log('[switch] blocked send to off chat: ' + chatId); await audit(chatId, text, 'blocked', 'chat switch is off').catch(() => {}); return false; }
+  return send(chatId, text, { approved: true });
 }
 function stripCallWord(t) {
   const s = String(t == null ? '' : t).trim();
