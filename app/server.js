@@ -56,7 +56,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v39-store';
+const BUILD = 'v40-noticededupe';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -123,7 +123,13 @@ async function emergencyNotify(text) {
       body: JSON.stringify({ session: SESSION, chatId: selfChatId(), text }),
     });
     console.log('[watchdog] notice ' + (r.ok ? 'sent' : 'failed ' + r.status));
-    if (r.ok) noticeDelivered = true;
+    if (r.ok) {
+      noticeDelivered = true;
+      // بنسجل إن الإشعار اتبعت عشان إعادة التشغيل ما تبعتهوش تاني
+      await setSetting('watchdog_notice_at', new Date().toISOString()).catch(() => {});
+      await setSetting('watchdog_notice_text', String(text).slice(0, 400)).catch(() => {});
+      await audit(selfChatId(), text, 'sent', 'watchdog notice').catch(() => {});
+    }
   } catch (e) { console.log('[watchdog] notice failed: ' + e.message); }
 }
 async function trip(reason) {
@@ -133,6 +139,17 @@ async function trip(reason) {
   try { await setSetting('watchdog', String(reason)); } catch (e) {}
   console.log('[watchdog] TRIPPED: ' + reason);
   noticeText = 'وقفت كل حاجة عشان مشكلة: ' + reason + '\nمش هبعت لحد حاجة لحد ما تتأكد. لو عايز ترجعني اكتب «شيل الوقف».';
+  // لو نفس الإشعار اتبعت قبل كده، مش بنبعته تاني
+  try {
+    const prevText = await getSetting('watchdog_notice_text', '');
+    const prevAt = await getSetting('watchdog_notice_at', '');
+    const fresh = prevAt && (Date.now() - new Date(prevAt).getTime() < 24 * 60 * 60 * 1000);
+    if (prevText === noticeText && fresh) {
+      noticeDelivered = true;
+      console.log('[watchdog] same notice already delivered at ' + prevAt + ', not sending again');
+      return;
+    }
+  } catch (e) {}
   noticeDelivered = false;
   await emergencyNotify(noticeText);
 }
@@ -451,7 +468,12 @@ async function run(chatId) {
   if (!isConsole(chatId) && (await getSetting('paused', '0')) === '1') { console.log('[run] paused, skipping'); return; }
   // مفيش نص من الموديل لحد تاني: الشاتات التانية تاخد رد محفوظ من كلامه هو
   let reply;
-  if (OWN_IDS.has(chatId)) reply = stripOwnerIntro(await askGemini(chatId, text, 'owner'));
+  if (OWN_IDS.has(chatId)) {
+    reply = stripOwnerIntro(await askGemini(chatId, text, 'owner'));
+    // ممنوع أي تعريف بنفسه في شات صاحبه
+    reply = String(reply).split('\n').filter((l) => !/المساعد الشخصي لمحمد|أنا خالد|انا خالد|المساعد الآلي/.test(l)).join('\n').trim();
+    if (!reply) reply = 'تحت أمرك.';
+  }
   else {
     reply = await pickCannedReply(text);
     if (!reply) { console.log('[run] no canned reply for ' + chatId + ', nothing sent'); return; }
@@ -543,10 +565,12 @@ async function rulesCommand(cmd, chatId) {
   }
   if (cmd.kind === 'clear') { await pool.query('delete from rules'); return 'مسحت كل القواعد.'; }
   if (cmd.kind === 'busy_on') {
+    // «شغّل الخدمة» = الرد الجاهز بس (التعريف)، وبس لما يكون غايب. مفيش ردود مركّبة.
     await setSetting('cover', '1');
+    await setSetting('mode', 'canned');
     await pool.query('delete from cover_intro');
-    console.log('[cover] on');
-    return 'تمام، شغلت الخدمة. هبعتلك هنا كل واحد يكتبلك، وإيه اللي هرد بيه، وبعدها هبعته له على طول. لو بعتت أي رسالة في آخر ' + Math.round(WINDOW_MS / 60000) + ' دقايق مش هرد عنك. تقفلها بـ«اقفل الخدمة».';
+    console.log('[cover] on, mode=canned');
+    return 'تمام، شغلت الخدمة: الرد الجاهز بس هو اللي بيطلع، وبعد ' + Math.round(WINDOW_MS / 60000) + ' دقايق سكوت منك. لو كتبت أي رسالة في الوقت ده مش هيبعت حاجة. تقفلها بـ«اقفل الخدمة».';
   }
   if (cmd.kind === 'busy_off') {
     await setSetting('cover', '0');
@@ -1383,6 +1407,7 @@ init()
     setInterval(() => { scheduledTick().catch((e) => console.error('[sched]', e.message)); }, 30000);
     setInterval(() => { watchdogCheck().catch((e) => console.error('[watchdog]', e.message)); }, 30000);
     getSetting('watchdog', '').then((w) => { if (w) { watchdogTripped = w; console.log('[watchdog] still tripped from before: ' + w); } }).catch(() => {});
+    getSetting('watchdog_notice_at', '').then((v) => { if (v) { noticeDelivered = true; console.log('[watchdog] notice already delivered at ' + v + ', will not resend'); } }).catch(() => {});
     // Render بيوقف الخدمة بعد 15 دقيقة من غير ترافيك داخل، وكرون GitHub مش مضمون.
     // بنضرب healthz بنفسنا كل 10 دقايق عشان الخدمة تفضل صاحية (750 ساعة في الشهر = خدمة واحدة شغالة).
     const SELF_URL = process.env.SELF_URL || 'https://raqeem-wa.onrender.com/healthz';
