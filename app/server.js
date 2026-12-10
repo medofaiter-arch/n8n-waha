@@ -53,7 +53,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v26-draft';
+const BUILD = 'v27-collect';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -70,12 +70,14 @@ async function init() {
   await pool.query('create table if not exists chat_activity (chat_id text primary key, last_me_at timestamptz, updated_at timestamptz default now())');
   await pool.query('create table if not exists pending_sends (chat_id text primary key, stage text not null, wa_id text, name text, draft text not null, candidates jsonb, created_at timestamptz default now())');
   await pool.query('create table if not exists canned_replies (id bigserial primary key, label text unique, text text not null, is_default boolean default false, created_at timestamptz default now())');
+  await pool.query('create table if not exists collected (id bigserial primary key, chat_id text not null, chat_name text, incoming text, at timestamptz default now(), digested boolean default false)');
   await pool.query('create table if not exists drafts (id bigserial primary key, chat_id text not null, chat_name text, incoming text, draft_text text not null, status text default \'pending\', created_at timestamptz default now())');
   await pool.query('create table if not exists cover_sent (chat_id text primary key, sent_at timestamptz default now())');
   await pool.query('create table if not exists scheduled_sends (id bigserial primary key, chat_id text not null, text text not null, send_at timestamptz not null, status text default \'pending\', created_at timestamptz default now())');
   await pool.query('create table if not exists outbox_sim (id bigserial primary key, chat_id text, text text, blocked boolean default false, reason text, created_at timestamptz default now())');
   await pool.query('create table if not exists wa_groups (group_id text primary key, name text, size int, opted_in int default 0, first_seen timestamptz default now(), updated_at timestamptz default now())');
   await pool.query("insert into app_settings (key, value) values ('paused','0') on conflict (key) do nothing");
+  await pool.query("insert into app_settings (key, value) values ('mode','collect') on conflict (key) do nothing");
   console.log('[db] tables ready');
   await prune();
   setInterval(() => { prune().catch((e) => console.error('[prune]', e.message)); }, 24 * 60 * 60 * 1000).unref();
@@ -327,7 +329,7 @@ async function run(chatId) {
   console.log('[run] replied to ' + chatId);
 }
 
-const ACK = ['مش متأكد إنك قصدك', 'تمام، بعتّه', 'تمام، مش هبعته', 'هبعت النص ده', 'الرد المقترح', 'المجموعات المعروفة', 'تمام، هرد في مجموعة', 'قفلت الرد في المجموعات', 'تمام، شغلت الرد في كل المجموعات', 'تمام، سيبتها زي ما هي', 'الرد في كل المجموعات معناه', 'فيه أكتر من مجموعة', 'مش عارف مجموعة اسمها', 'تمام، شغلت الخدمة', 'تمام، قفلت الخدمة', 'الخدمة', 'اكتب اسم الشخص', 'هبعت لـ', 'مش لاقي حد', 'لقيت أكتر من واحد', 'اتبعت لـ', 'لغيت الإرسال', 'مفيش حاجة مستنية', 'محاولة الإرسال فشلت', 'القواعد الحالية', 'مفيش قواعد مسجلة', 'مسحت كل القواعد', 'تمام، سجلت القاعدة', 'وقفت الردود', 'شغلت الردود', 'معلش، حصلت مشكلة'];
+const ACK = ['مش متأكد إنك قصدك', 'اللي وصلك وأنا بعيد', 'مفيش رسايل جديدة', 'تمام، بعتّه', 'تمام، مش هبعته', 'هبعت النص ده', 'الرد المقترح', 'المجموعات المعروفة', 'تمام، هرد في مجموعة', 'قفلت الرد في المجموعات', 'تمام، شغلت الرد في كل المجموعات', 'تمام، سيبتها زي ما هي', 'الرد في كل المجموعات معناه', 'فيه أكتر من مجموعة', 'مش عارف مجموعة اسمها', 'تمام، شغلت الخدمة', 'تمام، قفلت الخدمة', 'الخدمة', 'اكتب اسم الشخص', 'هبعت لـ', 'مش لاقي حد', 'لقيت أكتر من واحد', 'اتبعت لـ', 'لغيت الإرسال', 'مفيش حاجة مستنية', 'محاولة الإرسال فشلت', 'القواعد الحالية', 'مفيش قواعد مسجلة', 'مسحت كل القواعد', 'تمام، سجلت القاعدة', 'وقفت الردود', 'شغلت الردود', 'معلش، حصلت مشكلة'];
 // بيرجع null لو الرسالة مش أمر (يعني كلام عادي)
 function parseCommand(text) {
   const t = (text || '').trim();
@@ -604,10 +606,9 @@ async function handlePending(chatId, job) {
   if (lastMe > job.incomingAt) { console.log('[cover] he answered himself, staying silent ' + chatId); return; }
   const burst = (job.texts || []).filter(Boolean);
   const joined = burst.join('\n');
-  if ((await getSetting('draft_mode', '0')) === '1') {
-    await makeDraft(chatId, job, joined);
-    return;
-  }
+  const mode = await getSetting('mode', 'collect');
+  if (mode === 'collect') { await collectOnly(chatId, job, joined); return; }
+  if (mode === 'draft') { await makeDraft(chatId, job, joined); return; }
   // مفيش نص من الموديل للغير: الرد لازم يكون رد محفوظ من كلامه هو
   let body = await pickCannedReply(joined);
   if (!body) {
@@ -660,6 +661,33 @@ function parseClock(clock, dayWord) {
   const offsetMs = target.getTime() - cairoNow.getTime();
   return new Date(now.getTime() + offsetMs);
 }
+async function collectOnly(chatId, job, joined) {
+  const name = String(chatId).endsWith('@g.us') ? 'مجموعة «' + (await groupName(chatId)) + '»' : (job.name || waLabel(chatId));
+  await pool.query('insert into collected (chat_id, chat_name, incoming) values ($1,$2,$3)', [chatId, name, joined]);
+  console.log('[collect] stored from ' + chatId + ' (nothing sent)');
+}
+async function digest() {
+  const rows = (await pool.query('select chat_id, chat_name, incoming, at from collected where digested=false order by at')).rows;
+  if (!rows.length) return 'مفيش رسايل جديدة من آخر مرة.';
+  const byChat = new Map();
+  for (const r of rows) {
+    const k = r.chat_id;
+    if (!byChat.has(k)) byChat.set(k, { name: r.chat_name, items: [] });
+    byChat.get(k).items.push(r);
+  }
+  const lines = [];
+  let i = 0;
+  for (const [cid, g] of byChat) {
+    i++;
+    const last = g.items[g.items.length - 1];
+    const when = new Date(last.at).toLocaleTimeString('ar-EG', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' });
+    const texts = g.items.map((x) => '«' + x.incoming + '»').join(' ');
+    lines.push(i + ') ' + g.name + ' — ' + g.items.length + ' رسالة، آخرها ' + when + ':\n' + texts);
+  }
+  await pool.query('update collected set digested=true where digested=false');
+  return 'اللي وصلك وأنا بعيد (' + rows.length + ' رسالة من ' + byChat.size + ' حد):\n\n' + lines.join('\n\n');
+}
+
 const PROMISE_RE = /(هبعت|هبلغ|هوصّل|هوصل|هكلم|هتابع|هجهز|هخلصلك|أوعدك|اوعدك|هرد عليك بنفسي|هيبقى|هعملك)/;
 async function composeDraft(incoming) {
   const sys = [
@@ -739,10 +767,18 @@ async function handleMessage(p) {
   const isSelf = fromMe && OWN_IDS.has(chatId);
 
   if (fromMe && !isSelf) {
+    const quietGap = Date.now() - activityAt;
     const lastSentE = sentRecent.get(chatId);
     if (lastSentE && lastSentE.text === text && Date.now() - lastSentE.ts < 120000) { console.log('[skip] echo of our own send, not his activity: ' + chatId); return; }
     activityAt = Date.now();
     await markMe(chatId).catch(() => {});
+    if (quietGap > WINDOW_MS && (await getSetting('mode', 'collect')) === 'collect') {
+      try {
+        const dg = await digest();
+        if (!/^مفيش رسايل جديدة/.test(dg)) await send(selfChatId(), dg);
+        console.log('[collect] digest sent on his return (' + Math.round(quietGap / 60000) + 'm quiet)');
+      } catch (e) { console.log('[collect] digest error: ' + e.message); }
+    }
     console.log('[skip] fromMe in non-self chat: ' + chatId + ' (activity noted)');
     return;
   }
@@ -788,6 +824,13 @@ async function handleMessage(p) {
       if (pend.stage === 'choose' && /^[\d\s]+$/.test(text.trim())) {
         const r = await chooseCandidate(chatId, text);
         if (r) { await cmdSay(chatId, r); return; }
+      }
+    }
+    if ((await getSetting('mode', 'collect')) === 'collect') {
+      const nd = norm(text);
+      if (/^(ملخص|الملخص|ملخص الرسايل|ايه اللي فات|إيه اللي فات|مين كتب|اللي فات)$/.test(nd)) {
+        await cmdSay(chatId, await digest());
+        return;
       }
     }
     if ((await getSetting('group_confirm', '0')) === '1') {
@@ -964,6 +1007,22 @@ const server = http.createServer(async (req, res) => {
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify(info));
+    }
+    if (url.pathname === '/admin/mode') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      if (req.method === 'POST') {
+        const v = url.searchParams.get('mode');
+        if (['collect', 'draft', 'canned'].includes(v)) await setSetting('mode', v);
+      }
+      const collected = (await pool.query('select count(*)::int as n, count(*) filter (where not digested)::int as und from collected')).rows[0];
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ mode: await getSetting('mode', 'collect'), collected_total: collected.n, undigested: collected.und }));
+    }
+    if (url.pathname === '/admin/collected') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const rows = (await pool.query('select id, chat_id, chat_name, incoming, at, digested from collected order by id desc limit 50')).rows;
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ count: rows.length, rows }));
     }
     if (url.pathname === '/admin/drafts') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
