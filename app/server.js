@@ -81,7 +81,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v103-prayer';
+const BUILD = 'v104-vision';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -236,7 +236,7 @@ const SET_DEF = {
   bot_name: 'ميسرة', prefix_on: '1', prefix_text: '*ميسرة:*',
   humor: '2', emoji: '2', reply_len: 'short', max_sources: '4', voice_mode: 'long',
   human_delay: '1', rate_hour: '40', rate_day: '300', kill: '0',
-  call_words: 'يا ميسرة,ميسرة,ميسره,مسيره', extra_block: '',
+  call_words: 'يا ميسرة,ميسرة,ميسره,مسيره', call_only: '0', extra_block: '',
   feat_tilawa: '1', feat_adhkar: '1', feat_books: '1', feat_search: '1', feat_prices: '1', feat_news: '1', feat_images: '1', feat_ocr: '1',
   prayer_on: '0', prayer_method: '5', prayer_city: 'المنصورة', prayer_phrases: 'يلا يا {name} قوم صلي {prayer} 🕌|حان الآن وقت صلاة {prayer} يا {name} 🕌|{name}، {prayer} دخلت، قوم صلّي ربنا يبارك فيك 🤍',
 };
@@ -368,6 +368,35 @@ async function prayerTick() {
     await send(chat, line).catch((e) => console.log('[prayer] send failed: ' + e.message));
     console.log('[prayer] fired ' + key + ' at ' + hhmm);
   }
+}
+
+
+// ===== فهم الصور والفيديو (Gemini vision) =====
+async function visionOn(buf, mime, prompt) {
+  const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
+    body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt || 'اوصف اللي في الصورة بالتفصيل، ولو فيها كلام مكتوب اكتبه حرفيًا بنفس اللغة.' }, { inlineData: { mimeType: mime || 'image/jpeg', data: buf.toString('base64') } }] }], generationConfig: { maxOutputTokens: 900, temperature: 0.2 } }),
+  });
+  const j = await r.json().catch(() => ({}));
+  const out = cleanModelText(j).trim();
+  if (!out) console.log('[vision] empty status=' + r.status + ' body=' + JSON.stringify(j).slice(0, 220));
+  return out || null;
+}
+async function fetchMediaBuffer(p) {
+  const cands = [];
+  if (p.media && p.media.url) cands.push(p.media.url);
+  const id = (p._data && p._data.id && p._data.id._serialized) || p.id;
+  if (id) cands.push(WAHA + '/api/' + SESSION + '/messages/' + id + '/download');
+  for (const u of cands) {
+    try {
+      const r = await fetch(u, { headers: { 'X-Api-Key': WAHA_KEY } });
+      if (!r.ok) { console.log('[media] http ' + r.status + ' ' + u.slice(0, 70)); continue; }
+      const ab = await r.arrayBuffer();
+      if (ab.byteLength > 1000) return { buf: Buffer.from(ab), type: String(r.headers.get('content-type') || 'image/jpeg').split(';')[0] };
+    } catch (e) { console.log('[media] fetch failed: ' + e.message); }
+  }
+  return null;
 }
 
 async function send(chatId, text) {
@@ -2812,6 +2841,15 @@ async function bookReply(text) {
 }
 async function handleMessage(p) {
   const vk = String(p.type || '');
+  if (!p.body && vk === 'image') {
+    try {
+      const m = await fetchMediaBuffer(p);
+      if (m) {
+        const d = await visionOn(m.buf, m.type, 'اوصف الصورة بالتفصيل. لو فيها كلام مكتوب اكتبه حرفيًا زي ما هو بنفس اللغة والترتيب. لو فيها منتج أو ورقة أو شاشة، قول إيه المهم فيها.');
+        if (d) { p.body = '[صورة] ' + d; await audit(p.from || 'image', d.slice(0, 200), 'image_in', 'vision ' + m.buf.length + ' bytes'); console.log('[vision] image ok chat=' + p.from + ' | ' + d.slice(0, 80)); }
+      }
+    } catch (e) { console.log('[vision] image failed: ' + e.message); }
+  }
   if (!p.body && (vk === 'ptt' || vk === 'audio' || vk === 'voice')) {
     try {
       const tr = await transcribeVoice(p);
@@ -2823,6 +2861,16 @@ async function handleMessage(p) {
   if (!fromMe && blockedChat(chatId)) { console.log('[blocked] inbound from blocklisted number ignored: ' + chatId); return; }
   if (!(await seen(waId))) return;
   if (chatId.endsWith('@g.us')) { await handleGroupMessage(p, chatId, text, fromMe).catch((e) => console.error('[group]', e.message)); return; }
+  if (!fromMe && !OWN_IDS.has(chatId)) {
+    const CS = await getSettings();
+    if (CS.call_only === '1') {
+      const nT = norm(text);
+      const words = String(CS.call_words || '').split(/[,\s]+/).filter((w) => w.length > 2).map((w) => norm(w));
+      const called = words.some((w) => nT.includes(w)) || /ميسر/.test(nT);
+      if (!called) { console.log('[call] silent (no call word) chat=' + chatId); return; }
+      console.log('[call] called in chat=' + chatId);
+    }
+  }
   const pushName = p.pushName || (p._data && (p._data.pushName || p._data.notify)) || '';
   if (!fromMe && pushName && !chatId.endsWith('@broadcast') && !chatId.endsWith('@newsletter')) await learnContact(chatId, pushName).catch(() => {});
   const isSelf = fromMe && OWN_IDS.has(chatId);
@@ -3357,6 +3405,23 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+
+    if (url.pathname === '/admin/ocr') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const u = String(url.searchParams.get('url') || '');
+      try {
+        const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+        if (!r.ok) { res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ url: u, error: 'fetch ' + r.status })); }
+        const ab = Buffer.from(await r.arrayBuffer());
+        const mime = String(r.headers.get('content-type') || 'image/jpeg').split(';')[0];
+        const d = await visionOn(ab, mime, String(url.searchParams.get('prompt') || ''));
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ url: u, bytes: ab.length, mime, text: d }));
+      } catch (e) {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ url: u, error: e.message }));
+      }
+    }
     if (url.pathname === '/admin/prayer') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const s = await getSettings();
