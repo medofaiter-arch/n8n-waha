@@ -85,7 +85,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v115-pdf';
+const BUILD = 'v116-fmt';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -978,6 +978,7 @@ async function askGemini(chatId, text, mode) {
     'إيموجي: استخدم ١-٣ إيموجي مناسبين في الرسالة الواحدة (مش سطر إيموجي، ومش إيموجي في كل سطر)، واستخدمهم في العناوين والقوايم كمان. لو اللي بيكلمك بعت إيموجي اعتبره جزء من رسالته وافهمه (😂 هزار، 🙏 شكر، ❤️ تقدير، 😢 زعل)، ولو رسالته إيموجي بس افهم قصدها ورد عليها.',
     'روح دعابة: هزار خفيف طبيعي وردود فيها شخصية مش قوالب جافة، من غير سخرية من حد ومن غير مبالغة. ومفيش هزار خالص في المواضيع الجدية (مصيبة، فلوس، دين، مرض) — هناك تكون جدي ودافي.',
     'أسلوب الرد: جمل قصيرة بالعامية المصرية، من غير مقدمات ولا حشو، وممنوع «بالتأكيد» و«بالطبع» و«طبعًا» و«أكيد» في أول الرد. متكررش نفس الافتتاحية، والرد على قد السؤال: سؤال قصير = رد قصير.',
+    'تنسيق واتساب بس: *عريض* لسطر العنوان، _مائل_، ~مشطوب~، ```كود```. ممنوع ** أو ## أو -- أو أي ماركداون تاني لأنه بيطلع حروف عادية على واتساب. العنوان = سطر عريض قصير + إيموجي، والنقاط كل بند في سطر لوحده يبدأ بـ• أو رقم (١. ٢. ٣.). مفيش جداول، ومفيش لينكات طويلة في نص الرد — المصادر بتتكتب في آخر الرد كقايمة أسماء + لينكات قصيرة.',
     'مستوى الهزار المطلوب من اللوحة: ' + LV.humor + ' من 3 (0 = جدي تمامًا، 3 = هزار كتير). مستوى الإيموجي: ' + LV.emoji + ' من 3 (0 = بدون إيموجي).',
     'قواعد إضافية من محمد (نفّذها زي ما هي، واللي فوق أهم):',
     rules,
@@ -2134,12 +2135,3 @@ async function newsReply(text, cid) {
         const pd = g(/<pubDate>([\s\S]*?)<\/pubDate>/);
         const src = g(/<source[^>]*>([\s\S]*?)<\/source>/);
         return { title: t, url: l, when: pd, src: src || 'Google News', text: '' };
-      }).filter((x) => x.title && x.url);
-    }
-  }
-  if (!list.length) { console.log('[news] no results'); return null; }
-  const NEWS_JUNK = /(youtube\.com|youtu\.be|facebook\.com|instagram\.com|tiktok\.com|pinterest\.|quora\.com|threads\.net|x\.com)/i;
-  const NEWS_SEC = /\/(?:category|categories|section|sections|tag|tags)\//i;
-  list = list.filter((x) => !NEWS_JUNK.test(x.url) && !NEWS_SEC.test(x.url));
-  const uSeen = new Set();
-  list = list.filter((x) => { if (uSeen.has(x.url)) return false; uSeen.add(x.url); return true; });
