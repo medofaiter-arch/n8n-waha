@@ -889,6 +889,29 @@ async function pickCannedReply(text) {
   const def = list.find((c) => c.is_default);
   return def ? def.text : list[0].text;
 }
+const SEARCH_TRIGGER = /(ابحث|دورلي|دور لي|هات لي|هاتلي|جيب لي|جيبلي|هات سعر|قولي سعر|بكام|بكم|إيه آخر|ايه اخر|اخر الاخبار|آخر الأخبار|عايز اعرف|عايز أعرف|مين هو|سعر|اسعار|أسعار|اخبار|أخبار)/;
+function needsWebSearch(t) {
+  const n = norm(t || '');
+  if (!n || n.length < 3) return false;
+  return SEARCH_TRIGGER.test(n) || EXPLICIT_SEARCH.test(n);
+}
+async function onChatSearchAnswer(chatId, q) {
+  let g = null;
+  try { g = await gatherSources(q, 4); } catch (e) { console.log('[onchat-search] gather failed: ' + e.message); }
+  const srcs = (g && g.sources) || [];
+  if (!srcs.length) { console.log('[onchat-search] no sources for: ' + String(q).slice(0, 60)); return ''; }
+  const lines = srcs.slice(0, 4).map((s, i) => '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 90) + ' — ' + s.url).join('\n');
+  const ctx = srcs.slice(0, 4).map((s, i) => '[' + (i + 1) + '] ' + String(s.title || '') + '\n' + String(s.text || '').slice(0, 1200)).join('\n\n');
+  const prompt = 'إنت ليث. رد على سؤال المستخدم اعتمادًا على المصادر اللي تحت بس. ممنوع تقول «محمد مش متأكد» أو تتكلم عن محمد بصيغة الغائب أو تحوّل الكلام له — إنت اللي بترد. لو المصادر مفيهاش إجابة واضحة قول بصراحة إنك مش لاقي المعلومة ومتخترعش أرقام. مصري بسيط، من غير تحيات رسمية ولا «يا فندم» ولا «أهلاً بيك» ولا «حضرتك»، ومتكتبش أرقام المراجع زي [1] جوه النص.';
+  let ans = '';
+  try { ans = await askGemini(chatId, 'السؤال: ' + q + '\n\nالمصادر:\n' + ctx, 'auto', prompt); } catch (e) { console.log('[onchat-search] model failed: ' + e.message); }
+  ans = String(ans || '').trim();
+  if (!ans) return '';
+  try { ans = stripRefs(ans); } catch (e) {}
+  try { ans = await presendPass(chatId, q, ans, async () => ans); } catch (e) { console.log('[onchat-search] presend skipped: ' + e.message); }
+  await audit(chatId, String(q).slice(0, 120), 'search_reply', 'web search in an on-chat, ' + srcs.length + ' sources').catch(() => {});
+  return withSourcesLine(ans, lines);
+}
 async function handleGroupMessage(p, chatId, text, fromMe) {
   const d = p._data || {};
   const gname = String(d.subject || d.groupName || (p.group && p.group.subject) || '');
@@ -915,8 +938,10 @@ async function handleGroupMessage(p, chatId, text, fromMe) {
     } else if (await isChatOn(chatId) && rawG.trim()) {
       try {
         const q0 = stripCallWord(rawG);
-        const ansG = await onChatReply(chatId, q0, true);
-        if (ansG) { await sendInChat(chatId, String(ansG).slice(0, 400)); console.log('[switch] answered him in on-group ' + chatId); }
+        let ansG = '';
+        if (needsWebSearch(q0)) { await sendInChat(chatId, START_LINE + ' 🔎'); ansG = await onChatSearchAnswer(chatId, q0); }
+        if (!ansG) ansG = await onChatReply(chatId, q0, true);
+        if (ansG) { await sendInChat(chatId, String(ansG).slice(0, 1800)); console.log('[switch] answered him in on-group ' + chatId); }
       } catch (e) { console.log('[group] reply failed: ' + e.message); }
     }
     return;
@@ -924,8 +949,10 @@ async function handleGroupMessage(p, chatId, text, fromMe) {
   if (await isChatOn(chatId)) {
     if (text) {
       try {
-        const ansG2 = await onChatReply(chatId, text, true);
-        if (ansG2) { await sendInChat(chatId, String(ansG2).slice(0, 400)); console.log('[switch] answered in on-group ' + chatId); }
+        let ansG2 = '';
+        if (needsWebSearch(text)) { await sendInChat(chatId, START_LINE + ' 🔎'); ansG2 = await onChatSearchAnswer(chatId, text); }
+        if (!ansG2) ansG2 = await onChatReply(chatId, text, true);
+        if (ansG2) { await sendInChat(chatId, String(ansG2).slice(0, 1800)); console.log('[switch] answered in on-group ' + chatId); }
         await audit(chatId, text.slice(0, 120), 'group_on_reply', 'group switch is on').catch(() => {});
       } catch (e) { console.log('[switch] group reply failed: ' + e.message); }
     }
@@ -1346,8 +1373,10 @@ async function handleMessage(p) {
       } else if (await isChatOn(chatId)) {
         try {
           const q0 = stripCallWord(text);
-          const ans0 = await onChatReply(chatId, q0, false);
-          if (ans0) { await sendInChat(chatId, String(ans0).slice(0, 400)); console.log('[switch] answered him in on-chat ' + chatId); }
+          let ans0 = '';
+          if (needsWebSearch(q0)) { await sendInChat(chatId, START_LINE + ' 🔎'); ans0 = await onChatSearchAnswer(chatId, q0); }
+          if (!ans0) ans0 = await onChatReply(chatId, q0, false);
+          if (ans0) { await sendInChat(chatId, String(ans0).slice(0, 1800)); console.log('[switch] answered him in on-chat ' + chatId); }
         } catch (e) { console.log('[switch] reply failed: ' + e.message); }
       }
     }
@@ -1553,8 +1582,10 @@ async function handleMessage(p) {
   if (await isChatOn(chatId)) {
     if (text) {
       try {
-        const ansC = await onChatReply(chatId, text, false);
-        if (ansC) { await sendInChat(chatId, String(ansC).slice(0, 400)); console.log('[switch] answered in on-chat ' + chatId); }
+        let ansC = '';
+        if (needsWebSearch(text)) { await sendInChat(chatId, START_LINE + ' 🔎'); ansC = await onChatSearchAnswer(chatId, text); }
+        if (!ansC) ansC = await onChatReply(chatId, text, false);
+        if (ansC) { await sendInChat(chatId, String(ansC).slice(0, 1800)); console.log('[switch] answered in on-chat ' + chatId); }
         await audit(chatId, text.slice(0, 120), 'chat_on_reply', 'chat switch is on').catch(() => {});
       } catch (e) { console.log('[switch] on-chat reply failed: ' + e.message); }
     }
@@ -2037,6 +2068,17 @@ const server = http.createServer(async (req, res) => {
       console.log('[override] ' + (good ? 'sent' : 'failed ' + st) + ' to ' + chat + ' | ' + text.slice(0, 60).replace(/\n/g, ' | '));
       res.writeHead(good ? 200 : 502, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ ok: good, chat: chat, status: st, chars: text.length, wa: wb.slice(0, 160) }));
+    }
+    if (url.pathname === '/admin/onchatsearch') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const q = String(url.searchParams.get('q') || '');
+      const chat = String(url.searchParams.get('chat') || selfChatId());
+      const hit = needsWebSearch(q);
+      const t0 = Date.now();
+      let ans = '';
+      if (hit) { try { ans = await onChatSearchAnswer(chat, q); } catch (e) { ans = 'ERR ' + e.message; } }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ q: q, search: hit, ms: Date.now() - t0, answer: ans }));
     }
     if (url.pathname === '/admin/onchat') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
