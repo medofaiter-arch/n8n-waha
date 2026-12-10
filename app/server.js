@@ -57,7 +57,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v48-searchfix';
+const BUILD = 'v49-searchvariants';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1067,7 +1067,7 @@ function queryTokens(q) {
 function cleanQuery(q) {
   return String(q || '')
     .replace(/[؟?.,،!]/g, ' ')
-    .replace(/(^|\s)(ايه|إيه|يعني|قولي|قول|مين|فين|امتى|إمتى|ازاي|إزاي|ليه|كام|هل|هو|هي|عايز|اعرف|ممكن|بتاع|بتاعة)(\s|$)/g, ' ')
+    .replace(/(^|\s)(ايه|إيه|يعني|قولي|قول|مين|فين|امتى|إمتى|ازاي|إزاي|ليه|كام|هل|هو|هي|عايز|اعرف|ممكن|بتاع|بتاعة|دلوقتي|دلوقت|حاليا|حالياً|الان|الآن|بعد|كدا|كده)(\s|$)/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -1077,31 +1077,38 @@ async function webLookup(q) {
   if (!raw) return null;
   const query = cleanQuery(raw) || raw;
   const toks = queryTokens(query);
-  const dbg = { raw: raw, cleaned: query, tokens: toks, steps: [] };
+  // بنجرب صيغ أقصر للسؤال لو الصيغة الكاملة رجّعت نتايج مش عن الموضوع
+  const variants = [query];
+  const tw = toks.slice();
+  if (tw.length >= 2) variants.push(tw.slice(0, 2).join(' '));
+  if (tw.length >= 1) variants.push(tw.slice(0, 1).join(' '));
+  const dbg = { raw: raw, cleaned: query, tokens: toks, variants: variants, steps: [] };
   lastSearchDebug = dbg;
   const relevant = (txt) => { const n = norm(txt); return toks.length === 0 ? false : toks.some((t) => n.includes(t)); };
-  // 1) DuckDuckGo Instant Answer — مجاني ومن غير مفتاح
-  const dd = await fetchJson('https://api.duckduckgo.com/?q=' + encodeURIComponent(query) + '&format=json&no_html=1&skip_disambig=1&kl=eg-ar');
-  dbg.steps.push({ via: 'duckduckgo', got: !!dd, abstract: dd ? String(dd.AbstractText || '').slice(0, 80) : '', url: dd ? String(dd.AbstractURL || '') : '' });
-  if (dd) {
-    const abs = String(dd.AbstractText || '').trim();
-    const url = String(dd.AbstractURL || '').trim();
-    if (abs && url && relevant(abs)) { console.log('[search] ddg hit: ' + url); return { text: abs.slice(0, 900), url: url, via: 'duckduckgo' }; }
-  }
-  // 2) ويكيبيديا — بنجرب أول 5 نتايج ونختار أول واحد فعلاً عن نفس الموضوع
-  for (const lang of ['ar', 'en']) {
-    const s = await fetchJson('https://' + lang + '.wikipedia.org/w/api.php?action=query&list=search&srsearch=' + encodeURIComponent(query) + '&srlimit=5&format=json&utf8=1');
-    const titles = (s && s.query && s.query.search || []).map((x) => x.title);
-    dbg.steps.push({ via: 'wikipedia-' + lang, titles: titles });
-    for (const title of titles) {
-      const p = await fetchJson('https://' + lang + '.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(String(title).replace(/ /g, '_')));
-      const ex = p && String(p.extract || '').trim();
-      const u = p && p.content_urls && p.content_urls.desktop && p.content_urls.desktop.page;
-      if (!ex || !u) continue;
-      if (!(relevant(ex) || relevant(title))) { dbg.steps.push({ via: 'wikipedia-' + lang, skip: title }); continue; }
-      console.log('[search] wiki hit (' + lang + '): ' + u);
-      dbg.hit = { title: title, url: u };
-      return { text: ex.slice(0, 900), url: u, via: 'wikipedia-' + lang };
+  for (const qv of variants) {
+    // 1) DuckDuckGo Instant Answer — مجاني ومن غير مفتاح
+    const dd = await fetchJson('https://api.duckduckgo.com/?q=' + encodeURIComponent(qv) + '&format=json&no_html=1&skip_disambig=1&kl=eg-ar');
+    dbg.steps.push({ q: qv, via: 'duckduckgo', got: !!dd, abstract: dd ? String(dd.AbstractText || '').slice(0, 80) : '', url: dd ? String(dd.AbstractURL || '') : '' });
+    if (dd) {
+      const abs = String(dd.AbstractText || '').trim();
+      const url = String(dd.AbstractURL || '').trim();
+      if (abs && url && relevant(abs)) { console.log('[search] ddg hit: ' + url); return { text: abs.slice(0, 900), url: url, via: 'duckduckgo' }; }
+    }
+    // 2) ويكيبيديا — أول 5 نتايج، وأول واحد فعلاً عن نفس الموضوع
+    for (const lang of ['ar', 'en']) {
+      const s = await fetchJson('https://' + lang + '.wikipedia.org/w/api.php?action=query&list=search&srsearch=' + encodeURIComponent(qv) + '&srlimit=5&format=json&utf8=1');
+      const titles = (s && s.query && s.query.search || []).map((x) => x.title);
+      dbg.steps.push({ q: qv, via: 'wikipedia-' + lang, titles: titles });
+      for (const title of titles) {
+        const p = await fetchJson('https://' + lang + '.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(String(title).replace(/ /g, '_')));
+        const ex = p && String(p.extract || '').trim();
+        const u = p && p.content_urls && p.content_urls.desktop && p.content_urls.desktop.page;
+        if (!ex || !u) continue;
+        if (!(relevant(ex) || relevant(title))) { dbg.steps.push({ q: qv, via: 'wikipedia-' + lang, skip: title }); continue; }
+        console.log('[search] wiki hit (' + lang + '): ' + u);
+        dbg.hit = { q: qv, title: title, url: u };
+        return { text: ex.slice(0, 900), url: u, via: 'wikipedia-' + lang };
+      }
     }
   }
   console.log('[search] no reliable result for: ' + query.slice(0, 60).replace(/\n/g, ' '));
