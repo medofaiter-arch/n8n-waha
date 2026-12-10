@@ -60,7 +60,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v72-newsclean';
+const BUILD = 'v73-searchdates';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1171,6 +1171,16 @@ function htmlToText(html) {
     .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#\d+;/g, ' ')
     .replace(/\s+/g, ' ').trim();
 }
+function pageDate(txt) {
+  const s = String(txt || '').slice(0, 4000);
+  let m = s.match(/\b(20\d{2})[\/-](\d{1,2})[\/-](\d{1,2})\b/);
+  if (m) return m[1] + '-' + String(m[2]).padStart(2, '0') + '-' + String(m[3]).padStart(2, '0');
+  m = s.match(/\b(\d{1,2})[\/-](\d{1,2})[\/-](20\d{2})\b/);
+  if (m) return m[3] + '-' + String(m[2]).padStart(2, '0') + '-' + String(m[1]).padStart(2, '0');
+  m = s.match(/(يناير|فبراير|مارس|أبريل|ابريل|مايو|يونيو|يوليو|أغسطس|اغسطس|سبتمبر|أكتوبر|اكتوبر|نوفمبر|ديسمبر)\s+(20\d{2})/);
+  if (m) return m[1] + ' ' + m[2];
+  return '';
+}
 async function openPage(url, toks) {
   const html = await fetchHtml(url, 12000);
   if (!html) return '';
@@ -1188,7 +1198,7 @@ async function deepSearch(q, maxN) {
   const isAr = /[\u0600-\u06FF]/.test(query);
   const plan = [query];
   if (isAr) {
-    const en = await translateQuery(query);
+    const en = await translateQuery(query, 'web');
     if (en && en !== query) plan.push(en);
   }
   const key = toks.filter((t) => t.length > 2).slice(0, 3).join(' ');
@@ -1226,6 +1236,7 @@ async function deepSearch(q, maxN) {
     const t = await openPage(src.url, toks);
     if (t && t.length > String(src.text || '').length) { src.text = t; opened++; dbg.opened.push(src.url); console.log('[search] opened ' + src.url.slice(0, 70) + ' (' + t.length + ')'); }
   }
+  for (const src of out) { if (!src.when) src.when = pageDate(src.text); }
   dbg.queries_used = plan.length; dbg.pages_opened = opened;
   dbg.found = out.map((x) => ({ url: x.url, chars: String(x.text || '').length, when: x.when || '' }));
   console.log('[search] deep done queries=' + plan.length + ' sources=' + out.length + ' opened=' + opened);
@@ -1399,9 +1410,9 @@ async function newsReply(text) {
   await audit('news', text.slice(0, 200), 'news', 'news results ' + list.length);
   return 'آخر الأخبار عن «' + String(text).slice(0, 60) + '» (مرتبة من الأحدث):\n' + lines.join('\n') + '\nالمصادر: Tavily news + Google News RSS — قراءة ' + now + ' بتوقيت القاهرة.';
 }
-async function translateQuery(q) {
+async function translateQuery(q, mode) {
   try {
-    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'حوّل السؤال ده لكلمات مفتاحية إنجليزية للبحث الأكاديمي، سطر واحد بس، من غير شرح:\n' + q }] }], generationConfig: { maxOutputTokens: 60, temperature: 0 } }) });
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: (mode === 'web' ? 'حوّل السؤال ده لكلمات مفتاحية إنجليزية مناسبة للبحث على النت، سطر واحد بس، من غير شرح:\n' : 'حوّل السؤال ده لكلمات مفتاحية إنجليزية للبحث الأكاديمي، سطر واحد بس، من غير شرح:\n') + q }] }], generationConfig: { maxOutputTokens: 60, temperature: 0 } }) });
     const j = await r.json();
     const out = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map((x) => x.text).filter(Boolean).join(' ').trim();
     return out || q;
