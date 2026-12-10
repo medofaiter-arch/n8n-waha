@@ -22,7 +22,26 @@ const ALLOW_CHATS = (process.env.ALLOW_CHATS || '').split(',').map((x) => x.trim
 const RETENTION_DAYS = Number(process.env.RETENTION_DAYS || 90);
 // وضع التجربة: الردود الذكية على «رسائل لنفسه» بس، وباقي الشاتات تتسجل وتتخطى
 const SELF_CHAT_ONLY = String(process.env.SELF_CHAT_ONLY || '').trim() === '1';
+
+// هويات محمد على واتساب: الرقم (@c.us) والـLID (@lid) اللي واتساب بيستخدمه في النسخ الجديدة
+const OWN_IDS = new Set([OWN]);
+async function loadOwnIds() {
+  for (let i = 0; i < 20; i++) {
+    try {
+      const r = await wahaJson('/api/sessions/' + SESSION);
+      const me = (r.body && r.body.me) || {};
+      let added = false;
+      for (const v of [me.id, me.lid]) {
+        if (v && !OWN_IDS.has(String(v))) { OWN_IDS.add(String(v)); added = true; }
+      }
+      if (added) console.log('[app] own ids: ' + [...OWN_IDS].join(','));
+      if (me.id) return;
+    } catch (e) {}
+    await new Promise((r) => setTimeout(r, 15000));
+  }
+}
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
+const BUILD = 'v6-ownids';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -162,8 +181,8 @@ async function handleMessage(p) {
   if (!chatId || !waId || !text) return;
   if (!(await seen(waId))) return;
   if (chatId.endsWith('@g.us')) return;
-  const isSelf = fromMe && chatId === OWN;
-  if (fromMe && !isSelf) return;
+  const isSelf = fromMe && OWN_IDS.has(chatId);
+  if (fromMe && !isSelf) { console.log('[skip] fromMe in non-self chat: ' + chatId); return; }
   if (source === 'api') return;
   const tsRaw = Number(p.timestamp || 0);
   const tsMs = tsRaw > 1e12 ? tsRaw : tsRaw * 1000;
@@ -256,7 +275,7 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     if (req.method === 'GET' && url.pathname === '/healthz') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      return res.end('{"status":"ok"}');
+      return res.end(JSON.stringify({ status: 'ok', build: BUILD }));
     }
     const K = ADMIN_TOKEN ? '?k=' + encodeURIComponent(ADMIN_TOKEN) : '';
     const ok = !ADMIN_TOKEN || url.searchParams.get('k') === ADMIN_TOKEN;
@@ -276,7 +295,7 @@ const server = http.createServer(async (req, res) => {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const s = await wahaJson('/api/sessions/' + SESSION);
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ app: 'ok', waha_status_code: s.status, waha: s.body }));
+      return res.end(JSON.stringify({ app: 'ok', build: BUILD, own_ids: [...OWN_IDS], waha_status_code: s.status, waha: s.body }));
     }
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/admin')) {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
@@ -360,5 +379,8 @@ init()
     console.log('[app] mode: ' + (SELF_CHAT_ONLY ? 'SELF_CHAT_ONLY (self-chat only)' : 'normal'));
     console.log('[app] allow list: ' + (ALLOW_CHATS.length ? ALLOW_CHATS.join(',') : 'ALL chats'));
     console.log('[app] retention: ' + RETENTION_DAYS + ' days');
+    console.log('[app] build: ' + BUILD);
+    loadOwnIds().catch(() => {});
+    setInterval(() => { loadOwnIds().catch(() => {}); }, 10 * 60 * 1000);
   }))
   .catch((e) => { console.error('[app] startup failed', (e && (e.stack || e.message)) || String(e)); process.exit(1); });
