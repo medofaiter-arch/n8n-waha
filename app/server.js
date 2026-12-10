@@ -167,7 +167,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v129-emoji';
+const BUILD = 'v130-validator';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1092,6 +1092,114 @@ async function applyStyle(chatId, reply, regen) {
   if (first.removed > 0) console.log('[style] filtered ' + first.removed + ' item(s) chat=' + chatId);
   return first.text || orig;
 }
+
+// ===== مدقق الإيموجي: ترتيب الفحوصات زي المواصفة، وكل فحص بيرجع pass/strip/regenerate =====
+const EMOJI12_MAX = new Set(['🥲','🫠','🫶','🥹','🫡','🫣','🫢','🫨','🫸','🫷','🩷','🩵','🩶','🫎','🫏','🪿','🪼','🪻','🫛','🫚','🫙','🩻','🩼','🪭','🪮','🪇','🪈','🪯']);
+const EMOJI12_SWAP = { '🥲': '😢', '🫠': '😅', '🫶': '🤍', '🥹': '😊', '🫡': '🙏' };
+const COLD_EMOJI = new Set(['🙂','🙃','🙄','😒','👍']);
+const NEG_EMOJI = new Set(['😢','😞','😔','😭','💔','😡','😠','😩','😫']);
+const POS_EMOJI = new Set(['😄','😀','😁','😂','🥰','😍','❤️','✨','🎉','🔥','🎊']);
+const ZERO_CTX = /(توفي|مات |ماتت|وفاة|عزاء|جنازه|جنازة|يرحمه|يرحمها|مرض|مريض|مريضه|كيمياوي|مصيبه|فصلوني|اتطردت|اعتذر|غلطت غلط|مستعجل|ضروري جدا|حالا)/;
+function emojiCore(c) { return String(c == null ? '' : c).replace(/[\uFE0F\u200D]/g, ''); }
+function emojiCount(t) { return emojiScan(t).count; }
+function emojiOnlyText(t) { const i = emojiScan(t); return i.count > 0 && !i.text; }
+function removeEmojiSet(t, set) {
+  const keep = [];
+  for (const c of graphemes(t)) { if (isEmojiCluster(c) && set.has(emojiCore(c))) continue; keep.push(c); }
+  return keep.join('');
+}
+function keepLastEmojis(t, n) {
+  const cl = graphemes(t);
+  const idx = [];
+  cl.forEach((c, i) => { if (isEmojiCluster(c)) idx.push(i); });
+  if (idx.length <= n) return t;
+  const drop = new Set(idx.slice(0, idx.length - Math.max(0, n)));
+  return cl.filter((c, i) => !drop.has(i)).join('');
+}
+function stripAllEmoji(t) {
+  return graphemes(t).filter((c) => !isEmojiCluster(c)).join('').replace(/[ \t]{2,}/g, ' ').replace(/\s+([،.!?؟])/g, '$1').trim();
+}
+function moveEmojiToEnd(t) {
+  const cl = graphemes(t);
+  const em = [];
+  const rest = [];
+  for (const c of cl) { if (isEmojiCluster(c)) em.push(c); else rest.push(c); }
+  if (!em.length) return t;
+  const body = rest.join('').replace(/[ \t]{2,}/g, ' ').replace(/\s+([،.!?؟])/g, '$1').trim();
+  if (!body) return em.join('');
+  return body + ' ' + em.join('');
+}
+function emojiCheck(incoming, reply, rules) {
+  const reasons = [];
+  const inc = String(incoming == null ? '' : incoming);
+  const src = String(reply == null ? '' : reply);
+  let out = src;
+  const nInc = norm(inc);
+  const incInfo = emojiScan(inc);
+  if (ZERO_CTX.test(nInc) && emojiCount(out) > 0) return { verdict: 'regenerate', text: out, reasons: ['zero-context'] };
+  const rl = (rules || []).filter((r) => r.kind === 'emoji_block' || r.kind === 'word_block');
+  if (rl.length) {
+    const rb = stripBlocked(out, rl);
+    if (rb.removed > 0) {
+      const wasEmojiOnly = emojiOnlyText(src);
+      out = rb.text;
+      if (wasEmojiOnly && !out.trim()) return { verdict: 'regenerate', text: out, reasons: ['rule-removed-content'] };
+      reasons.push('rules:' + rb.removed);
+      out = out.replace(/^[\s،,.!?؟]+/, '').trim();
+    }
+  }
+  const emOut = emojiScan(out).emojis;
+  const incMood = emojiMood(inc);
+  const negTalk = (incMood === 'sad' || incMood === 'anger' || incMood === 'worry' || incMood === 'tired') || /(زعلان|مضايق|مخنوق|تعبان|مرهق|مشكله|خسرت|مصيبه|وجع|تعب|قلقان|يوم صعب|يوم وحش)/.test(nInc);
+  const posTalk = /(مبروك|نجحت|اتجوز|خطوبه|ربحت|الحمد لله|فرحان|مبسوط)/.test(nInc);
+  if (negTalk && emOut.some((e) => POS_EMOJI.has(emojiCore(e)))) return { verdict: 'regenerate', text: out, reasons: ['polarity:positive-on-negative'] };
+  if (posTalk && emOut.some((e) => NEG_EMOJI.has(emojiCore(e)))) return { verdict: 'regenerate', text: out, reasons: ['polarity:negative-on-positive'] };
+  const cold = emOut.filter((e) => COLD_EMOJI.has(emojiCore(e)));
+  if (cold.length) {
+    if (emojiOnlyText(out) && cold.length === emOut.length) return { verdict: 'regenerate', text: out, reasons: ['cold-emoji-only'] };
+    out = removeEmojiSet(out, COLD_EMOJI);
+    reasons.push('cold-stripped');
+  }
+  const incCount = incInfo.count;
+  const positiveExc = posTalk || /(تسلم|شكرا|متشكر|العفو)/.test(nInc);
+  const cap = incCount > 0 ? (String(out).length <= 140 ? 1 : 2) : (positiveExc ? 1 : 0);
+  if (emojiCount(out) > cap) { out = keepLastEmojis(out, cap); reasons.push('cap:' + cap); }
+  const before = out;
+  out = moveEmojiToEnd(out);
+  if (out !== before) reasons.push('moved-to-end');
+  for (const c of graphemes(out)) {
+    if (isEmojiCluster(c) && EMOJI12_MAX.has(emojiCore(c))) {
+      out = graphemes(out).map((x) => (emojiCore(x) === emojiCore(c) ? (EMOJI12_SWAP[emojiCore(c)] || '') : x)).join('');
+      reasons.push('device-swap');
+    }
+  }
+  const counts = {};
+  for (const c of graphemes(out)) if (isEmojiCluster(c)) counts[emojiCore(c)] = (counts[emojiCore(c)] || 0) + 1;
+  for (const k of Object.keys(counts)) {
+    if (counts[k] >= 3) { out = keepLastEmojis(out, 1); reasons.push('repeat:' + k); break; }
+  }
+  if (emojiOnlyText(out) && incInfo.text) return { verdict: 'regenerate', text: out, reasons: ['emoji-only-reply'] };
+  out = out.replace(/[ \t]{2,}/g, ' ').replace(/^[\s،,.!?؟]+/, '').trim();
+  return { verdict: reasons.length ? 'strip' : 'pass', text: out, reasons: reasons };
+}
+async function finalizeReply(chatId, incoming, reply, regen) {
+  let rules = [];
+  try { rules = await styleRules(chatId); } catch (e) { rules = []; }
+  const v = emojiCheck(incoming, reply, rules);
+  let out = v.text;
+  if (v.verdict === 'regenerate' && typeof regen === 'function') {
+    try {
+      const again = await regen();
+      if (again) {
+        const v2 = emojiCheck(incoming, again, rules);
+        out = v2.verdict === 'regenerate' ? stripAllEmoji(v2.text) : v2.text;
+        console.log('[emoji] regenerated chat=' + chatId + ' first=' + v.reasons.join(',') + ' second=' + (v2.reasons.join(',') || 'clean'));
+      } else out = stripAllEmoji(out);
+    } catch (e) { console.log('[emoji] regen failed: ' + e.message); out = stripAllEmoji(out); }
+  }
+  if (v.verdict !== 'pass') console.log('[emoji] ' + v.verdict + ' chat=' + chatId + ' reasons=' + v.reasons.join(','));
+  return await applyStyle(chatId, out, null);
+}
 function arDigits(s) { return String(s || '').replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (d) => String((d.charCodeAt(0) & 0x0f))); }
 function digitsOf(s) { return arDigits(s).replace(/\D/g, ''); }
 // بياخد رقم تليفون من نص الرسالة نفسها: +20 أو 0020 أو صفر في الأول، بمسافات أو شرطات أو أقواس، عربي أو إنجليزي.
@@ -1353,6 +1461,7 @@ async function askGemini(chatId, text, mode, extra) {
     'مبتفتحش روابط ولا بتنفذ حاجة بره واتساب، ومبتبعتش لحد من نفسك.',
     'عربي مصري بس، ومتستخدمش أي حروف من لغات تانية، ومتكتبش مسافة جوه الكلمة (اكتب «بقرأ» مش «ب قرأ»).',
     'إيموجي: استخدم ١-٣ إيموجي مناسبين في الرسالة الواحدة (مش سطر إيموجي، ومش إيموجي في كل سطر)، واستخدمهم في العناوين والقوايم كمان. لو اللي بيكلمك بعت إيموجي اعتبره جزء من رسالته وافهمه (😂 هزار، 🙏 شكر، ❤️ تقدير، 😢 زعل)، ولو رسالته إيموجي بس افهم قصدها ورد عليها.',
+    'قواعد الإيموجي الملزمة: إيموجي واحد في الرسالة القصيرة واتنين بالكتير في الطويلة (تلاتة ممنوع). المكان آخر الجملة، مش في الأول ومش وسط الكلام. لو اللي بيكلمك بعت إيموجي رد بإيموجي من نفس العيلة مرة واحدة، ولو مبعتش متبعتش (إلا خبر حلو أو شكر صريح: واحد ينفع). صفر إيموجي في: وفاة أو عزاء، مرض، اعتذار عن غلطة كبيرة، خبر وحش، استعجال، أو حد زعلان منك — ولا إيموجي دعاء. ممنوع كدفء أبدًا: 🙂 🙃 🙄 😒 👍. ممنوع تناقض الكلام: مفيش وش ضاحك على شكوى ولا قلب مكسور على خبر حلو. ممنوع إيموجي سلبي في اتجاه اللي بيكلمك. متبعتش نفس الإيموجي في ردين ورا بعض، وخليك في ٤-٨ إيموجي في محادثة كاملة. الشغل الرسمي: كلام + ✅ بالكتير. ممنوع إيموجي رومانسي أو رقص مع حد مش قريب. الإيموجي مش بديل للكلام. ممنوع إيموجي أحدث من Emoji 12 (🥲 🫠 🥹 🫶 بتطلع مربع فاضي).',
     'تنويع الإيموجي: ممنوع تكرر نفس الإيموجي في كل رد. غيّر الإيموجي من رد لرد، وخلي اختياره على قد الموقف: زعل أو تعب = إيموجي دافي هادي واحد بالكتير، هزار = 😄، شغل جدي أو فلوس = بدون مبالغة. رسالة إيموجي بس (حتى لو مركّب أو علم أو رقم keycap) اعتبرها نبرة ومشاعر ورد على الإحساس مش على الشكل.',
     'روح دعابة: هزار خفيف طبيعي وردود فيها شخصية مش قوالب جافة، من غير سخرية من حد ومن غير مبالغة. ومفيش هزار خالص في المواضيع الجدية (مصيبة، فلوس، دين، مرض) — هناك تكون جدي ودافي.',
     'أسلوب الحوار (راحة من غير انحياز): اسمع وانعكس اللي اتقال بكلامك، وسمّي الشعور لو واضح، واسأل سؤال واحد كويس لو محتاج توضيح. وافق على المشاعر، مش على الوقائع.',
@@ -1380,6 +1489,7 @@ async function askGemini(chatId, text, mode, extra) {
     'رد بالمصري، جملة أو اتنين، من غير مقدمات.',
     'لو سألك عن حاجة قالها هو قبل كده في المحادثة دي، ارجع للرسايل اللي فوق واستخدمها في الرد — مين هو، بيحب إيه، شغله، أي تفصيل قاله. متقولش مش متأكد ولا مش مسجل لو المعلومة موجودة فوق.',
     'إيموجي: استخدم ١-٣ إيموجي مناسبين في الرسالة الواحدة (مش سطر إيموجي، ومش إيموجي في كل سطر)، واستخدمهم في العناوين والقوايم كمان. لو اللي بيكلمك بعت إيموجي اعتبره جزء من رسالته وافهمه (😂 هزار، 🙏 شكر، ❤️ تقدير، 😢 زعل)، ولو رسالته إيموجي بس افهم قصدها ورد عليها.',
+    'قواعد الإيموجي الملزمة: إيموجي واحد في الرسالة القصيرة واتنين بالكتير في الطويلة (تلاتة ممنوع). المكان آخر الجملة، مش في الأول ومش وسط الكلام. لو اللي بيكلمك بعت إيموجي رد بإيموجي من نفس العيلة مرة واحدة، ولو مبعتش متبعتش (إلا خبر حلو أو شكر صريح: واحد ينفع). صفر إيموجي في: وفاة أو عزاء، مرض، اعتذار عن غلطة كبيرة، خبر وحش، استعجال، أو حد زعلان منك — ولا إيموجي دعاء. ممنوع كدفء أبدًا: 🙂 🙃 🙄 😒 👍. ممنوع تناقض الكلام: مفيش وش ضاحك على شكوى ولا قلب مكسور على خبر حلو. ممنوع إيموجي سلبي في اتجاه اللي بيكلمك. متبعتش نفس الإيموجي في ردين ورا بعض، وخليك في ٤-٨ إيموجي في محادثة كاملة. الشغل الرسمي: كلام + ✅ بالكتير. ممنوع إيموجي رومانسي أو رقص مع حد مش قريب. الإيموجي مش بديل للكلام. ممنوع إيموجي أحدث من Emoji 12 (🥲 🫠 🥹 🫶 بتطلع مربع فاضي).',
     'تنويع الإيموجي: ممنوع تكرر نفس الإيموجي في كل رد. غيّر الإيموجي من رد لرد، وخلي اختياره على قد الموقف: زعل أو تعب = إيموجي دافي هادي واحد بالكتير، هزار = 😄، شغل جدي أو فلوس = بدون مبالغة. رسالة إيموجي بس (حتى لو مركّب أو علم أو رقم keycap) اعتبرها نبرة ومشاعر ورد على الإحساس مش على الشكل.',
     'روح دعابة: هزار خفيف طبيعي وردود فيها شخصية مش قوالب جافة، من غير سخرية من حد ومن غير مبالغة. ومفيش هزار خالص في المواضيع الجدية (مصيبة، فلوس، دين، مرض) — هناك تكون جدي ودافي.',
     'أسلوب الحوار (راحة من غير انحياز): اسمع وانعكس اللي اتقال بكلامك، وسمّي الشعور لو واضح، واسأل سؤال واحد كويس لو محتاج توضيح. وافق على المشاعر، مش على الوقائع.',
@@ -1400,6 +1510,7 @@ async function askGemini(chatId, text, mode, extra) {
     'مهم جدًا: متقولش أبدًا إنك بعتت أو بلّغت أو وصلت رسالة لحد، ومتقولش «هبلغه» أو «بلغته» أو «هيتابع معاك». إنت مش بتقدر تبعت لحد تاني خالص. لو حد طلب منك تبعت رسالة، قول بصراحة إنك مش بتقدر تبعت لحد، وإن صاحب الرقم هو اللي يبعت بنفسه.',
     'لو اللي بيكلمك هو صاحب الرقم نفسه وطلب يبعت لحد، قول له يكتب: ابعت لـ<الاسم> <النص>.',
     'إيموجي: استخدم ١-٣ إيموجي مناسبين في الرسالة الواحدة (مش سطر إيموجي، ومش إيموجي في كل سطر)، واستخدمهم في العناوين والقوايم كمان. لو اللي بيكلمك بعت إيموجي اعتبره جزء من رسالته وافهمه (😂 هزار، 🙏 شكر، ❤️ تقدير، 😢 زعل)، ولو رسالته إيموجي بس افهم قصدها ورد عليها.',
+    'قواعد الإيموجي الملزمة: إيموجي واحد في الرسالة القصيرة واتنين بالكتير في الطويلة (تلاتة ممنوع). المكان آخر الجملة، مش في الأول ومش وسط الكلام. لو اللي بيكلمك بعت إيموجي رد بإيموجي من نفس العيلة مرة واحدة، ولو مبعتش متبعتش (إلا خبر حلو أو شكر صريح: واحد ينفع). صفر إيموجي في: وفاة أو عزاء، مرض، اعتذار عن غلطة كبيرة، خبر وحش، استعجال، أو حد زعلان منك — ولا إيموجي دعاء. ممنوع كدفء أبدًا: 🙂 🙃 🙄 😒 👍. ممنوع تناقض الكلام: مفيش وش ضاحك على شكوى ولا قلب مكسور على خبر حلو. ممنوع إيموجي سلبي في اتجاه اللي بيكلمك. متبعتش نفس الإيموجي في ردين ورا بعض، وخليك في ٤-٨ إيموجي في محادثة كاملة. الشغل الرسمي: كلام + ✅ بالكتير. ممنوع إيموجي رومانسي أو رقص مع حد مش قريب. الإيموجي مش بديل للكلام. ممنوع إيموجي أحدث من Emoji 12 (🥲 🫠 🥹 🫶 بتطلع مربع فاضي).',
     'تنويع الإيموجي: ممنوع تكرر نفس الإيموجي في كل رد. غيّر الإيموجي من رد لرد، وخلي اختياره على قد الموقف: زعل أو تعب = إيموجي دافي هادي واحد بالكتير، هزار = 😄، شغل جدي أو فلوس = بدون مبالغة. رسالة إيموجي بس (حتى لو مركّب أو علم أو رقم keycap) اعتبرها نبرة ومشاعر ورد على الإحساس مش على الشكل.',
     'روح دعابة: هزار خفيف طبيعي وردود فيها شخصية مش قوالب جافة، من غير سخرية من حد ومن غير مبالغة. ومفيش هزار خالص في المواضيع الجدية (مصيبة، فلوس، دين، مرض) — هناك تكون جدي ودافي.',
     'أسلوب الحوار (راحة من غير انحياز): اسمع وانعكس اللي اتقال بكلامك، وسمّي الشعور لو واضح، واسأل سؤال واحد كويس لو محتاج توضيح. وافق على المشاعر، مش على الوقائع.',
@@ -1462,7 +1573,7 @@ async function run(chatId) {
     const sRules = await styleRules(chatId);
     const sHint = stylePrompt(sRules);
     reply = stripOwnerIntro(polishEmoji(await askGemini(chatId, text, 'owner', sHint), text));
-    reply = await applyStyle(chatId, reply, async () => stripOwnerIntro(polishEmoji(await askGemini(chatId, text, 'owner', sHint), text)));
+    reply = await finalizeReply(chatId, text, reply, async () => stripOwnerIntro(polishEmoji(await askGemini(chatId, text, 'owner', sHint), text)));
     // ممنوع أي تعريف بنفسه في شات صاحبه
     reply = String(reply).split('\n').filter((l) => !/المساعد الشخصي لمحمد|أنا ميسرة|انا ميسرة|المساعد الآلي/.test(l)).join('\n').trim();
     if (!reply) reply = 'الرد المفتوح متوقف مؤقتًا. تقدر تسألني عن سعر مباشر، مواقيت الصلاة، الطقس، أو بحث بمصادر.';
