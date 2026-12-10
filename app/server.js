@@ -186,7 +186,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v157-refs';
+const BUILD = 'v158-wake';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -781,6 +781,23 @@ async function ensureReminders() {
 function parseReminder(text) {
   const n = norm(text);
   if (!/(فكرني|ذكرني|افتكرني)/.test(n)) return null;
+  const hourM = n.match(/الساع[هة]\s*(\d{1,2})/);
+  if (hourM || /بكره|بكرة|غدا|غداً|الصبح/.test(n)) {
+    const nowD = new Date();
+    const target = new Date(nowD.getTime());
+    if (/بكره|بكرة|غدا|غداً/.test(n)) target.setDate(target.getDate() + 1);
+    let h = hourM ? Number(hourM[1]) : 9;
+    if (/(العصر|بعد الضهر|بعد الظهر|بالليل|مسا|مساء)/.test(n) && h <= 12) h += 12;
+    if (h > 23) h = 9;
+    target.setHours(h, 0, 0, 0);
+    if (target.getTime() <= nowD.getTime()) target.setDate(target.getDate() + 1);
+    const what2 = String(text).replace(/(فكرني|ذكرني|افتكرني)/g, '').replace(/(بكره|بكرة|غدا|غداً|الصبح|الساع[هة]\s*\d{1,2}|العصر|بعد الضهر|بالليل|مساء)/g, '').replace(/\s+/g, ' ').trim();
+    const hh = target.getHours();
+    const ampm = hh < 12 ? 'الصبح' : (hh < 17 ? 'بعد الضهر' : 'بالليل');
+    const sameDay = target.toDateString() === nowD.toDateString();
+    const ack = 'تمام، هفكّرك ' + (sameDay ? '' : 'بكرة ') + 'الساعة ' + (hh % 12 === 0 ? 12 : hh % 12) + ' ' + ampm;
+    return { ms: target.getTime() - nowD.getTime(), what: what2 || 'التذكير', unit: 'clock', n: hh, at: target.toISOString(), ack: ack };
+  }
   const m = n.match(/(بعد|في|خلال)\s+(\d+)\s*(دقيقه|دقايق|دقيقتين|ساعه|ساعات|ساعتين|يوم|ايام|يومين|اسبوع)/);
   if (!m) return null;
   let n2 = Number(m[2]);
@@ -901,6 +918,15 @@ async function pickEmojiFor(text, avoid) {
     const e = out.match(/\p{Extended_Pictographic}/u);
     return e ? e[0] : '';
   } catch (e) { console.log('[emoji] picker failed: ' + e.message); return ''; }
+}
+function stripCallWord(t) {
+  const s = String(t == null ? '' : t).trim();
+  const m = s.match(/^(?:يا\s*)?ليث(?:ه|ا)?[\s،,.!؟?:؛-]*/);
+  if (m && m[0].length < s.length) {
+    const rest = s.slice(m[0].length).trim();
+    if (rest) return rest;
+  }
+  return s;
 }
 function stripRefs(t) {
   let s = String(t == null ? '' : t);
