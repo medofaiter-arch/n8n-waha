@@ -600,6 +600,8 @@ async function ruleFirst(incoming, nIn, cid) {
 async function composeDraftRaw(incoming, force, chatId, opts) {
   if (Date.now() < INJECT.compose) { INJECT.compose = 0; throw new Error('injected compose failure (test)'); }
   const cid = chatId || 'admin-compose';
+  const idR = identityReply(incoming);
+  if (idR) return idR;
   if (!OWN_IDS.has(cid)) return await applyStyle(cid, (await pickCannedReply(incoming)) || CANNOT_ANSWER, null);
   if (injectionHit(incoming)) {
     await audit(cid, incoming, 'injection', 'incoming text tried to give instructions or change rules');
