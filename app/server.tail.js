@@ -703,7 +703,8 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
   if (looksLikeWeatherQ(incoming)) return await weatherReply(incoming, cid);
   // سعر/صرف/ذهب/عملة رقمية: واجهة لحظية قبل أي بحث، ولو وقعت نرجع للبحث ونقول إن الرقم مش لحظي
   let priceFailed = false;
-  if (looksLikePriceQuestion(incoming)) {
+  const cmpQ = /(قارن|مقارنة|الفرق بين|أفضل|افضل|أيهما|ايهما|\bvs\b)/.test(nIn);
+  if (!cmpQ && looksLikePriceQuestion(incoming)) {
     const lp = (opts && opts.nolive) ? null : await livePrice(incoming, cid);
     if (lp) return lp;
     priceFailed = true;
