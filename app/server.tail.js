@@ -548,6 +548,8 @@ async function composeDraft(incoming, force, chatId, opts) {
   }
   const cid = chatId || 'admin-compose';
   if (opts && opts.nostyle) return out;
+  // سرعة: الردود القصيرة تعدي على طول من غير تصنيف نبرة ولا إعادة صياغة بالموديل
+  if (String(out || '').trim().length <= 160) { console.log('[speed] short reply passthrough chat=' + cid + ' len=' + String(out || '').length); return out; }
   const tc = await toneClassify(incoming).catch(() => null);
   const hint = { zeroEmoji: !!(tc && tc.zero_emoji) };
   return await finalizeReply(cid, incoming, out, async () => await composeDraftRaw(incoming, force, chatId, Object.assign({}, opts || {}, { nostyle: true })), hint);
