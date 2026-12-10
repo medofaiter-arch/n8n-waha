@@ -572,7 +572,9 @@ async function composeDraft(incoming, force, chatId, opts) {
     return IDENTITY_TEXT;
   }
   // كلام عادي/سوشيال: محادثة طبيعية بذاكرة نفس الشات
-  if (isSocialMsg(nIn)) {
+  // رسالة إيموجي بس: مفيش حروف ولا أرقام بعد التنظيف، فبتتحسب كلام اجتماعي ويترد عليها
+  const emojiOnly = !String(nIn || '').trim() && /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{1F1E6}-\u{1F1FF}]/u.test(String(incoming || ''));
+  if (isSocialMsg(nIn) || emojiOnly) {
     const social = await askGemini(cid, incoming, 'auto');
     if (social) {
       try {
@@ -626,9 +628,15 @@ async function composeDraft(incoming, force, chatId, opts) {
       const pick = pickedIndexes(incoming);
       const chosen = pick.length ? pick.map((i) => arr[i - 1]).filter(Boolean) : arr;
       if (chosen.length) {
-        await audit(cid, String(incoming).slice(0, 150), 'links_sent', 'sent ' + chosen.length + ' source links');
-        console.log('[links] sent ' + chosen.length + ' links to ' + cid);
-        return chosen.map((x) => x.url).join('\n');
+        // بنبعت لينكات بس اللي اتأكدنا إنها بتفتح المقال نفسه
+        const flags = await Promise.all(chosen.map(async (x) => { try { return await verifyOriginal(x.url); } catch (e) { return false; } }));
+        const verified = chosen.filter((x, i) => flags[i]).map((x) => String(x.url).replace(/^https?:\/\//i, '').replace(/^www\./i, ''));
+        if (verified.length) {
+          await audit(cid, String(incoming).slice(0, 150), 'links_sent', 'sent ' + verified.length + ' of ' + chosen.length + ' source links');
+          console.log('[links] sent ' + verified.length + '/' + chosen.length + ' links to ' + cid);
+          return verified.join('\n');
+        }
+        console.log('[links] no verified link for ' + cid);
       }
     }
   }
@@ -861,7 +869,9 @@ function pickReciter(list, t) {
 }
 async function tilawaReply(text, chatId) {
   const n = norm(text);
-  if (!/(تلاوه|تلاوة|سوره|سورة|اقرا|اقرأ|شغل|اسمعل|اسمع|قران|قرآن)/.test(n)) return null;
+  // «شغل» لازم تكون كلمة لوحدها: «الشغل/مشغول/مشغلة» مش طلب تلاوة
+  const wantsPlay = /(^|\s)شغل(\s|$)/.test(n);
+  if (!wantsPlay && !/(تلاوه|تلاوة|سوره|سورة|اقرا|اقرأ|اسمعل|اسمع|قران|قرآن)/.test(n)) return null;
   const num = surahNumber(text);
   if (!num) return 'اكتب اسم السورة بالظبط، وأنا أجيبلك التلاوة.';
   const list = await recitersList();
