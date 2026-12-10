@@ -219,6 +219,25 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end(html);
     }
+    if (req.method === 'POST' && url.pathname === '/admin/waha') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      let raw = '';
+      for await (const chunk of req) raw += chunk;
+      let spec = {};
+      try { spec = JSON.parse(raw || '{}'); } catch (e) {}
+      const path = String(spec.path || '');
+      if (!path.startsWith('/api/')) { res.writeHead(400); return res.end('{"error":"path must start with /api/"}'); }
+      const method = String(spec.method || 'GET').toUpperCase();
+      const r = await fetch(WAHA + path, {
+        method,
+        headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY },
+        body: method === 'GET' ? undefined : JSON.stringify(spec.body || {}),
+      });
+      const body = await r.text();
+      console.log('[waha-proxy] ' + method + ' ' + path + ' -> ' + r.status);
+      res.writeHead(r.status, { 'Content-Type': 'application/json' });
+      return res.end(body || '{}');
+    }
     if (req.method === 'POST' && url.pathname === '/admin/request-code') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       let raw = '';
