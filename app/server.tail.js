@@ -1406,8 +1406,16 @@ async function handleMessage(p) {
       await cmdSay(chatId, reply);
       return;
     }
-    // سؤال معلومات عامة: استئذان قبل البحث، ومفيش بحث غير بعد موافقته
-    if (looksLikeSearchQuestion(text) || looksLikePriceQuestion(text) || looksLikePrayerQ(text) || looksLikeHijriQ(text) || looksLikeWeatherQ(text) || looksLikeTodayQ(text)) {
+    // v145: تصنيف المسار قبل أي رد — بياناته أو سياق أو معلومة خارجية سريعة أو بحث بإذن
+    const route = await routeQuestion(text);
+    console.log('[route] ' + route + ' | ' + String(text).slice(0, 60));
+    if (route === 'context') { await cmdSay(chatId, await contextReply(chatId, text)); return; }
+    if (route === 'quick') {
+      const q = await composeDraft(text, true, chatId, { notify: false, approved: true });
+      await cmdSay(chatId, (q && q !== SEARCH_ASK) ? q : CANNOT_ANSWER);
+      return;
+    }
+    if (route === 'research') {
       const gate = await composeDraft(text, true, chatId, { notify: false });
       if (gate === SEARCH_ASK) { await cmdSay(chatId, SEARCH_ASK); return; }
       if (gate && gate !== CANNOT_ANSWER) { await cmdSay(chatId, gate); return; }
@@ -1578,6 +1586,18 @@ const server = http.createServer(async (req, res) => {
       const d = await disclosureBody(chat, q);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ chat: chat, q: q, would_send: d.body, blocked_money: d.blocked_money, grants: (d.grants || []).map((g) => ({ id: g.id, person: g.person, kind: g.kind })) }));
+    }
+    if (url.pathname === '/admin/route') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const q = String(url.searchParams.get('q') || '');
+      const route = await routeQuestion(q);
+      let reply = null;
+      if (route === 'own') reply = await inboxReply();
+      else if (route === 'context') reply = await contextReply(selfChatId(), q);
+      else if (route === 'quick') reply = await composeDraft(q, true, selfChatId(), { notify: false, approved: true });
+      else if (route === 'research') reply = await composeDraft(q, true, selfChatId(), { notify: false });
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ q: q, route: route, reply: reply }));
     }
     if (url.pathname === '/admin/inbox') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
