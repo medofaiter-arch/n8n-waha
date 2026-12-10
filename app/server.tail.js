@@ -2018,6 +2018,26 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ current: MODEL, chat: MODEL_CHAT, results: out }));
     }
+    if (url.pathname === '/admin/say') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const chat = String(url.searchParams.get('chat') || '').trim();
+      let text = String(url.searchParams.get('text') || '');
+      const why = String(url.searchParams.get('why') || 'manual override').slice(0, 120);
+      const dry = String(url.searchParams.get('dry') || '') === '1';
+      if (!chat || !text.trim()) { res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ ok: false, error: 'chat and text are required' })); }
+      if (text.length > 3000) text = text.slice(0, 3000);
+      if (dry) { res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ ok: true, dry: true, chat: chat, chars: text.length })); }
+      let st = 0, wb = '';
+      try {
+        const r = await fetch(WAHA + '/api/sendText', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY }, body: JSON.stringify({ session: SESSION, chatId: chat, text: text }) });
+        st = r.status; wb = (await r.text()).slice(0, 200);
+      } catch (e) { wb = String(e.message).slice(0, 200); }
+      const good = st >= 200 && st < 300;
+      await audit(chat, text, good ? 'manual_override' : 'manual_override_failed', 'MANUAL OVERRIDE via /admin/say (owner bearer, bypasses chat switch) — ' + why + (good ? '' : ' — sendText ' + st + ' ' + wb)).catch(() => {});
+      console.log('[override] ' + (good ? 'sent' : 'failed ' + st) + ' to ' + chat + ' | ' + text.slice(0, 60).replace(/\n/g, ' | '));
+      res.writeHead(good ? 200 : 502, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ ok: good, chat: chat, status: st, chars: text.length, wa: wb.slice(0, 160) }));
+    }
     if (url.pathname === '/admin/onchat') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const oc = String(url.searchParams.get('chat') || 'admin-onchat');
