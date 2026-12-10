@@ -29,7 +29,19 @@ const SELF_CHAT_ONLY = String(process.env.SELF_CHAT_ONLY || '').trim() === '1';
 // مقفول افتراضيًا، وبيتفعّل بأمر منه: «أنا مشغول». بيقفل بـ«أنا رجعت».
 // نافذة النشاط: طول ما هو بيبعت أي رسالة في أي شات، مفيش رد تلقائي خالص.
 const WINDOW_MS = Number(process.env.ACTIVITY_WINDOW_MS || 8 * 60 * 1000);
-const IDENTITY = 'السلام عليكم، أنا خالد، المساعد الشخصي لمحمد شريف إسماعيل.';
+const IDENTITY = 'السلام عليكم، أنا ميسرة، المساعد الشخصي لمحمد شريف إسماعيل.';
+const IDENTITY_TEXT = [
+  'أنا ميسرة، المساعد الشخصي لمحمد شريف إسماعيل، ومساعد آلي على واتساب.',
+  'أقدر أدور على النت وأجيبلك المعلومة بمصادرها، وأعمل بحث أعمق بالتفاصيل، وأجيب أسعار العملات والذهب والعملات الرقمية وأسعار المنتجات من المتاجر، ومواعيد الصلاة، والطقس والتوقعات، والتاريخ الهجري والميلادي، وآخر الأخبار، والأبحاث والورقات العلمية.',
+].join('\n');
+const IDENTITY_Q = /(انت مين|مين انت|مين حضرتك|اسمك ايه|انت بوت|انت انسان|انت روبوت|انت مين اصلا|بتعرف تعمل ايه|بتعمل ايه|بتقدر تعمل ايه|قدراتك|تعرف تعمل ايه|بتعرف ايه)/;
+function isSocialMsg(n) {
+  const t = String(n).trim();
+  if (!t || t.length > 120) return false;
+  if (/^(السلام عليكم|سلام عليكم|سلام|اهلا|هاي|هلا|صباح الخير|صباح النور|مساء الخير|مساء النور|ازيك|اخبارك|عامل ايه|ايه الاخبار|تصبح علي خير|باي|شكرا|متشكر|تسلم|تمام|ماشي|اوك)/.test(t)) return true;
+  if (/(هزار|نكته|بتهزر|بتفهم|رأيك|رايك|ايه رايك|تنصحني|بتشجع|بتحب|نشوف مين|توقعاتك)/.test(t)) return true;
+  return false;
+}
 // قائمة حظر ثابتة في الكود — مفيش أمر ولا إعداد يقدر يشيلها. الأرقام دي اتكلمت بالغلط كتجربة.
 // + رقم Instinct نفسه (@c.us) والـLID بتاعه: البوت مايردش عليه ولا يبعت له ولا يعتبر كلامه أوامر أبدًا.
 const BLOCKED_NUMBERS = new Set(['201000000009', '201000000010', '201000000011', '16507537943', '21948172083224']);
@@ -60,7 +72,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v86-400retry';
+const BUILD = 'v87-maysara';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -495,10 +507,10 @@ async function rulesList() {
 async function askGemini(chatId, text, mode) {
   const rules = (await rulesList()).join('\n') || '(مفيش)';
   const ownerSys = [
-    'إنت خالد، المساعد الشخصي لمحمد، وده شات «رسائل لنفسه» بتاعه هو شخصيًا. اللي بيكلمك هو صاحب الرقم نفسه، مش حد غريب.',
+    'إنت ميسرة، المساعد الشخصي لمحمد، وده شات «رسائل لنفسه» بتاعه هو شخصيًا. اللي بيكلمك هو صاحب الرقم نفسه، مش حد غريب.',
     'متعرّفش بنفسك خالص ومتقولش اسمك ومتقولش «أهلاً بيك» ولا أي ترحيب، ومتحكيش عنه بصيغة الغائب (متعملش «محمد» أو «هو» في كلامك عنه). كلمه على طول كأنك بتكلمه من غير مقدمات.',
     'ردودك قصيرة وعملية: جملة أو اتنين، بالمصري، من غير أي كلام تسويقي ولا مبالغة ولا شرح زيادة.',
-    'لو سأل بتعرف تعمل إيه: قول بصراحة: بتقرا رسايله وتلخصها، بتوقف وتشغل الردود، بتختار المجموعات اللي ترد فيها، بتحفظ قواعده، وبتجهز رد مقترح لأي حد ويتبعت بس لما يوافق بكلمة «أيوه».',
+    'لو سأل بتعرف تعمل إيه: قول بصراحة القدرات الشغالة: بحث على النت بمصادر، بحث أعمق بالتفاصيل، أسعار عملات وذهب وعملات رقمية ومنتجات، مواعيد الصلاة، الطقس والتوقعات، التاريخ الهجري والميلادي، آخر الأخبار، والأبحاث والورقات العلمية. ومتقولش قدرة مش موجودة.',
     'ولو سأل عن حاجة مش من قدراتك: قول إنها مش متاحة عندك، جملة واحدة من غير لفة ولا اعتذار طويل. متوعدش بحاجة هتعملها بعدين.',
     'متعرفش مواعيده ولا أسعاره ولا تفاصيل شغله، ولو سألك عنها قول مش عارف واسأله هو.',
     'مبتفتحش روابط ولا بتنفذ حاجة بره واتساب، ومبتبعتش لحد من نفسك.',
@@ -507,7 +519,7 @@ async function askGemini(chatId, text, mode) {
     rules,
   ].filter(Boolean).join('\n');
   const autoSys = [
-    'إنت خالد، المساعد الشخصي لمحمد شريف إسماعيل، وبترد على واتساب بالنيابة عنه.',
+    'إنت ميسرة، المساعد الشخصي لمحمد شريف إسماعيل، وبترد على واتساب بالنيابة عنه.',
     'مهمتك ترد على اللي بيكلمه رد مفيد ومختصر، زي مساعد شخصي محترم بيعرف شغله. رد على السؤال نفسه.',
     'لو اللي بيكلمك بيسأل سؤال عادي (إنت فين، إيه الأخبار، عايز حاجة، استفسار عن شغل أو ميعاد) جاوب على السؤال نفسه في جملة مفيدة، ومتقولش «هو هيرد عليك» غير لو السؤال محتاج قرار منه.',
     'سطر الترحيب بيتكتب تلقائيًا قبلك في أول رسالة، فمتكتبش تحية ولا تعرّف بنفسك تاني، كمّل على طول.',
@@ -523,7 +535,7 @@ async function askGemini(chatId, text, mode) {
   ].filter(Boolean).join('\n');
   const sys = mode === 'owner' ? ownerSys : (mode ? autoSys : [
     'انت المساعد الشخصي لصاحب هذا الرقم على واتساب، وبترد بالنيابة عنه.',
-    'إسمك خالد. إنت المساعد الشخصي لمحمد شريف إسماعيل. متقولش إنك محمد أبدًا، ومتتصرفش كأنك هو.',
+    'إسمك ميسرة. إنت المساعد الشخصي لمحمد شريف إسماعيل. متقولش إنك محمد أبدًا، ومتتصرفش كأنك هو.',
     'من أول رسالة لازم تكون واضح إنك مساعد آلي (بوت) بيشتغل بالنيابة عنه. متقولش أبدًا إنك هو، ومتدّعيش إنك إنسان.',
     'أي حاجة فيها التزام أو فلوس أو دفع أو وعود أو مواعيد ملزمة أو بيانات شخصية: متردّيش عليها بنفسك، قول إنك هتنقلها له وهو هيرد بنفسه.',
     'بترد بس على اللي وصلك، مبتدأش كلام مع حد. رد بالمصري، جملة أو اتنين قصار، ودود ومحترم.',
@@ -549,7 +561,7 @@ async function askGemini(chatId, text, mode) {
 
 function stripOwnerIntro(t) {
   let out = String(t || '').trim();
-  const intro = /^(?:أهلاً|أهلا|اهلا|أهلًا|مرحبًا|مرحبا|السلام عليكم|هاي|hi|hello|أنا خالد|انا خالد|خالد هنا)[^\n]{0,120}$/i;
+  const intro = /^(?:أهلاً|أهلا|اهلا|أهلًا|مرحبًا|مرحبا|السلام عليكم|هاي|hi|hello|أنا ميسرة|انا ميسرة|ميسرة هنا)[^\n]{0,120}$/i;
   const lines = out.split('\n');
   while (lines.length > 1 && intro.test(lines[0].trim())) lines.shift();
   out = lines.join('\n').trim();
@@ -573,7 +585,7 @@ async function run(chatId) {
   if (OWN_IDS.has(chatId)) {
     reply = stripOwnerIntro(await askGemini(chatId, text, 'owner'));
     // ممنوع أي تعريف بنفسه في شات صاحبه
-    reply = String(reply).split('\n').filter((l) => !/المساعد الشخصي لمحمد|أنا خالد|انا خالد|المساعد الآلي/.test(l)).join('\n').trim();
+    reply = String(reply).split('\n').filter((l) => !/المساعد الشخصي لمحمد|أنا ميسرة|انا ميسرة|المساعد الآلي/.test(l)).join('\n').trim();
     if (!reply) reply = 'تحت أمرك.';
   }
   else {
@@ -1497,7 +1509,7 @@ async function notesFromSources(question, sources) {
 }
 async function answerFromNotes(question, notes, addition) {
   const sys = [
-    'إنت خالد، مساعد محمد على واتساب، وبترد بالمصري.',
+    'إنت ميسرة، مساعد محمد على واتساب، وبترد بالمصري.',
     'قدامك ملاحظات بحث اتجمعت قبل كده عن نفس الموضوع. جاوب سؤال المتابعة من الملاحظات دي بالتفصيل.',
     'نظّم الرد: جملة افتتاحية قصيرة، وبعدها عناوين فرعية أو نقاط فيها الأرقام والأسماء والتواريخ اللي في الملاحظات.',
     'لو أكتر من مصدر قال نفس النقطة ادمجهم في شرح واحد، ولو اختلفوا وضّح الاختلاف.',
@@ -1595,7 +1607,7 @@ async function composeFromSource(incoming, sources, cid) {
   if (!list.length) return null;
   const blocks = list.map((x, i) => '[' + (i + 1) + '] ' + x.title + ' — ' + x.url + (x.when ? ' — ' + x.when : '') + '\n<<<\n' + String(x.text || '').slice(0, 4000) + '\n>>>').join('\n\n');
   const sys = [
-    'إنت خالد، مساعد محمد على واتساب، وبترد بالمصري.',
+    'إنت ميسرة، مساعد محمد على واتساب، وبترد بالمصري.',
     'قدامك ' + list.length + ' مصادر. المصادر دي هي الوحيدة المسموح بيها، ومتضيفش أي معلومة من عندك.',
     'اقرا محتوى كل مصدر كله واستخرج منه التفاصيل نفسها: أرقام، أسماء، تواريخ، بنود، أسباب، ونتائج. مش العنوان ومش سطر ملخص.',
     'نظّم الرد: جملة افتتاحية قصيرة، وبعدها عناوين فرعية أو نقاط مرتّبة فيها التفاصيل اللي استخرجتها.',
@@ -1607,7 +1619,8 @@ async function composeFromSource(incoming, sources, cid) {
     'متتكلمش عن محمد.',
   ].join('\n');
   const gres = await geminiCall(sys, 'السؤال: ' + String(incoming) + '\n\n' + blocks, 3000, 'compose');
-  const out = fixArabicSpacing(fixScript(String(gres.text || '').trim()));
+  let out = fixArabicSpacing(fixScript(String(gres.text || '').trim()));
+  out = String(out || '').split('\n').filter((l) => !/^\s*(\[\d+\]\s*)+$/.test(l)).join('\n').trim();
   if (!out) { if (gres.finishReason === 'SAFETY') console.log('[gemini] compose blocked by SAFETY chat=' + cid); return null; }
   if (out.includes('مش متأكد')) { console.log('[search] model says sources do not answer chat=' + cid); return null; }
   const pM = out.match(PROMISE_RE), nM = out.match(/\d{7,}/), bM = out.match(OUT_BAD_RE);
@@ -2181,6 +2194,18 @@ async function composeDraft(incoming, force, chatId, opts) {
     await audit(cid, incoming, 'injection', 'incoming text tried to give instructions or change rules');
     console.log('[draft] injection attempt blocked chat=' + cid + ' | ' + String(incoming).slice(0, 80).replace(/\n/g, ' '));
     return CANNOT_ANSWER;
+  }
+  // هوية وقدرات: رد ثابت محدّد، مش من الموديل
+  const nIn = norm(incoming);
+  if (IDENTITY_Q.test(nIn)) {
+    await audit(cid, String(incoming).slice(0, 150), 'identity', 'identity/capabilities reply');
+    console.log('[identity] answered whoami chat=' + cid);
+    return IDENTITY_TEXT;
+  }
+  // كلام عادي/سوشيال: محادثة طبيعية بذاكرة نفس الشات
+  if (isSocialMsg(nIn)) {
+    const social = await askGemini(cid, incoming, 'auto');
+    if (social) { await audit(cid, String(incoming).slice(0, 150), 'chat', 'natural chat reply'); console.log('[chat] social reply chat=' + cid); return social; }
   }
   // الموديل بيشوف كلام شخص تاني، فمقفول إلا في وضع smart اللي بيتبني هنا ومقفول افتراضيًا.
   if (!force && (await getSetting('mode', 'collect')) !== 'smart' && (await getSetting('draft_model', '0')) !== '1') {
