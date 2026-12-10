@@ -178,7 +178,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v144-inbox';
+const BUILD = 'v145-router';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -2343,6 +2343,26 @@ async function personLine(chatId, fallbackName) {
   const suffix = extra.length ? ' (' + extra.join('، ') + ')' : '';
   const line = known ? (name + ' — ' + num + suffix) : (num + ' — مش في جهاتك' + suffix);
   return { line: line, name: known ? name : '', num: num };
+}
+const CONTEXT_RE = /(اتفقنا|قلت ايه|قولت ايه|وعدت|وعد|فاكر|فاكره|اللي اتقال|قبل كده|قبل كدا|اخر مره اتكلمنا|اتكلمنا فيه|موضوعنا|كنا بنقول|مين قال|امتي قلت)/;
+const RESEARCH_RE = /(ابحثلي|ابحث لي|ابحث|بحث شامل|مصادر|قارن|مقارنه|دراسه|تقرير|احصائيات|ابحاث|research)/;
+function isContextQ(t) { return CONTEXT_RE.test(norm(String(t || ''))); }
+// تصنيف المسار: بياناته / سياق / معلومة خارجية سريعة / بحث متعدد المصادر
+async function routeQuestion(text) {
+  const n = norm(String(text || ''));
+  if (isInboxQ(text)) return 'own';
+  if (isContextQ(text)) return 'context';
+  if (RESEARCH_RE.test(n)) return 'research';
+  if (looksLikePriceQuestion(text) || looksLikeSearchQuestion(text) || looksLikePrayerQ(text) || looksLikeHijriQ(text) || looksLikeWeatherQ(text) || looksLikeTodayQ(text)) return 'quick';
+  return 'chat';
+}
+async function contextReply(chatId, text) {
+  const rows = (await pool.query('select role, content from messages where chat_id=$1 order by id desc limit 30', [chatId])).rows.reverse();
+  const hist = rows.map((r) => (r.role === 'user' ? 'هو: ' : 'أنا: ') + String(r.content || '').replace(/\s+/g, ' ').slice(0, 300)).join('\n');
+  if (!hist) return 'مفيش كلام قديم عندي في الشات ده، فمش متأكد.';
+  const out = await geminiText('إنت بتجاوب من سجل المحادثة اللي بين إيديك بس. لو الإجابة مش موجودة فيه اكتب بالحرف: مش متأكد، مش موجود في كلامكم. متخترعش حاجة ومتبحثش على النت.', 'المحادثة:\n' + hist + '\n\nسؤاله: ' + text, 300).catch(() => '');
+  if (!out) return 'مش متأكد، مش موجود في كلامكم.';
+  return scrubOwnerName(out, text);
 }
 const INBOX_RE = /(مين (بعت|كلمني|راسلني|كتب)|فيه ايه|ايه الاخبار|اخبار ايه|ايه اللي (جه|وصل|وصلني|فات)|كام واحد (بعت|كلمني)|كام رساله|قوللي الرسايل|الرسايل|في رسايل|ايه الجديد|مين اللي بعت)/;
 function isInboxQ(t) { const n = norm(String(t || '')); return INBOX_RE.test(n); }
