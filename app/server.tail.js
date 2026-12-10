@@ -891,6 +891,16 @@ async function handleGroupMessage(p, chatId, text, fromMe) {
     }
     return;
   }
+  if (await isChatOn(chatId)) {
+    if (text) {
+      try {
+        const ansG2 = await askGemini(chatId, text, 'auto', 'إنت ليث، مساعد محمد الآلي، في جروب واتساب. رد قصير جدًا بالمصري. ممنوع أي بيانات شخصية عن محمد أو عن أي حد.');
+        if (ansG2) { await sendInChat(chatId, String(ansG2).slice(0, 400)); console.log('[switch] answered in on-group ' + chatId); }
+        await audit(chatId, text.slice(0, 120), 'group_on_reply', 'group switch is on').catch(() => {});
+      } catch (e) { console.log('[switch] group reply failed: ' + e.message); }
+    }
+    return;
+  }
   if (String(p.source || '') === 'api') return;
   const tsRaw = Number(p.timestamp || 0);
   const tsMs = tsRaw > 1e12 ? tsRaw : tsRaw * 1000;
@@ -1291,14 +1301,24 @@ async function handleMessage(p) {
       const CS0 = await getSettings();
       const words0 = String(CS0.call_words || '').split(/[,\s]+/).filter((w) => w.length > 2).map((w) => norm(w));
       const called0 = !!text && words0.some((w) => nT0.includes(w));
-      if (called0) {
-        // النداء من شات حد تاني: الرد بيروح لشات محمد هو بس، والشات التاني بيفضل ساكت تمامًا.
+      const dsm = isDismiss(text);
+      const smn = !dsm && isSummon(text);
+      if (dsm) {
+        await setChatSwitch(chatId, false).catch(() => {});
+        await sendInChat(chatId, 'تمام، وقفت هنا. ناديني بـ«يا ليث» لما تحتاجني.');
+        await audit(chatId, text.slice(0, 120), 'switch_off', 'dismiss word with the name').catch(() => {});
+        console.log('[switch] off in ' + chatId);
+      } else if (smn) {
+        await setChatSwitch(chatId, true).catch(() => {});
+        await sendInChat(chatId, 'أنا معاك هنا. اسأل وأنا أرد.');
+        await audit(chatId, text.slice(0, 120), 'switch_on', 'summon word').catch(() => {});
+        console.log('[switch] on in ' + chatId);
+      } else if (await isChatOn(chatId)) {
         try {
           const q0 = stripCallWord(text);
-          const ans0 = await askGemini(selfChatId(), q0, 'auto', 'إنت ليث، مساعد محمد. محمد ناداك من شات مع حد تاني، فبترد عليه هنا في شات نفسه بس. رد قصير بالمصري. متقولش إنك بعتت حاجة لحد.');
-          if (ans0) { await send(selfChatId(), String(ans0).slice(0, 500)); console.log('[call] answered owner call in his own chat, other chat untouched: ' + chatId); }
-          await audit(selfChatId(), text.slice(0, 120), 'call', 'owner called from chat ' + chatId + ' - answered in self chat only').catch(() => {});
-        } catch (e) { console.log('[call] reply failed: ' + e.message); }
+          const ans0 = await askGemini(chatId, q0, 'auto', 'إنت ليث، مساعد محمد الآلي، في شات بين محمد وصاحبه. رد قصير جدًا بالمصري. ممنوع أي بيانات شخصية.');
+          if (ans0) { await sendInChat(chatId, String(ans0).slice(0, 400)); console.log('[switch] answered him in on-chat ' + chatId); }
+        } catch (e) { console.log('[switch] reply failed: ' + e.message); }
       }
     }
     const quietGap = Date.now() - activityAt;
@@ -1500,6 +1520,16 @@ async function handleMessage(p) {
   const isMedia = !text && ['image', 'video', 'ptt', 'audio', 'document', 'sticker', 'location', 'vcard'].includes(kind);
   if (!text && !isMedia) return;
   if (ALLOW_CHATS.length && !ALLOW_CHATS.includes(chatId)) { console.log('[skip] chat not in allow list: ' + chatId); return; }
+  if (await isChatOn(chatId)) {
+    if (text) {
+      try {
+        const ansC = await askGemini(chatId, text, 'auto', 'إنت ليث، مساعد محمد الآلي، في شات بين محمد وصاحبه. رد قصير جدًا بالمصري على آخر رسالة. ممنوع أي بيانات شخصية عن محمد أو عن أي حد.');
+        if (ansC) { await sendInChat(chatId, String(ansC).slice(0, 400)); console.log('[switch] answered in on-chat ' + chatId); }
+        await audit(chatId, text.slice(0, 120), 'chat_on_reply', 'chat switch is on').catch(() => {});
+      } catch (e) { console.log('[switch] on-chat reply failed: ' + e.message); }
+    }
+    return;
+  }
   if ((await autoOn()) || (await coverOn()) || (await collectModeOn())) {
     if (text) await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [chatId, 'user', text]);
     if (text && !fromMe) { try { await reactTo(chatId, waId, reactEmojiFor(text)); } catch (e) { console.log('[react] skipped: ' + e.message); } }
@@ -1922,6 +1952,20 @@ const server = http.createServer(async (req, res) => {
       }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ autoreply: await getSetting('autoreply', '0'), cover: await getSetting('cover', '0'), mode: await getSetting('mode', 'collect'), quiet_s: Math.round((Date.now() - activityAt) / 1000), window_s: Math.round(WINDOW_MS / 1000) }));
+    }
+    if (url.pathname === '/admin/switch') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const c = String(url.searchParams.get('chat') || '');
+      const o = url.searchParams.get('on');
+      if ((o === '1' || o === '0') && c) await setChatSwitch(c, o === '1');
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ chat: c, on: c ? await isChatOn(c) : null }));
+    }
+    if (url.pathname === '/admin/phrase') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const q = String(url.searchParams.get('q') || '');
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ q: q, summon: isSummon(q), dismiss: isDismiss(q), squash: squashAr(q) }));
     }
     if (url.pathname === '/admin/guardcheck') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
