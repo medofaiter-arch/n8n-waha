@@ -12,6 +12,7 @@ const SESSION = process.env.WAHA_SESSION || 'default';
 const OWN = (process.env.OWN_NUMBER || '').replace(/\D/g, '') + '@c.us';
 const DEBOUNCE_MS = Number(process.env.DEBOUNCE_MS || 8000);
 const HISTORY = Number(process.env.HISTORY || 10);
+const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -127,19 +128,43 @@ async function handleMessage(p) {
   schedule(chatId, text);
 }
 
+async function wahaJson(path) {
+  const r = await fetch(WAHA + path, { headers: { 'X-Api-Key': WAHA_KEY } });
+  const t = await r.text();
+  try { return { status: r.status, body: JSON.parse(t) }; } catch (e) { return { status: r.status, body: t.slice(0, 300) }; }
+}
+async function qrImage() {
+  const tries = [
+    WAHA + '/api/' + SESSION + '/auth/qr?format=image',
+    WAHA + '/api/screenshot?session=' + SESSION,
+  ];
+  for (const u of tries) {
+    try {
+      const r = await fetch(u, { headers: { 'X-Api-Key': WAHA_KEY } });
+      const ct = r.headers.get('content-type') || '';
+      if (r.ok && ct.indexOf('image/') === 0) return { ct, buf: Buffer.from(await r.arrayBuffer()) };
+      console.log('[qr] ' + u.split('/api/')[1] + ' -> ' + r.status + ' ' + ct);
+    } catch (e) { console.log('[qr] ' + e.message); }
+  }
+  return null;
+}
 function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
 async function adminPage() {
+  const K = ADMIN_TOKEN ? '?k=' + encodeURIComponent(ADMIN_TOKEN) : '';
   const paused = (await getSetting('paused', '0')) === '1';
+  let wa = 'مش معروف';
+  try { const s = await wahaJson('/api/sessions/' + SESSION); wa = (s.body && (s.body.status || s.body.name)) || JSON.stringify(s.body).slice(0, 80); } catch (e) { wa = 'مش راد'; }
   const rs = await rulesList();
   const conv = (await pool.query('select chat_id, max(created_at) as last, count(*) as n from messages group by chat_id order by last desc limit 15')).rows;
   const recent = (await pool.query('select chat_id, role, content, created_at from messages order by id desc limit 40')).rows;
   return `<!doctype html><html dir="rtl"><meta charset="utf-8"><title>المساعد</title>
 <body style="font-family:system-ui;max-width:900px;margin:20px auto">
 <h2>المساعد — لوحة بسيطة</h2>
-<p>الحالة: <b>${paused ? 'متوقف مؤقتًا' : 'شغّال'}</b></p>
-<form method="post" action="/admin/pause"><button type="submit">${paused ? 'شغّل الردود' : 'وقّف الردود'}</button></form>
-<form method="post" action="/admin/clear-rules" style="margin-top:8px"><button type="submit">امسح كل القواعد</button></form>
+<p>الحالة: <b>${paused ? 'متوقف مؤقتًا' : 'شغّال'}</b> — واتساب: <b>${esc(wa)}</b></p>
+<p><a href="/qr${K}">صفحة ربط الجهاز (QR)</a></p>
+<form method="post" action="/admin/pause${K}"><button type="submit">${paused ? 'شغّل الردود' : 'وقّف الردود'}</button></form>
+<form method="post" action="/admin/clear-rules${K}" style="margin-top:8px"><button type="submit">امسح كل القواعد</button></form>
 <h3>القواعد (${rs.length})</h3><ul>${rs.map((r) => '<li>' + esc(r) + '</li>').join('') || '<li>مفيش</li>'}</ul>
 <h3>آخر المحادثات (${conv.length})</h3><ul>${conv.map((c) => '<li>' + esc(c.chat_id) + ' — ' + c.n + ' رسالة — ' + esc(c.last) + '</li>').join('') || '<li>مفيش</li>'}</ul>
 <h3>آخر الرسائل</h3><table border="1" cellpadding="4" style="width:100%;border-collapse:collapse">
@@ -154,20 +179,43 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end('{"status":"ok"}');
     }
+    const K = ADMIN_TOKEN ? '?k=' + encodeURIComponent(ADMIN_TOKEN) : '';
+    const ok = !ADMIN_TOKEN || url.searchParams.get('k') === ADMIN_TOKEN;
+    if (req.method === 'GET' && url.pathname === '/qr.png') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const img = await qrImage();
+      if (!img) { res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('QR not available yet'); }
+      res.writeHead(200, { 'Content-Type': img.ct, 'Cache-Control': 'no-store' });
+      return res.end(img.buf);
+    }
+    if (req.method === 'GET' && url.pathname === '/qr') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end('<!doctype html><html dir="rtl"><meta charset="utf-8"><meta http-equiv="refresh" content="5"><body style="font-family:system-ui;text-align:center"><h3>امسح الكود من واتساب</h3><p>الإعدادات ← الأجهزة المرتبطة ← ربط جهاز</p><img src="/qr.png' + K + '&t=' + Date.now() + '" style="width:320px;height:320px"></body></html>');
+    }
+    if (req.method === 'GET' && url.pathname === '/status') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const s = await wahaJson('/api/sessions/' + SESSION);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ app: 'ok', waha_status_code: s.status, waha: s.body }));
+    }
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/admin')) {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
       const html = await adminPage();
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end(html);
     }
     if (req.method === 'POST' && url.pathname === '/admin/pause') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
       const paused = (await getSetting('paused', '0')) === '1';
       await setSetting('paused', paused ? '0' : '1');
-      res.writeHead(303, { Location: '/admin' });
+      res.writeHead(303, { Location: '/admin' + K });
       return res.end();
     }
     if (req.method === 'POST' && url.pathname === '/admin/clear-rules') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
       await pool.query('delete from rules');
-      res.writeHead(303, { Location: '/admin' });
+      res.writeHead(303, { Location: '/admin' + K });
       return res.end();
     }
     if (req.method === 'POST' && url.pathname === '/webhook/waha') {
