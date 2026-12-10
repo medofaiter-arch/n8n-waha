@@ -76,7 +76,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v90-gemretry';
+const BUILD = 'v91-voice';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -247,6 +247,7 @@ async function send(chatId, text) {
   }
   sentRecent.set(chatId, { text, ts: Date.now() });
   await audit(chatId, text, 'sent', null);
+  if (VOICE_IN.has(chatId)) { VOICE_IN.delete(chatId); try { await voiceNote(chatId, text); } catch (e) { console.log('[voice] out failed: ' + e.message); } }
   return true;
 }
 
@@ -2373,7 +2374,99 @@ async function handleGroupMessage(p, chatId, text, fromMe) {
   queueIncoming(chatId, (who ? who + ': ' : '') + text, String(p.type || 'chat'), who);
 }
 
+
+// ===== صوت: تحويل الرسايل الصوتية لنص، وتوليد رد صوتي =====
+const VOICE_IN = new Set();
+async function fetchVoiceBuffer(p) {
+  const cands = [];
+  if (p.media && p.media.url) cands.push(p.media.url);
+  const id = (p._data && p._data.id && p._data.id._serialized) || p.id;
+  if (id) cands.push(WAHA + '/api/' + SESSION + '/messages/' + id + '/download');
+  for (const u of cands) {
+    try {
+      const r = await fetch(u, { headers: { 'X-Api-Key': WAHA_KEY } });
+      if (!r.ok) { console.log('[voice] media http ' + r.status + ' ' + u.slice(0, 60)); continue; }
+      const ab = await r.arrayBuffer();
+      if (ab.byteLength > 500) return { buf: Buffer.from(ab), type: String(r.headers.get('content-type') || 'audio/ogg').split(';')[0] };
+    } catch (e) { console.log('[voice] media fetch failed: ' + e.message); }
+  }
+  return null;
+}
+async function transcribeBuffer(buf, mime) {
+  const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
+    body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'اكتب اللي في التسجيل ده بالحرف، بنفس اللغة واللهجة المصرية، من غير أي تعليق ولا ترجمة. لو مفيش كلام واضح ارجع بسطر فاضي.' }, { inlineData: { mimeType: mime, data: buf.toString('base64') } }] }], generationConfig: { maxOutputTokens: 800, temperature: 0 } }),
+  });
+  const j = await r.json().catch(() => ({}));
+  const out = cleanModelText(j).trim();
+  if (!out) console.log('[voice] stt empty status=' + r.status + ' body=' + JSON.stringify(j).slice(0, 200));
+  return out || null;
+}
+async function transcribeVoice(p) {
+  const m = await fetchVoiceBuffer(p);
+  if (!m) return null;
+  const t = await transcribeBuffer(m.buf, m.type || 'audio/ogg');
+  if (t) await audit(p.from || 'voice', t.slice(0, 200), 'voice_in', 'stt ' + m.buf.length + ' bytes');
+  return t;
+}
+function ttsChunks(text) {
+  const clean = String(text || '').replace(/https?:\/\/\S+/g, ' ').replace(/[*_#`>|]/g, ' ').replace(/\s+/g, ' ').trim();
+  const parts = clean.split(/(?<=[.!?؟])\s+/);
+  const out = [];
+  let cur = '';
+  for (const seg of parts) {
+    const piece = String(seg || '').trim();
+    if (!piece) continue;
+    if ((cur + ' ' + piece).length > 170) { if (cur) out.push(cur); cur = piece; } else cur = cur ? cur + ' ' + piece : piece;
+  }
+  if (cur) out.push(cur);
+  return out.slice(0, 6);
+}
+async function ttsMp3(text) {
+  const bufs = [];
+  for (const chunk of ttsChunks(text)) {
+    const u = 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=ar&q=' + encodeURIComponent(chunk);
+    try {
+      const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+      if (!r.ok) { console.log('[tts] http ' + r.status); continue; }
+      bufs.push(Buffer.from(await r.arrayBuffer()));
+    } catch (e) { console.log('[tts] fetch failed: ' + e.message); }
+  }
+  return bufs.length ? Buffer.concat(bufs) : null;
+}
+function voiceScript(text) {
+  const t = String(text || '');
+  const body = t.split('\nالمصادر:')[0];
+  const sentences = body.replace(/\s+/g, ' ').split(/(?<=[.!?؟])\s+/).filter((x) => x.trim().length > 12);
+  let out = '';
+  for (const sn of sentences) { if ((out + ' ' + sn).length > 320) break; out = out ? out + ' ' + sn : sn; }
+  return (out || body.slice(0, 300)).trim();
+}
+async function voiceNote(chatId, text) {
+  const script = voiceScript(text);
+  if (!script) return false;
+  const mp3 = await ttsMp3(script);
+  if (!mp3) return false;
+  const body = JSON.stringify({ session: SESSION, chatId, file: { mimetype: 'audio/mpeg', filename: 'reply.mp3', data: mp3.toString('base64') }, convert: true });
+  for (const path of ['/api/sendVoice', '/api/' + SESSION + '/sendVoice']) {
+    try {
+      const r = await fetch(WAHA + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY }, body });
+      const t = await r.text();
+      if (r.ok) { console.log('[tts] voice note sent ' + chatId + ' bytes=' + mp3.length); await audit(chatId, script.slice(0, 150), 'voice_out', 'tts ' + mp3.length + ' bytes'); return true; }
+      console.log('[tts] ' + path + ' -> ' + r.status + ' ' + t.slice(0, 120));
+    } catch (e) { console.log('[tts] ' + path + ' failed: ' + e.message); }
+  }
+  return false;
+}
 async function handleMessage(p) {
+  const vk = String(p.type || '');
+  if (!p.body && (vk === 'ptt' || vk === 'audio' || vk === 'voice')) {
+    try {
+      const tr = await transcribeVoice(p);
+      if (tr) { p.body = tr; if (p.from) VOICE_IN.add(p.from); console.log('[voice] stt ok chat=' + p.from + ' | ' + tr.slice(0, 120)); }
+    } catch (e) { console.log('[voice] stt failed: ' + e.message); }
+  }
   const chatId = p.from, text = (p.body || '').trim(), waId = p.id, fromMe = !!p.fromMe, source = p.source;
   if (!chatId || !waId) return;
   if (!fromMe && blockedChat(chatId)) { console.log('[blocked] inbound from blocklisted number ignored: ' + chatId); return; }
@@ -2822,6 +2915,22 @@ const server = http.createServer(async (req, res) => {
       out.has_sources = String(out.final).indexOf('المصادر:') >= 0;
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify(out));
+    }
+    if (url.pathname === '/admin/tts') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const text = String(url.searchParams.get('text') || 'أهلاً بيك، أنا ميسرة مساعد محمد الشخصي.');
+      const mp3 = await ttsMp3(text);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ script: voiceScript(text), bytes: mp3 ? mp3.length : 0, b64: mp3 ? mp3.toString('base64') : null }));
+    }
+    if (url.pathname === '/admin/stt') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const text = String(url.searchParams.get('text') || 'أنا عايز أعرف أسعار الذهب النهاردة');
+      const mp3 = await ttsMp3(text);
+      if (!mp3) { res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ error: 'tts failed' })); }
+      const tr = await transcribeBuffer(mp3, 'audio/mpeg');
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ spoken: text, bytes: mp3.length, transcript: tr }));
     }
     if (url.pathname === '/admin/gemini') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
