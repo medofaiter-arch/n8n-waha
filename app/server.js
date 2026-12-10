@@ -56,7 +56,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v31-lid';
+const BUILD = 'v32-noticeretry';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -106,6 +106,8 @@ async function seen(waId) {
 const sentRecent = new Map();
 // ===== وقف أمان: أي خطأ أو حالة مش مفهومة بتوقف كل حاجة وتبلّغه في شات نفسه =====
 let watchdogTripped = null;
+let noticeDelivered = false;
+let noticeText = '';
 let sendFailures = [];
 const BOOT_AT = Date.now();
 let notWorking = 0;
@@ -117,6 +119,7 @@ async function emergencyNotify(text) {
       body: JSON.stringify({ session: SESSION, chatId: selfChatId(), text }),
     });
     console.log('[watchdog] notice ' + (r.ok ? 'sent' : 'failed ' + r.status));
+    if (r.ok) noticeDelivered = true;
   } catch (e) { console.log('[watchdog] notice failed: ' + e.message); }
 }
 async function trip(reason) {
@@ -125,11 +128,16 @@ async function trip(reason) {
   try { await setSetting('paused', '1'); } catch (e) {}
   try { await setSetting('watchdog', String(reason)); } catch (e) {}
   console.log('[watchdog] TRIPPED: ' + reason);
-  await emergencyNotify('وقفت كل حاجة عشان مشكلة: ' + reason + '\nمش هبعت لحد حاجة لحد ما تتأكد. لو عايز ترجعني اكتب «شيل الوقف».');
+  noticeText = 'وقفت كل حاجة عشان مشكلة: ' + reason + '\nمش هبعت لحد حاجة لحد ما تتأكد. لو عايز ترجعني اكتب «شيل الوقف».';
+  noticeDelivered = false;
+  await emergencyNotify(noticeText);
 }
 async function watchdogCheck() {
   try {
-    if (watchdogTripped) return;
+    if (watchdogTripped) {
+      if (!noticeDelivered) { console.log('[watchdog] retrying notice'); await emergencyNotify(noticeText); }
+      return;
+    }
     if (Date.now() - BOOT_AT < 120000) return; // مهلة بعد التشغيل، واتساب بياخد وقت يشتغل
     let st = 'unknown';
     try {
@@ -1081,7 +1089,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/admin/watchdog') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       if (req.method === 'POST') {
-        if (url.searchParams.get('clear') === '1') { watchdogTripped = null; await setSetting('watchdog', ''); await setSetting('paused', '0'); }
+        if (url.searchParams.get('clear') === '1') { watchdogTripped = null; noticeDelivered = true; await setSetting('watchdog', ''); await setSetting('paused', '0'); }
         if (url.searchParams.get('test') === '1') await trip('اختبار وقف أمان (تجربة مقصودة)');
       }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
