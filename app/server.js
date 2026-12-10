@@ -60,7 +60,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v55-searchapprove';
+const BUILD = 'v56-liveprice';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1268,6 +1268,63 @@ async function composeFromSource(incoming, sources, cid) {
   return out;
 }
 
+// ===== أسعار لحظية من واجهات مجانية (قبل أي بحث) =====
+const COIN_IDS = [['بيتكوين', 'bitcoin'], ['ايثيريوم', 'ethereum'], ['سولانا', 'solana'], ['دوج', 'dogecoin'], ['ريبل', 'ripple'], ['بينانس', 'binancecoin']];
+const FX_NAMES = [['دولار', 'USD'], ['يورو', 'EUR'], ['ريال', 'SAR'], ['درهم', 'AED'], ['دينار كويتي', 'KWD'], ['دينار', 'KWD'], ['استرليني', 'GBP'], ['فرنك', 'CHF']];
+function fmtNum(n) { const x = Number(n); if (!isFinite(x)) return String(n); return x.toLocaleString('en-US', { maximumFractionDigits: 2 }); }
+function cairoStamp(d) {
+  try { return new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true }).format(new Date(d)); }
+  catch (e) { return new Date(d).toISOString(); }
+}
+// سؤال عن سعر عملة أو ذهب أو عملة رقمية؟
+function looksLikePriceQuestion(t) {
+  const n = norm(t);
+  const hasAsset = /(دولار|يورو|ريال|درهم|جنيه|دينار|استرليني|فرنك|ذهب|دهب|فضه|فضة|بيتكوين|ايثيريوم|سولانا|دوج|ريبل|بينانس|كريبتو|عملات رقميه)/.test(n);
+  if (!hasAsset) return false;
+  return /(سعر|بكام|بكم|كام|اسعار|صرف|يساوي|تساوي|بقى|بقت|عامل|دلوقتي|النهارده|اليوم|حاليا|الان)/.test(n);
+}
+// بيرجع نص الرد لو جاب رقم لحظي، أو null لو الواجهة وقعت (ساعتها نرجع للبحث)
+async function livePrice(text, cid) {
+  const n = norm(text);
+  const coin = COIN_IDS.find(([ar]) => n.includes(ar));
+  const metal = /(فضه|فضة|silver)/.test(n) ? 'SI=F' : (/(ذهب|دهب|gold|اونصه)/.test(n) ? 'GC=F' : null);
+  const fx = FX_NAMES.find(([ar]) => n.includes(ar));
+  const base = fx ? fx[1] : 'USD';
+  const now = cairoStamp(Date.now());
+  if (coin) {
+    const j = await fetchJson('https://api.coingecko.com/api/v3/simple/price?ids=' + coin[1] + '&vs_currencies=usd,egp', 9000);
+    const p = j && j[coin[1]];
+    if (!p || !p.usd) { console.log('[price] coingecko failed for ' + coin[1]); return null; }
+    await audit(cid, String(text).slice(0, 200), 'live_price', 'coingecko ' + coin[1]);
+    return 'سعر ' + coin[0] + ' دلوقتي ' + fmtNum(p.usd) + ' دولار' + (p.egp ? ' (حوالي ' + fmtNum(p.egp) + ' جنيه)' : '') + '.\nرقم لحظي من CoinGecko — وقت القراءة ' + now + ' بتوقيت القاهرة.';
+  }
+  if (metal) {
+    const metalAr = metal === 'SI=F' ? 'الفضة' : 'الذهب';
+    const y = await fetchJson('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(metal) + '?interval=1d&range=1d', 9000);
+    const m = y && y.chart && y.chart.result && y.chart.result[0] && y.chart.result[0].meta;
+    const usdOz = m && Number(m.regularMarketPrice);
+    if (!usdOz) { console.log('[price] yahoo failed for ' + metal); return null; }
+    const er = await fetchJson('https://open.er-api.com/v6/latest/USD', 9000);
+    const egp = er && er.rates && Number(er.rates.EGP);
+    const when = m.regularMarketTime ? cairoStamp(Number(m.regularMarketTime) * 1000) : now;
+    let out = 'سعر ' + metalAr + ' دلوقتي ' + fmtNum(usdOz) + ' دولار للأونصة (سعر COMEX).';
+    if (egp) {
+      const g24 = usdOz / 31.1035 * egp;
+      out += '\nيعني حوالي ' + fmtNum(Math.round(g24)) + ' جنيه للجرام عيار 24 و' + fmtNum(Math.round(g24 * 21 / 24)) + ' جنيه للجرام عيار 21 — تقديري من السعر العالمي، مش سعر السوق المحلي.';
+    }
+    out += '\nالمصادر: Yahoo Finance (' + metal + ') آخر سعر ' + when + '، وسعر الدولار من open.er-api.com — وقت القراءة ' + now + ' بتوقيت القاهرة.';
+    await audit(cid, String(text).slice(0, 200), 'live_price', 'yahoo ' + metal);
+    return out;
+  }
+  const er = await fetchJson('https://open.er-api.com/v6/latest/' + base, 9000);
+  const rate = er && er.rates && Number(er.rates.EGP);
+  if (!rate) { console.log('[price] er-api failed for base ' + base); return null; }
+  const nameAr = (FX_NAMES.find(([a, b]) => b === base) || ['دولار', 'USD'])[0];
+  const src = er.time_last_update_utc ? cairoStamp(Date.parse(er.time_last_update_utc)) : 'غير معروف';
+  await audit(cid, String(text).slice(0, 200), 'live_price', 'open.er-api ' + base);
+  return 'سعر ' + nameAr + ' واحد دلوقتي ' + fmtNum(rate) + ' جنيه مصري (سعر صرف مرجعي).\nالمصدر: open.er-api.com — آخر تحديث من المصدر ' + src + '، ووقت القراءة ' + now + ' بتوقيت القاهرة.\nده سعر مرجعي مش سعر البنك بالظبط.';
+}
+
 // بوابة الاستئذان: مفيش بحث غير بعد موافقته
 const SEARCH_YES = YES_WORDS.concat(['ابحث', 'ابحثلي', 'ابحث لي', 'بحث', 'دور', 'ابحث وارجعلي', 'ابحث ورجعلي', 'يلا ابحث', 'ابحث دلوقتي']);
 const SEARCH_ASK = 'السؤال ده محتاج بحث على النت. تحب أبحث وأرجعلك بالإجابة والمصادر؟';
@@ -1329,6 +1386,12 @@ async function composeDraft(incoming, force, chatId, opts) {
   if (facts.length) out = await composeFromFacts(incoming, facts, cid);
   else console.log('[draft] no facts stored -> fixed safe reply chat=' + cid);
   if (out !== CANNOT_ANSWER) return out;
+  // سعر/صرف/ذهب/عملة رقمية: واجهة لحظية قبل أي بحث، ولو وقعت نرجع للبحث
+  if (looksLikePriceQuestion(incoming)) {
+    const lp = await livePrice(incoming, cid);
+    if (lp) return lp;
+    console.log('[price] live price unavailable -> falling back to search chat=' + cid);
+  }
   // مفيش حقيقة تغطي السؤال: لو ده سؤال عن معلومة عامة (مش عن محمد) ندور على مصدر مجاني
   if (/(محمد|شريف)/.test(String(incoming))) return CANNOT_ANSWER;
   // الاستئذان الأول: مفيش بحث غير لما يوافق
@@ -1549,7 +1612,7 @@ async function handleMessage(p) {
       return;
     }
     // سؤال معلومات عامة: استئذان قبل البحث، ومفيش بحث غير بعد موافقته
-    if (looksLikeSearchQuestion(text)) {
+    if (looksLikeSearchQuestion(text) || looksLikePriceQuestion(text)) {
       const gate = await composeDraft(text, true, chatId, { notify: false });
       if (gate === SEARCH_ASK) { await cmdSay(chatId, SEARCH_ASK); return; }
       if (gate && gate !== CANNOT_ANSWER) { await cmdSay(chatId, gate); return; }
