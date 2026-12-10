@@ -82,7 +82,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v110-stems';
+const BUILD = 'v111-stemdbg';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -522,7 +522,8 @@ const STEM_SPACES = [
 async function hfUpload(base, buf, name) {
   const fd = new FormData();
   fd.append('files', new Blob([buf], { type: 'audio/mpeg' }), name || 'in.mp3');
-  const r = await fetch(base + '/gradio_api/upload', { method: 'POST', body: fd });
+  console.log('[stems] upload start ' + buf.length + ' bytes -> ' + base);
+  const r = await fetch(base + '/gradio_api/upload', { method: 'POST', body: fd, signal: AbortSignal.timeout(90000) });
   if (!r.ok) { console.log('[stems] upload ' + r.status); return null; }
   const j = await r.json().catch(() => null);
   return j && j[0] ? j[0] : null;
@@ -532,11 +533,13 @@ async function hfSeparate(buf, name) {
     try {
       const up = await hfUpload(sp.base, buf, name);
       if (!up) continue;
-      const r = await fetch(sp.base + '/gradio_api/call' + sp.api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data: sp.args(up) }) });
+      console.log('[stems] uploaded as ' + up + ', calling ' + sp.api);
+      const r = await fetch(sp.base + '/gradio_api/call' + sp.api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data: sp.args(up) }), signal: AbortSignal.timeout(60000) });
       if (!r.ok) { console.log('[stems] call ' + r.status); continue; }
       const j = await r.json().catch(() => null);
       if (!j || !j.event_id) { console.log('[stems] no event id'); continue; }
-      const s2 = await fetch(sp.base + '/gradio_api/call' + sp.api + '/' + j.event_id);
+      console.log('[stems] event ' + j.event_id + ', waiting for result');
+      const s2 = await fetch(sp.base + '/gradio_api/call' + sp.api + '/' + j.event_id, { signal: AbortSignal.timeout(300000) });
       const txt = await s2.text();
       const lines = txt.split('\n').filter((l) => l.startsWith('data: '));
       if (!lines.length) { console.log('[stems] empty stream ' + txt.slice(0, 150)); continue; }
@@ -3624,6 +3627,21 @@ const server = http.createServer(async (req, res) => {
 
 
 
+
+    if (url.pathname === '/admin/ping') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const u = String(url.searchParams.get('url') || 'https://example.com');
+      const t0 = Date.now();
+      try {
+        const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(30000) });
+        const txt = await r.text();
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ url: u, status: r.status, ms: Date.now() - t0, bytes: txt.length }));
+      } catch (e) {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ url: u, ms: Date.now() - t0, error: e.message }));
+      }
+    }
     if (url.pathname === '/admin/stems') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const u = String(url.searchParams.get('url') || '');
