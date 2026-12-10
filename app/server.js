@@ -133,6 +133,8 @@ function isSocialMsg(n) {
   if (/(هزار|نكته|بتهزر|بتفهم|رأيك|رايك|ايه رايك|تنصحني|بتشجع|بتحب|نشوف مين|توقعاتك)/.test(t)) return true;
   if (/^(انا|انا اسمي|انا بحب|انا من|انا بشتغل|انا طالب|انا عندي|اسمي)/.test(t)) return true;
   if (/(قلتلك|قولتلك|فاكر|افتكر|فتكر|اللي قلت|قلت ايه|كنا بنتكلم|كنا بنقول|فاتك)/.test(t)) return true;
+  // كلام حالة نفسية ومشاعر: يترد عليه زي الكلام الاجتماعي، مش استئذان بحث
+  if (/(تعبان|تعبانه|مرهق|مجهود|زهقت|زهقان|مضايق|ضايق|مخنوق|منقهر|حزين|زعلان|مبسوط|فرحان|مبسط|قلقان|متوتر|خايف|مرعوب|مشغول|مشغوله|مشغله|يوم صعب|يوم طويل|يوم وحش|يوم تعبان|مش يومي|الحمد لله|ربنا يكرمك|ربنا يعينك|دعواتك|حاسس اني|حاسه اني|خلصت|خلصت شغلي|انتهيت|رجعت من الشغل|ورايا شغل|مش فاضي|فاضيلك)/.test(t)) return true;
   return false;
 }
 // قائمة حظر ثابتة في الكود — مفيش أمر ولا إعداد يقدر يشيلها. الأرقام دي اتكلمت بالغلط كتجربة.
@@ -165,7 +167,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v126-wa-format';
+const BUILD = 'v127-fixes';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -2148,15 +2150,36 @@ async function shortLink(url) {
   SHORT_CACHE.set(url, out);
   return out;
 }
+async function verifyOriginal(url) {
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(), 8000);
+  try {
+    const r = await publicFetch(url, { signal: c.signal });
+    if (!r.ok) return false;
+    const finalUrl = r.url || url;
+    const host = (u) => String(u.host || '').replace(/^www\./i, '').toLowerCase();
+    if (host(new URL(finalUrl)) !== host(new URL(url))) { console.log('[orig] verify fail cross-host ' + url + ' -> ' + finalUrl); return false; }
+    const body = String(await r.text()).slice(0, 20000);
+    const title = ((body.match(/<title[^>]*>([\s\S]{0,300}?)<\/title>/i) || [])[1] || '').replace(/\s+/g, ' ').trim();
+    if (!title) { console.log('[orig] verify fail no title ' + url); return false; }
+    if (/(404|not found|page not found|page introuvable|صفحة غير موجودة)/i.test(title)) { console.log('[orig] verify fail error title ' + url + ' title=' + title.slice(0, 60)); return false; }
+    return true;
+  } catch (e) { console.log('[orig] verify error ' + url + ': ' + e.message); return false; } finally { clearTimeout(t); }
+}
 async function shortSources(sources) {
   const arr = sources || [];
-  const lines = [];
-  for (let i = 0; i < arr.length; i++) {
-    const x = arr[i];
-    let link = null;
-    try { link = await shortLink(x.url); } catch (e) { link = null; }
-    lines.push((i + 1) + '. ' + srcName(x) + ' — ' + (link || hostOf(x.url)) + (x.when ? ' — ' + shortDM(x.when) : '') + (x.weak ? ' (مصدر ضعيف)' : ''));
-  }
+  // بالتوازي: كل مصدر بيحاول اللينك المختصر، ولو فشل بندور على الرابط الأصلي بنفسه
+  const lines = await Promise.all(arr.map(async (x, i) => {
+    let shown = null;
+    try { shown = await shortLink(x.url); } catch (e) { shown = null; }
+    // مفيش لينك مختصر متحقق: نعرض الرابط الأصلي بس لو اتأكدنا إنه بيفتح المقال نفسه
+    if (!shown && x.url) {
+      let okOrig = false;
+      try { okOrig = await verifyOriginal(x.url); } catch (e) { okOrig = false; }
+      if (okOrig) { shown = String(x.url).replace(/^https?:\/\//i, '').replace(/^www\./i, ''); console.log('[orig] using full url for ' + x.url); }
+    }
+    return (i + 1) + '. ' + srcName(x) + ' — ' + (shown || hostOf(x.url)) + (x.when ? ' — ' + shortDM(x.when) : '') + (x.weak ? ' (مصدر ضعيف)' : '');
+  }));
   return lines.join('\n');
 }
 function wantsLinks(t) { return /(لينك|لينكات|روابط|المصادر كامله|المصادر كامله|ابعت المصادر|ابعت لينكات)/.test(norm(t)); }
