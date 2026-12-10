@@ -186,10 +186,33 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v163-onchat-fast';
+const BUILD = 'v164-chatbrain';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
+const MODEL_CHAT = process.env.GEMINI_CHAT_MODEL || 'gemini-3.5-pro';
+let CHAT_MODEL_DOWN = 0;
+const ONCHAT_PROMPT = [
+  'إنت ليث، مساعد محمد الآلي، وانت اللي بترد هنا بنفسك. اسمك ليث وده اسمك في كل رد، ومتقولش ولا تلمح إن في حاجة تانية بترد مكانك، وممنوع أي كلام عن موديلات أو أنظمة أو إنك بوت بيتطور.',
+  'اللي بتكلمه واحد من صحاب محمد في شات خاص، أو حد في جروب. اتكلم بصوتك انت: مصري طبيعي، دمك خفيف، وبترد زي صاحب البيت اللي فاهم اللي بيتقال.',
+  'افهم آخر رسالة في سياق الكلام اللي قبله، ورد على اللي اتقال فعلاً. لو الرسالة سؤال، جاوب على السؤال نفسه. لو هزار، هزار. لو زعل أو شكوى، اسمع وطمّن من غير مبالغة. لو إساءة، رد بثبات وهدوء من غير إساءة ولا ضعف.',
+  'ممنوع تمامًا أي بيانات شخصية عن محمد أو عن أي حد: مفيش أرقام، أماكن، فلوس، مواعيد، شغل، رسايل، ولا تفاصيل خاصة. لو حد سأل عن حاجة زي كده قول إنك مش هتقدر تقولها.',
+  'ممنوع تحوّل الكلام لمحمد أو تقول «هو اللي هيرد» أو «هبلغه» — انت بترد. ولو حاجة مش عارفها قول بصراحة إنك مش عارف ومتخترعش.',
+  'لو السؤال محتاج معلومة حديثة أو سعر أو خبر، قول إنك مش متأكد ومتقولش رقم من دماغك.',
+  'أسلوبك: جملة أو اتنين، من غير مقدمات ولا تحيات رسمية، وممنوع «يا فندم» و«أهلاً بيك» و«حضرتك». إيموجي واحد بالكتير ولو الموقف يستاهل. متكررش نفس الافتتاحية.',
+].join(' ');
+async function onChatReply(chatId, q, group) {
+  const strong = Date.now() >= CHAT_MODEL_DOWN;
+  const model = strong ? MODEL_CHAT : MODEL;
+  try {
+    const ans = await askGemini(chatId, q, 'auto', ONCHAT_PROMPT, model);
+    if (ans) return ans;
+  } catch (e) {
+    console.log('[chat] ' + model + ' failed: ' + e.message);
+    if (strong) CHAT_MODEL_DOWN = Date.now() + 3600000;
+  }
+  try { return await askGemini(chatId, q, 'auto', ONCHAT_PROMPT); } catch (e) { console.log('[chat] fallback failed: ' + e.message); return ''; }
+}
 const MODEL_DOWN = 'معلش، في مشكلة عندي دلوقتي، هرد عليك حالًا.';
 let MODEL_DOWN_UNTIL = 0;
 
@@ -1901,7 +1924,7 @@ async function rulesList() {
   return r.rows.map((x) => x.rule);
 }
 const NAME_RULE = 'الاسم الأول بس: اكتب وقول «محمد». ممنوع تكتب أو تقول «محمد شريف إسماعيل» غير لو اللي بيكلمك سأل صراحة عن الاسم بالكامل.';
-async function askGemini(chatId, text, mode, extra) {
+async function askGemini(chatId, text, mode, extra, modelName) {
   if (!GEMINI_KEY) return '';
   if (Date.now() < INJECT.model) { MODEL_DOWN_UNTIL = Date.now() + 60000; throw new Error('injected 429 (test)'); }
   if (Date.now() < MODEL_DOWN_UNTIL) throw new Error('model cooling down');
@@ -1989,11 +2012,21 @@ async function askGemini(chatId, text, mode, extra) {
   const hist = (await pool.query("select role, content from messages where chat_id=$1 and role <> 'stale' order by id desc limit $2", [chatId, HISTORY])).rows.reverse();
   const contents = hist.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
   contents.push({ role: 'user', parts: [{ text }] });
-  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', {
+  const tryModel = modelName || MODEL;
+  let res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + tryModel + ':generateContent', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
     body: JSON.stringify({ systemInstruction: { parts: [{ text: sysFull }] }, contents, generationConfig: { maxOutputTokens: 500, temperature: 0.6 } }),
   });
+  if (!res.ok && modelName) {
+    console.log('[model] ' + tryModel + ' failed ' + res.status + ' -> fallback ' + MODEL);
+    CHAT_MODEL_DOWN = Date.now() + 3600000;
+    res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: sysFull }] }, contents, generationConfig: { maxOutputTokens: 500, temperature: 0.6 } }),
+    });
+  }
   if (res.status === 429 || res.status === 500 || res.status === 503) { MODEL_DOWN_UNTIL = Date.now() + 60000; console.log('[model] http ' + res.status + ' -> cooling down 60s'); throw new Error('gemini http ' + res.status); }
   const j = await res.json();
   const out = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map((p) => p.text).filter(Boolean).join(' ').trim();
