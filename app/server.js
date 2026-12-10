@@ -60,7 +60,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v76-arabnews';
+const BUILD = 'v77-researchnotes';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -74,6 +74,7 @@ async function init() {
   await pool.query('create table if not exists app_settings (key text primary key, value text not null)');
   await pool.query('create table if not exists contacts (wa_id text primary key, name text not null, source text not null default \'learned\', updated_at timestamptz default now())');
   await pool.query('create table if not exists cover_intro (chat_id text primary key, sent_at timestamptz default now())');
+  await pool.query("create table if not exists research_notes (chat_id text primary key, topic text not null, material text not null, sources jsonb default '[]'::jsonb, updated_at timestamptz default now())");
   await pool.query('create table if not exists chat_activity (chat_id text primary key, last_me_at timestamptz, updated_at timestamptz default now())');
   await pool.query('create table if not exists pending_sends (chat_id text primary key, stage text not null, wa_id text, name text, draft text not null, candidates jsonb, created_at timestamptz default now())');
   await pool.query('create table if not exists canned_replies (id bigserial primary key, label text unique, text text not null, is_default boolean default false, created_at timestamptz default now())');
@@ -1422,26 +1423,93 @@ async function gatherSources(q, maxN) {
   return { query: query, sources: out, debug: dbg };
 }
 
+// ===== ملاحظات البحث: مادة منظمة بتتحفظ لكل محادثة =====
+const NOTES_STOP = new Set(['طيب', 'وده', 'ودي', 'كمان', 'وكمان', 'ليه', 'ازاي', 'إزاي', 'امتي', 'إمتي', 'ايه', 'إيه', 'هو', 'هي', 'من', 'عن', 'في', 'على', 'مع', 'بس', 'يعني', 'اللي', 'التي', 'الذي', 'كذا', 'دلوقتي', 'كده', 'بالظبط', 'اكتر', 'أكتر', 'قارن', 'الفرق', 'بين', 'وضح', 'اشرح', 'مثال', 'زيد', 'زود', 'كمل', 'علاقته', 'علاقتها', 'بالنسبه', 'بالنسبة']);
+function contentWords(t) { return norm(t).split(' ').filter((w) => w.length > 2 && !NOTES_STOP.has(w)); }
+function isFollowupQ(q, topic) {
+  const words = contentWords(q);
+  if (!words.length) return false;
+  const t = norm(topic || '');
+  const overlap = words.filter((w) => t.includes(w)).length;
+  const markers = /(طيب|وده|ودي|كمان|وكمان|زود|زيد|وضح|اشرح|مثال|ليه|ازاي|إزاي|قارن|الفرق|علاقته|علاقتها|بالنسبه|بالنسبة|كمل|تمام)/.test(norm(q));
+  if (words.length <= 8 && (markers || overlap >= 2)) return true;
+  return overlap >= 3;
+}
+function coverageOf(q, material) {
+  const words = contentWords(q);
+  if (!words.length) return 0;
+  const m = norm(material || '');
+  return words.filter((w) => m.includes(w)).length / words.length;
+}
+async function getNotes(chatId) {
+  try { const r = await pool.query('select topic, material, sources, updated_at from research_notes where chat_id=$1', [chatId]); return r.rows[0] || null; } catch (e) { console.log('[notes] read failed: ' + e.message); return null; }
+}
+async function saveNotes(chatId, topic, material, sources) {
+  try {
+    await pool.query('insert into research_notes (chat_id, topic, material, sources, updated_at) values ($1,$2,$3,$4,now()) on conflict (chat_id) do update set topic=$2, material=$3, sources=$4, updated_at=now()', [chatId, String(topic).slice(0, 300), String(material).slice(0, 20000), JSON.stringify(sources || [])]);
+    console.log('[notes] saved ' + String(material).length + ' chars for ' + chatId);
+  } catch (e) { console.log('[notes] save failed: ' + e.message); }
+}
+async function geminiText(sys, user, maxTok) {
+  try {
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY }, body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { maxOutputTokens: maxTok || 900, temperature: 0.2 } }) });
+    const j = await res.json();
+    return (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map((x) => x.text).filter(Boolean).join('\n').trim();
+  } catch (e) { console.log('[notes] model failed: ' + e.message); return ''; }
+}
+async function notesFromSources(question, sources) {
+  const blocks = sources.map((x, i) => '[' + (i + 1) + '] ' + x.title + ' — ' + x.url + (x.when ? ' — ' + x.when : '') + '\n' + String(x.text || '').slice(0, 5000)).join('\n\n');
+  const sys = [
+    'إنت بتستخرج ملاحظات بحث منظمة من مصادر، بالمصري.',
+    'استخرج كل التفاصيل اللي في المصادر عن السؤال: أرقام، أسماء، تواريخ، بنود، أسباب، ونتائج.',
+    'اكتبها نقاط تحت عناوين قصيرة، وكل نقطة جنبها رقم المصدر اللي جت منه بين قوسين مربعة زي [2].',
+    'متضيفش أي معلومة من عندك. لو مصدرين اختلفوا اكتب النقطتين وحدد إنهم مختلفين.',
+    'من غير مقدمات ولا خاتمة، الطول على قد المادة.',
+  ].join('\n');
+  const out = await geminiText(sys, 'السؤال: ' + question + '\n\n' + blocks, 1400);
+  return out || '';
+}
+async function answerFromNotes(question, notes, addition) {
+  const sys = [
+    'إنت خالد، مساعد محمد على واتساب، وبترد بالمصري.',
+    'قدامك ملاحظات بحث اتجمعت قبل كده عن نفس الموضوع. جاوب سؤال المتابعة من الملاحظات دي بالتفصيل.',
+    'نظّم الرد: جملة افتتاحية قصيرة، وبعدها عناوين فرعية أو نقاط فيها الأرقام والأسماء والتواريخ اللي في الملاحظات.',
+    'لو أكتر من مصدر قال نفس النقطة ادمجهم في شرح واحد، ولو اختلفوا وضّح الاختلاف.',
+    'متكتبش أي لينكات ولا أرقام مصادر في وسط الكلام — المصادر بتتكتب في الآخر.',
+    'لو الملاحظات مفيهاش إجابة السؤال اكتب بالحرف: «مش موجود في اللي جمعته» ومتخترعش.',
+    'متتكلمش عن محمد.',
+  ].join('\n');
+  const user = (addition ? 'ملاحظة: ده إضافة على بحث سابق، اذكر إن اللي جاي إضافة على اللي قبله.\n' : '') + 'الموضوع: ' + notes.topic + '\n\nالملاحظات:\n' + String(notes.material).slice(0, 12000) + '\n\nسؤال المتابعة: ' + question;
+  const out = await geminiText(sys, user, 1200);
+  if (!out || out.includes('مش موجود في اللي جمعته')) return null;
+  if (PROMISE_RE.test(out) || OUT_BAD_RE.test(out)) return null;
+  return out;
+}
+function notesSourceLines(notes) {
+  let arr = [];
+  try { arr = Array.isArray(notes.sources) ? notes.sources : JSON.parse(notes.sources || '[]'); } catch (e) { arr = []; }
+  return arr.map((x, i) => (i + 1) + ') ' + (x.title ? String(x.title).slice(0, 70) + ' — ' : '') + x.url + (x.when ? ' (' + String(x.when).slice(0, 10) + ')' : '') + (x.weak ? ' — مصدر ضعيف' : '')).join('\n');
+}
 async function composeFromSource(incoming, sources, cid) {
   const list = Array.isArray(sources) ? sources : [sources];
   if (!list.length) return null;
   const blocks = list.map((x, i) => '[' + (i + 1) + '] ' + x.title + ' — ' + x.url + (x.when ? ' — ' + x.when : '') + '\n<<<\n' + x.text + '\n>>>').join('\n\n');
   const sys = [
-    'إنت بتكتب رد قصير بالمصري على سؤال وصل لمحمد على واتساب.',
+    'إنت خالد، مساعد محمد على واتساب، وبترد بالمصري.',
     'قدامك ' + list.length + ' مصادر. المصادر دي هي الوحيدة المسموح بيها، ومتضيفش أي معلومة من عندك.',
-    'اقرا محتوى كل مصدر واستخرج الإجابة منه، مش من العنوان.',
-    'لو المصادر بتقول كلام متضارب، قول بوضوح إن المصادر بتختلف واذكر الاختلاف باختصار بدل ما تختار واحد من دماغك.',
-    'اقرا كل المصادر كلها قبل ما ترد، ولو مصدر منهم بيقول رقم أو تاريخ محدد استخدمه زي ما هو.',
+    'اقرا محتوى كل مصدر كله واستخرج منه التفاصيل نفسها: أرقام، أسماء، تواريخ، بنود، أسباب، ونتائج. مش العنوان ومش سطر ملخص.',
+    'نظّم الرد: جملة افتتاحية قصيرة، وبعدها عناوين فرعية أو نقاط مرتّبة فيها التفاصيل اللي استخرجتها.',
+    'لو أكتر من مصدر اتكلم عن نفس النقطة ادمجهم في شرح واحد، ولو اختلفوا وضّح الاختلاف صريح.',
     'لو مصدرين متفقين وواحد مخالف، اذكر إن الأغلبية بتقول كذا وواحد قال العكس.',
+    'الطول على قد المعلومة: لو السؤال محتاج تفصيل، الرد يبقى طويل ومقسّم، مش سطرين.',
     'لو مفيش مصدر فيهم بيجاوب على السؤال فعلاً، اكتب بالحرف: «' + CANNOT_ANSWER + '».',
-    'لو فيه إجابة: جملة أو اتنين بالعربي المصري، من غير ما تقول إنك بحثت.',
-    'متكتبش لينكات ولا أرقام مصادر في نص ردك — بنضيفها إحنا بعد الرد.',
+    'متكتبش لينكات ولا أرقام مصادر في وسط الكلام — المصادر بتتضاف في الآخر.',
     'متتكلمش عن محمد.',
   ].join('\n');
   const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
-    body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: 'السؤال: ' + String(incoming) + '\n\n' + blocks }] }], generationConfig: { maxOutputTokens: 400, temperature: 0.2 } }),
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: 'السؤال: ' + String(incoming) + '\n\n' + blocks }] }], generationConfig: { maxOutputTokens: 1200, temperature: 0.2 } }),
   });
   const j = await res.json();
   const out = fixArabicSpacing(fixScript((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map((x) => x.text).filter(Boolean).join(' ').trim()));
@@ -2038,6 +2106,21 @@ async function composeDraft(incoming, force, chatId, opts) {
   }
   // مفيش حقيقة تغطي السؤال: لو ده سؤال عن معلومة عامة (مش عن محمد) ندور على مصدر مجاني
   if (/(محمد|شريف)/.test(String(incoming))) return CANNOT_ANSWER;
+  // سؤال متابعة على موضوع اتبحث قبل كده: نجاوب من الملاحظات من غير بحث جديد
+  const prevNotes = await getNotes(cid);
+  if (prevNotes && isFollowupQ(incoming, prevNotes.topic)) {
+    const cov = coverageOf(incoming, prevNotes.material);
+    if (cov >= 0.4) {
+      const a = await answerFromNotes(incoming, prevNotes, false);
+      if (a) {
+        await audit(cid, String(incoming).slice(0, 200), 'notes_answer', 'from stored notes, coverage ' + cov.toFixed(2));
+        const nl = notesSourceLines(prevNotes);
+        console.log('[notes] follow-up answered from notes chat=' + cid + ' coverage=' + cov.toFixed(2));
+        return a + (nl ? '\n\nالمصادر:\n' + nl : '');
+      }
+      console.log('[notes] notes could not answer, falling through chat=' + cid);
+    } else console.log('[notes] coverage low ' + cov.toFixed(2) + ' -> new search');
+  }
   // الاستئذان الأول: مفيش بحث غير لما يوافق
   if (!(opts && opts.approved)) {
     await savePendingSearch(cid, incoming);
@@ -2067,6 +2150,17 @@ async function composeDraft(incoming, force, chatId, opts) {
   const srcLines = g.sources.map((x, i) => (i + 1) + ') ' + (x.title ? x.title.slice(0, 70) + ' — ' : '') + x.url + (x.when ? ' (' + String(x.when).slice(0, 10) + ')' : '') + (x.weak ? ' — مصدر ضعيف' : '')).join('\n');
   const weakNote = g.weakTop ? 'أفضل مصدر لقيته ضعيف، خد بالك.\n' : '';
   await audit(cid, srcLines.replace(/\n/g, ' | '), 'web_source', 'answered from ' + g.sources.length + ' web sources');
+  try {
+    const prev = await getNotes(cid);
+    const wasFollow = !!prev && isFollowupQ(incoming, prev.topic);
+    const fresh = await notesFromSources(incoming, g.sources);
+    if (fresh) {
+      const material = wasFollow ? (String(prev.material) + '\n\n[إضافة] ' + String(incoming).slice(0, 120) + '\n' + fresh) : fresh;
+      let prevSrc = [];
+      if (wasFollow) { try { prevSrc = Array.isArray(prev.sources) ? prev.sources : JSON.parse(prev.sources || '[]'); } catch (e) { prevSrc = []; } }
+      await saveNotes(cid, wasFollow ? prev.topic : incoming, material, prevSrc.concat(g.sources).slice(0, 12));
+    }
+  } catch (e) { console.log('[notes] post-search save failed: ' + e.message); }
   return (priceFailed ? 'مفيش سعر لحظي من الواجهة دلوقتي، فده من البحث على النت (ممكن يكون مش محدّث):\n' : '') + weakNote + ans + '\nالمصادر:\n' + srcLines;
 }
 async function pendingDraft(chatId) {
