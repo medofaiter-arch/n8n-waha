@@ -46,6 +46,9 @@ async function loadOwnIds() {
       for (const v of [me.id, me.lid]) {
         if (v && !OWN_IDS.has(String(v))) { OWN_IDS.add(String(v)); added = true; }
       }
+      for (const v of [me.id, me.lid]) {
+        if (v && String(v).endsWith('@lid')) await setSetting('own_lid', String(v)).catch(() => {});
+      }
       if (added) console.log('[app] own ids: ' + [...OWN_IDS].join(','));
       if (me.id) return;
     } catch (e) {}
@@ -53,7 +56,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v30-watchdog2';
+const BUILD = 'v31-lid';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1263,6 +1266,7 @@ init()
       }
     }, 10 * 60 * 1000);
     console.log('[app] build: ' + BUILD);
+    getSetting('own_lid', '').then((v) => { if (v && !OWN_IDS.has(v)) { OWN_IDS.add(v); console.log('[app] own id restored from db: ' + v); } }).catch(() => {});
     loadOwnIds().then(() => refreshGroups()).catch(() => {});
     setInterval(() => { refreshGroups().catch(() => {}); }, 60 * 60 * 1000).unref();
     setInterval(() => { loadOwnIds().catch(() => {}); }, 10 * 60 * 1000);
