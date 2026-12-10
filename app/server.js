@@ -57,7 +57,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v50-fullextract';
+const BUILD = 'v51-deepsearch';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1124,23 +1124,87 @@ async function webLookup(q) {
   return null;
 }
 
-async function composeFromSource(incoming, hit, cid) {
+// بحث عميق: بنجمع من أكتر من مصدر، وبنقرا محتوى كل مصدر مش مقتطف بس
+async function gatherSources(q, maxN) {
+  const limit = maxN || 3;
+  const raw = String(q || '').slice(0, 300).trim();
+  if (!raw) return { query: raw, sources: [], debug: null };
+  const query = cleanQuery(raw) || raw;
+  const toks = queryTokens(query);
+  const variants = [query];
+  const tw = toks.slice();
+  if (tw.length >= 2) variants.push(tw.slice(0, 2).join(' '));
+  if (tw.length >= 1) variants.push(tw.slice(0, 1).join(' '));
+  const dbg = { raw: raw, cleaned: query, tokens: toks, variants: variants, steps: [] };
+  lastSearchDebug = dbg;
+  const relevant = (txt) => { const n = norm(txt); return toks.length === 0 ? false : toks.some((t) => n.includes(t)); };
+  const out = [];
+  const seenUrls = new Set();
+  const push = (o) => { if (!o || !o.url || seenUrls.has(o.url)) return; seenUrls.add(o.url); out.push(o); };
+
+  for (const qv of variants) {
+    if (out.length >= limit) break;
+    // DuckDuckGo Instant Answer
+    if (out.length === 0) {
+      const dd = await fetchJson('https://api.duckduckgo.com/?q=' + encodeURIComponent(qv) + '&format=json&no_html=1&skip_disambig=1&kl=eg-ar');
+      dbg.steps.push({ q: qv, via: 'duckduckgo', got: !!dd });
+      const abs = dd && String(dd.AbstractText || '').trim();
+      const url = dd && String(dd.AbstractURL || '').trim();
+      if (abs && url && relevant(abs)) push({ url: url, title: 'DuckDuckGo', text: abs.slice(0, 1200), via: 'duckduckgo' });
+    }
+    // ويكيبيديا عربي وإنجليزي — بنقرا نص المقال نفسه
+    for (const lang of ['ar', 'en']) {
+      if (out.length >= limit) break;
+      const sr = await fetchJson('https://' + lang + '.wikipedia.org/w/api.php?action=query&list=search&srsearch=' + encodeURIComponent(qv) + '&srlimit=5&format=json&utf8=1');
+      const titles = (sr && sr.query && sr.query.search || []).map((x) => x.title);
+      dbg.steps.push({ q: qv, via: 'wikipedia-' + lang, titles: titles });
+      for (const title of titles) {
+        if (out.length >= limit) break;
+        const p = await fetchJson('https://' + lang + '.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(String(title).replace(/ /g, '_')));
+        const ex = p && String(p.extract || '').trim();
+        const u = p && p.content_urls && p.content_urls.desktop && p.content_urls.desktop.page;
+        if (!ex || !u) continue;
+        if (!(relevant(ex) || relevant(title))) continue;
+        let full = ex;
+        try {
+          const fx = await fetchJson('https://' + lang + '.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&redirects=1&format=json&utf8=1&titles=' + encodeURIComponent(title));
+          const pages = (fx && fx.query && fx.query.pages) || {};
+          const first = Object.values(pages)[0];
+          const fe = first && String(first.extract || '').trim();
+          if (fe && fe.length > ex.length) full = fe.slice(0, 2500);
+        } catch (e) { console.log('[search] full extract failed: ' + e.message); }
+        push({ url: u, title: title, text: full, via: 'wikipedia-' + lang });
+      }
+    }
+  }
+  dbg.found = out.map((o) => ({ via: o.via, title: o.title, url: o.url, chars: o.text.length }));
+  console.log('[search] sources: ' + out.length + ' for "' + query.slice(0, 50) + '"');
+  return { query: query, sources: out, debug: dbg };
+}
+
+async function composeFromSource(incoming, sources, cid) {
+  const list = Array.isArray(sources) ? sources : [sources];
+  if (!list.length) return null;
+  const blocks = list.map((x, i) => '[' + (i + 1) + '] ' + x.title + ' — ' + x.url + '\n<<<\n' + x.text + '\n>>>').join('\n\n');
   const sys = [
     'إنت بتكتب رد قصير بالمصري على سؤال وصل لمحمد على واتساب.',
-    'المصدر الوحيد المسموح بيه هو النص اللي بين <<< و >>>. استخدمه هو بس، ومتضيفش أي معلومة من عندك.',
-    'لو النص مش بيجاوب على السؤال فعلاً، أو مش عن نفس الموضوع، اكتب بالحرف: «' + CANNOT_ANSWER + '».',
-    'لو النص جاوب: اكتب الإجابة في جملة أو اتنين، بالعربي المصري، من غير ما تقول إنك بحثت.',
-    'متضيفش لينكات ولا مصادر في ردك، ومتتكلمش عن محمد.',
+    'قدامك ' + list.length + ' مصادر. المصادر دي هي الوحيدة المسموح بيها، ومتضيفش أي معلومة من عندك.',
+    'اقرا محتوى كل مصدر واستخرج الإجابة منه، مش من العنوان.',
+    'لو المصادر بتقول كلام متضارب، قول بوضوح إن المصادر بتختلف واذكر الاختلاف باختصار بدل ما تختار واحد من دماغك.',
+    'لو مفيش مصدر فيهم بيجاوب على السؤال فعلاً، اكتب بالحرف: «' + CANNOT_ANSWER + '».',
+    'لو فيه إجابة: جملة أو اتنين بالعربي المصري، من غير ما تقول إنك بحثت.',
+    'متكتبش لينكات ولا أرقام مصادر في نص ردك — بنضيفها إحنا بعد الرد.',
+    'متتكلمش عن محمد.',
   ].join('\n');
   const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
-    body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: 'السؤال: ' + String(incoming) + '\n<<<\n' + hit.text + '\n>>>' }] }], generationConfig: { maxOutputTokens: 220, temperature: 0.2 } }),
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: 'السؤال: ' + String(incoming) + '\n\n' + blocks }] }], generationConfig: { maxOutputTokens: 260, temperature: 0.2 } }),
   });
   const j = await res.json();
   const out = fixArabicSpacing(fixScript((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map((x) => x.text).filter(Boolean).join(' ').trim()));
   if (!out) return null;
-  if (out.includes('مش متأكد')) { console.log('[search] model says source does not answer chat=' + cid); return null; }
+  if (out.includes('مش متأكد')) { console.log('[search] model says sources do not answer chat=' + cid); return null; }
   if (PROMISE_RE.test(out) || /\d{7,}/.test(out) || OUT_BAD_RE.test(out)) { console.log('[search] unsafe web answer chat=' + cid); return null; }
   return out;
 }
@@ -1164,12 +1228,13 @@ async function composeDraft(incoming, force, chatId) {
   if (out !== CANNOT_ANSWER) return out;
   // مفيش حقيقة تغطي السؤال: لو ده سؤال عن معلومة عامة (مش عن محمد) ندور على مصدر مجاني
   if (/(محمد|شريف)/.test(String(incoming))) return CANNOT_ANSWER;
-  const hit = await webLookup(incoming);
-  if (!hit) return CANNOT_ANSWER;
-  const ans = await composeFromSource(incoming, hit, cid);
+  const g = await gatherSources(incoming, 3);
+  if (!g.sources.length) return CANNOT_ANSWER;
+  const ans = await composeFromSource(incoming, g.sources, cid);
   if (!ans) return CANNOT_ANSWER;
-  await audit(cid, hit.url + ' | ' + hit.via, 'web_source', 'answered from web source');
-  return ans + '\nالمصدر: ' + hit.url;
+  const srcLines = g.sources.map((x, i) => (i + 1) + ') ' + x.url).join('\n');
+  await audit(cid, srcLines.replace(/\n/g, ' | '), 'web_source', 'answered from ' + g.sources.length + ' web sources');
+  return ans + '\nالمصادر:\n' + srcLines;
 }
 async function pendingDraft(chatId) {
   const r = await pool.query("select * from drafts where status='pending' and created_at > now() - interval '12 hours' order by id desc limit 1");
@@ -1608,9 +1673,9 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/admin/search') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const q = String(url.searchParams.get('q') || '');
-      const hit = await webLookup(q);
+      const g = await gatherSources(q, 3);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify({ query: q, hit: hit, debug: lastSearchDebug }));
+      return res.end(JSON.stringify({ query: q, count: g.sources.length, sources: g.sources.map((x) => ({ via: x.via, title: x.title, url: x.url, chars: x.text.length })), debug: lastSearchDebug }));
     }
     if (url.pathname === '/admin/inventory') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
