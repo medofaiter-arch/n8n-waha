@@ -60,7 +60,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v69-noaccessories';
+const BUILD = 'v70-deepsearch';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1157,12 +1157,78 @@ async function tavilySearch(query, maxN, domains) {
     if (!r.ok) { console.log('[search] tavily http ' + r.status); return []; }
     const j = await r.json();
     const list = Array.isArray(j.results) ? j.results : [];
-    return list.map((x) => ({ url: String(x.url || ''), title: String(x.title || ''), text: String(x.raw_content || x.content || '').slice(0, 3000), via: 'tavily' })).filter((x) => x.url && x.text);
+    return list.map((x) => ({ url: String(x.url || ''), title: String(x.title || ''), text: String(x.raw_content || x.content || '').slice(0, 5000), via: 'tavily', when: String(x.published_date || x.published || '') })).filter((x) => x.url && x.text);
   } catch (e) { console.log('[search] tavily failed: ' + e.message); return []; }
 }
 
+// ===== بحث عميق: أكتر من استعلام، وفتح الصفحات وقراءة محتواها =====
+function htmlToText(html) {
+  return String(html || '')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#\d+;/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+}
+async function openPage(url, toks) {
+  const html = await fetchHtml(url, 12000);
+  if (!html) return '';
+  const txt = htmlToText(html);
+  if (txt.length < 200) return '';
+  const parts = txt.split(/[.!؟?]\s+/);
+  const hits = parts.filter((sn) => toks.some((t) => norm(sn).includes(t)));
+  return (hits.length >= 3 ? hits.join('. ') : txt).slice(0, 6000);
+}
+async function deepSearch(q, maxN) {
+  const limit = Math.max(4, maxN || 8);
+  const raw = String(q || '').slice(0, 300).trim();
+  const query = cleanQuery(raw) || raw;
+  const toks = queryTokens(query);
+  const isAr = /[\u0600-\u06FF]/.test(query);
+  const plan = [query];
+  if (isAr) {
+    const en = await translateQuery(query);
+    if (en && en !== query) plan.push(en);
+  }
+  const key = toks.filter((t) => t.length > 2).slice(0, 3).join(' ');
+  if (key && key !== query) plan.push(key);
+  const dbg = { provider: 'tavily-deep', raw: raw, cleaned: query, queries: plan, opened: [], steps: [] };
+  lastSearchDebug = dbg;
+  const out = []; const seen = new Set(); const perDom = {};
+  const dom = (u) => String(u).replace(/^https?:\/\//, '').split('/')[0].replace(/^www\./, '');
+  const add = (x) => {
+    if (!x || !x.url || seen.has(x.url) || out.length >= limit) return;
+    const d = dom(x.url);
+    if ((perDom[d] || 0) >= 2) return;
+    perDom[d] = (perDom[d] || 0) + 1; seen.add(x.url); out.push(x);
+  };
+  for (const p of plan) {
+    const r = await tavilySearch(p, 8);
+    dbg.steps.push({ q: p, got: r.length });
+    console.log('[search] deep query «' + p.slice(0, 60) + '» -> ' + r.length);
+    r.forEach(add);
+    if (out.length >= limit) break;
+  }
+  let opened = 0;
+  for (const src of out) {
+    if (opened >= 4) break;
+    if (String(src.text || '').length >= 1800) continue;
+    const t = await openPage(src.url, toks);
+    if (t && t.length > String(src.text || '').length) { src.text = t; opened++; dbg.opened.push(src.url); console.log('[search] opened ' + src.url.slice(0, 70) + ' (' + t.length + ')'); }
+  }
+  dbg.queries_used = plan.length; dbg.pages_opened = opened;
+  dbg.found = out.map((x) => ({ url: x.url, chars: String(x.text || '').length, when: x.when || '' }));
+  console.log('[search] deep done queries=' + plan.length + ' sources=' + out.length + ' opened=' + opened);
+  return { query: query, sources: out, debug: dbg };
+}
 // بحث عميق: بنجمع من أكتر من مصدر، وبنقرا محتوى كل مصدر مش مقتطف بس
 async function gatherSources(q, maxN) {
+  if (SEARCH_PROVIDER === 'tavily' && TAVILY_KEY) {
+    const d = await deepSearch(q, maxN);
+    if (d.sources.length) return d;
+    console.log('[search] deep tavily empty -> wikipedia fallback');
+  }
   const limit = maxN || 3;
   const raw = String(q || '').slice(0, 300).trim();
   if (!raw) return { query: raw, sources: [], debug: null };
@@ -1244,12 +1310,14 @@ async function gatherSources(q, maxN) {
 async function composeFromSource(incoming, sources, cid) {
   const list = Array.isArray(sources) ? sources : [sources];
   if (!list.length) return null;
-  const blocks = list.map((x, i) => '[' + (i + 1) + '] ' + x.title + ' — ' + x.url + '\n<<<\n' + x.text + '\n>>>').join('\n\n');
+  const blocks = list.map((x, i) => '[' + (i + 1) + '] ' + x.title + ' — ' + x.url + (x.when ? ' — ' + x.when : '') + '\n<<<\n' + x.text + '\n>>>').join('\n\n');
   const sys = [
     'إنت بتكتب رد قصير بالمصري على سؤال وصل لمحمد على واتساب.',
     'قدامك ' + list.length + ' مصادر. المصادر دي هي الوحيدة المسموح بيها، ومتضيفش أي معلومة من عندك.',
     'اقرا محتوى كل مصدر واستخرج الإجابة منه، مش من العنوان.',
     'لو المصادر بتقول كلام متضارب، قول بوضوح إن المصادر بتختلف واذكر الاختلاف باختصار بدل ما تختار واحد من دماغك.',
+    'اقرا كل المصادر كلها قبل ما ترد، ولو مصدر منهم بيقول رقم أو تاريخ محدد استخدمه زي ما هو.',
+    'لو مصدرين متفقين وواحد مخالف، اذكر إن الأغلبية بتقول كذا وواحد قال العكس.',
     'لو مفيش مصدر فيهم بيجاوب على السؤال فعلاً، اكتب بالحرف: «' + CANNOT_ANSWER + '».',
     'لو فيه إجابة: جملة أو اتنين بالعربي المصري، من غير ما تقول إنك بحثت.',
     'متكتبش لينكات ولا أرقام مصادر في نص ردك — بنضيفها إحنا بعد الرد.',
@@ -1258,7 +1326,7 @@ async function composeFromSource(incoming, sources, cid) {
   const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
-    body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: 'السؤال: ' + String(incoming) + '\n\n' + blocks }] }], generationConfig: { maxOutputTokens: 260, temperature: 0.2 } }),
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: 'السؤال: ' + String(incoming) + '\n\n' + blocks }] }], generationConfig: { maxOutputTokens: 400, temperature: 0.2 } }),
   });
   const j = await res.json();
   const out = fixArabicSpacing(fixScript((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map((x) => x.text).filter(Boolean).join(' ').trim()));
@@ -1878,7 +1946,7 @@ async function composeDraft(incoming, force, chatId, opts) {
   if (!g.sources.length) return CANNOT_ANSWER;
   const ans = await composeFromSource(incoming, g.sources, cid);
   if (!ans) return CANNOT_ANSWER;
-  const srcLines = g.sources.map((x, i) => (i + 1) + ') ' + x.url).join('\n');
+  const srcLines = g.sources.map((x, i) => (i + 1) + ') ' + (x.title ? x.title.slice(0, 70) + ' — ' : '') + x.url + (x.when ? ' (' + String(x.when).slice(0, 10) + ')' : '')).join('\n');
   await audit(cid, srcLines.replace(/\n/g, ' | '), 'web_source', 'answered from ' + g.sources.length + ' web sources');
   return (priceFailed ? 'مفيش سعر لحظي من الواجهة دلوقتي، فده من البحث على النت (ممكن يكون مش محدّث):\n' : '') + ans + '\nالمصادر:\n' + srcLines;
 }
