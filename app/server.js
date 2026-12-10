@@ -128,7 +128,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v118-guards';
+const BUILD = 'v119-containment';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -282,7 +282,7 @@ async function recordOutbox(chatId, text, blocked, reason) {
 const SET_DEF = {
   bot_name: 'ميسرة', prefix_on: '1', prefix_text: '*ميسرة:*',
   humor: '2', emoji: '2', reply_len: 'short', max_sources: '4', voice_mode: 'long',
-  human_delay: '1', typing: '1', delay_min: '2', delay_max: '25', delay_per_char: '0.03', rate_hour: '40', rate_day: '300', kill: '0', panel_hash: '', panel_token: '',
+  human_delay: '1', typing: '1', delay_min: '2', delay_max: '25', delay_per_char: '0.03', rate_hour: '40', rate_day: '300', kill: '0',
   call_words: 'يا ميسرة,ميسرة,ميسره,مسيره', call_only: '0', extra_block: '',
   feat_tilawa: '1', feat_adhkar: '1', feat_books: '1', feat_search: '1', feat_prices: '1', feat_news: '1', feat_images: '1', feat_ocr: '1',
   prayer_on: '0', prayer_method: '5', prayer_city: 'المنصورة', prayer_phrases: 'يلا يا {name} قوم صلي {prayer} 🕌|حان الآن وقت صلاة {prayer} يا {name} 🕌|{name}، {prayer} دخلت، قوم صلّي ربنا يبارك فيك 🤍',
@@ -376,8 +376,6 @@ function cookiesOf(req) {
   return out;
 }
 async function panelAuthed(req, url) {
-  const k = String(url.searchParams.get('k') || '');
-  if (ADMIN_TOKEN && k === ADMIN_TOKEN) return 'key';
   const tok = cookiesOf(req).pkey || '';
   if (!tok) return null;
   const stored = await getSetting('panel_token', '');
@@ -441,11 +439,11 @@ function panelHtml(st, nums, logs) {
     + '<div class="card"><h2>آخر السجل</h2><table>' + logRows + '</table></div>'
     + '<p><a href="/panel/setup" style="color:#9fb4ff">إعداد كلمة سر احتياطية</a></p>'
     + '<button id="save" onclick="save()">حفظ الإعدادات</button>'
-    + '<script>const K=new URLSearchParams(location.search).get("k");'
+    + '<script>'
     + 'const F=["bot_name","prefix_text","call_words","humor","emoji","reply_len","max_sources","prayer_method","prayer_city","prayer_phrases","rate_hour","rate_day","extra_block","prefix_on","human_delay","typing","delay_min","delay_max","delay_per_char","feat_tilawa","feat_adhkar","feat_books","feat_search","feat_prices","feat_news","feat_images","feat_ocr","prayer_on","kill"];'
     + 'async function save(){const p={};for(const f of F){const el=document.getElementById("s_"+f);if(!el)continue;p[f]=el.type==="checkbox"?(el.checked?"1":"0"):el.value;}'
-    + 'const r=await fetch("/admin/settings?k="+K,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(p)});const j=await r.json();document.getElementById("save").textContent=j.saved?("تم الحفظ ("+j.saved+")"):"فشل";setTimeout(()=>location.reload(),700);}'
-    + 'async function tog(id){const r=await fetch("/admin/block?k="+K,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat:id})});const j=await r.json();location.reload();}'
+    + 'const r=await fetch("/admin/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(p)});const j=await r.json();document.getElementById("save").textContent=j.saved?("تم الحفظ ("+j.saved+")"):"فشل";setTimeout(()=>location.reload(),700);}'
+    + 'async function tog(id){const r=await fetch("/admin/block",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat:id})});const j=await r.json();location.reload();}'
     + '</script></body></html>';
 }
 let chatDirCache = { ts: 0, names: {}, alt: {}, kind: {} };
@@ -1441,6 +1439,8 @@ async function deliverToChat(chatId, job, joined, body) {
 }
 
 async function handlePending(chatId, job) {
+  if (blockedChat(chatId) || extraBlocked(chatId)) return;
+  if (String(chatId).endsWith('@g.us') && (!(await coverOn()) || !(await groupWanted(chatId)))) return;
   // وضع «الجمع بس» بيجمع حتى لو الردود مقفولة: صفر إرسال لحد، والمحتوى بيتسجل.
   const mode0 = await getSetting('mode', 'collect');
   if (!(await autoOn()) && mode0 !== 'collect') {
@@ -1457,33 +1457,8 @@ async function handlePending(chatId, job) {
   const joined = burst.join('\n');
   const mode = await getSetting('mode', 'collect');
   if (mode === 'collect') { await collectOnly(chatId, job, joined); return; }
-  // لو هو بيرد على استئذان البحث: موافقة -> «ببحث» + الإجابة والمصادر، رفض -> مفيش بحث
-  {
-    const st = await searchTurn(chatId, joined, { notify: true });
-    if (st.state === 'searched' || st.state === 'declined') {
-      await collectOnly(chatId, job, joined);
-      await deliverToChat(chatId, job, joined, st.body || CANNOT_ANSWER);
-      return;
-    }
-  }
-  if (mode === 'smart' && (await autoOn())) {
-    // غايب + الرد التلقائي مفعّل بأمره: رد مركّب من الحقائق بس، ويتبعت على طول.
-    await collectOnly(chatId, job, joined);
-    const last = await pool.query('select sent_at from cover_sent where chat_id=$1', [chatId]);
-    if (last.rows.length && Date.now() - new Date(last.rows[0].sent_at).getTime() < 12 * 60 * 60 * 1000) {
-      console.log('[auto] rate limited (12h) ' + chatId + ', staying silent');
-      return;
-    }
-    const body = await composeDraft(joined, true, chatId, { notify: true });
-    if (!body) { console.log('[auto] compose empty for ' + chatId); return; }
-    await deliverToChat(chatId, job, joined, body);
-    return;
-  }
-  if (mode === 'draft' || mode === 'smart') {
-    await collectOnly(chatId, job, joined);
-    await makeDraft(chatId, job, joined);
-    return;
-  }
+  // Containment: no composed replies or side-effecting drafts for non-owner chats.
+  if (mode === 'draft' || mode === 'smart') { await collectOnly(chatId, job, joined); return; }
   // مفيش نص من الموديل للغير: الرد لازم يكون رد محفوظ من كلامه هو
   let body = await pickCannedReply(joined);
   if (!body) {
