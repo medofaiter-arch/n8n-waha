@@ -60,7 +60,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v59-goldfallback';
+const BUILD = 'v60-productprice';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1142,7 +1142,7 @@ async function webLookup(q) {
 }
 
 // Tavily: بحث ويب حقيقي بيرجع نص الصفحة مع النتيجة (محتاج مفتاح في متغير بيئة، مش في الكود)
-async function tavilySearch(query, maxN) {
+async function tavilySearch(query, maxN, domains) {
   if (!TAVILY_KEY) { console.log('[search] tavily selected but no TAVILY_API_KEY -> falling back to wikipedia'); return []; }
   try {
     const ctl = new AbortController();
@@ -1150,7 +1150,7 @@ async function tavilySearch(query, maxN) {
     const r = await fetch('https://api.tavily.com/search', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ api_key: TAVILY_KEY, query: query, search_depth: 'advanced', include_raw_content: true, max_results: maxN || 8 }),
+      body: JSON.stringify(Object.assign({ api_key: TAVILY_KEY, query: query, search_depth: 'advanced', include_raw_content: true, max_results: maxN || 8 }, (domains && domains.length) ? { include_domains: domains } : {})),
       signal: ctl.signal,
     });
     clearTimeout(t);
@@ -1268,6 +1268,94 @@ async function composeFromSource(incoming, sources, cid) {
   return out;
 }
 
+// ===== أسعار منتجات من متاجر مصرية =====
+// ترتيب المصادر في مكان واحد — زوّد أو شيل من هنا وبس.
+const PRICE_SOURCES = [
+  { label: 'متاجر مصر', domains: ['jumia.com.eg', 'amazon.eg', 'noon.com', 'yaoota.com', 'carrefour.com.eg', 'btech.com', 'elarabygroup.com', '2b.com.eg', 'rayashop.com', 'tradelineme.com'] },
+  { label: 'العربيات', domains: ['contactcars.com', 'hatla2ee.com'] },
+  { label: 'مستعمل', domains: ['olx.com.eg', 'dubizzle.com.eg'] },
+  { label: 'عالمي', domains: ['amazon.com'] },
+];
+const STORE_NAMES = { 'jumia.com.eg': 'جوميا', 'amazon.eg': 'أمازون مصر', 'noon.com': 'نون', 'yaoota.com': 'ياقوطة', 'carrefour.com.eg': 'كارفور', 'btech.com': 'بي تك', 'elarabygroup.com': 'العربي جروب', '2b.com.eg': '2B', 'rayashop.com': 'رايا شوب', 'tradelineme.com': 'ترايدلاين', 'contactcars.com': 'كونتاكت كارز', 'hatla2ee.com': 'هتلاقي', 'olx.com.eg': 'أوليكس', 'dubizzle.com.eg': 'دوبيزل', 'amazon.com': 'أمازون' };
+const BRAND_MAP = { 'ايفون': 'iphone', 'توشيبا': 'toshiba', 'كورولا': 'corolla', 'سامسونج': 'samsung', 'شاومي': 'xiaomi', 'هواوي': 'huawei', 'غساله': 'washing', 'ثلاجه': 'refrigerator', 'تكييف': 'conditioner', 'لابتوب': 'laptop', 'بلايستيشن': 'playstation', 'تويوتا': 'toyota', 'هيونداي': 'hyundai', 'نيسان': 'nissan', 'كيا': 'kia', 'شيفروليه': 'chevrolet', 'سكودا': 'skoda', 'رينو': 'renault', 'فيات': 'fiat', 'مرسيدس': 'mercedes', 'بيجو': 'peugeot', 'ميتسوبيشي': 'mitsubishi', 'ابل': 'apple', 'ريلمي': 'realme', 'اوبو': 'oppo', 'انفينكس': 'infinix', 'فريش': 'fresh', 'شارب': 'sharp', 'بيكو': 'beko' };
+const PRICE_STOP = new Set(['سعر', 'اسعار', 'بكام', 'بكم', 'كام', 'في', 'مصر', 'النهارده', 'اليوم', 'دلوقتي', 'من', 'عن', 'ايه', 'هو', 'هي', 'ده', 'دي', 'لو', 'سمحت', 'عايز', 'اعرف', 'منتج', 'جديد', 'و', 'بسعر', 'كام؟']);
+function productTokens(q) {
+  const n = norm(q); const out = new Set();
+  for (const w of n.split(' ')) { if (w.length < 3 || PRICE_STOP.has(w)) continue; out.add(w); if (BRAND_MAP[w]) out.add(BRAND_MAP[w]); }
+  for (const w of (String(q).toLowerCase().match(/[a-z]{3,}/g) || [])) out.add(w);
+  return [...out];
+}
+function isListingUrl(u) { return /\/mlp-|\/slp\/|\/search|[?&]k=|\/s\?|\/catalog|\/category|\/collections|\/ar\/c\//.test(String(u)); }
+// بيقرا السعر المكتوب في نص الصفحة (بالجنيه) ويرجّع أقل/أعلى/الوسيط
+function pagePrices(text, toks) {
+  const t = String(text || '').replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/[\u200e\u200f]/g, ' ');
+  const re1 = /(\d{1,3}(?:[,\s]\d{3})+|\d{3,7})(?:\.\d{1,2})?\s*(?:ج\.?\s?م|جنيه|جنية|EGP|LE)/i;
+  const re2 = /(?:EGP|LE)\s*(\d{1,3}(?:[,\s]\d{3})+|\d{3,7})/i;
+  const hits = [];
+  for (const ln of t.split(/\n+/)) {
+    const nl = norm(ln);
+    if (toks.length && !toks.some((x) => nl.includes(x))) continue;
+    const m = ln.match(re1) || ln.match(re2);
+    if (!m) continue;
+    const v = Number(String(m[1]).replace(/[,\s]/g, ''));
+    if (v >= 500 && v <= 20000000) hits.push(v);
+  }
+  if (!hits.length) return null;
+  hits.sort((a, b) => a - b);
+  return { n: hits.length, min: hits[0], max: hits[hits.length - 1], med: hits[Math.floor(hits.length / 2)] };
+}
+function storeOf(url) {
+  const h = String(url).replace(/^https?:\/\//, '').split('/')[0].replace(/^www\./, '').replace(/^eg\./, '');
+  for (const k of Object.keys(STORE_NAMES)) if (h === k || h.endsWith('.' + k) || k.endsWith(h)) return STORE_NAMES[k];
+  return h;
+}
+// بيرجّع نص الرد بأسعار المنتج، أو null لو ملقاش سعر موثوق
+async function productPriceReply(text, cid) {
+  const toks = productTokens(text);
+  const now = cairoStamp(Date.now());
+  const found = [];
+  const seen = new Set();
+  const tried = [];
+  const collect = (list) => {
+    for (const s of list) {
+      if (found.length >= 4) return;
+      if (!s.url || seen.has(s.url) || isListingUrl(s.url)) continue;
+      const p = pagePrices(s.text, toks);
+      tried.push(s.url);
+      if (!p) continue;
+      seen.add(s.url);
+      found.push({ store: storeOf(s.url), url: s.url, p: p });
+    }
+  };
+  for (const group of PRICE_SOURCES) {
+    if (found.length >= 2) break;
+    const list = await tavilySearch(text, 6, group.domains);
+    console.log('[price] product group ' + group.label + ' got ' + list.length + ' pages, priced so far ' + found.length);
+    collect(list);
+  }
+  if (!found.length) {
+    const wider = await tavilySearch(text + ' سعر مصر', 8, null);
+    console.log('[price] product wider search got ' + wider.length);
+    collect(wider);
+  }
+  await audit(cid, String(text).slice(0, 200), 'product_price', 'priced ' + found.length + ' sources, tried ' + tried.length);
+  if (!found.length) {
+    const links = tried.slice(0, 3).map((u, i) => (i + 1) + ') ' + u).join('\n');
+    return 'مش لاقي سعر مؤكد للمنتج ده في الصفحات اللي فتحتها دلوقتي، ومش هخترع رقم.' + (links ? '\nالصفحات اللي اتفتحت:\n' + links : '') + '\n(قراءة ' + now + ' بتوقيت القاهرة)';
+  }
+  const lines = found.map((f) => {
+    const p = f.p;
+    const val = (p.max > p.min * 1.15) ? (fmtNum(p.min) + ' – ' + fmtNum(p.max) + ' جنيه') : (fmtNum(p.med) + ' جنيه');
+    return '• ' + f.store + ': ' + val + ' — ' + f.url;
+  });
+  const allMin = Math.min(...found.map((f) => f.p.min));
+  const allMax = Math.max(...found.map((f) => f.p.max));
+  let out = 'السعر في مصر (قراءة ' + now + ' بتوقيت القاهرة):\n' + lines.join('\n');
+  out += '\nالمدى: ' + fmtNum(allMin) + ' – ' + fmtNum(allMax) + ' جنيه.';
+  if (allMax > allMin * 1.3) out += '\nالأسعار مختلفة بشكل كبير بين المتاجر، فالأحسن تتأكد من المتجر والبائع قبل الشراء.';
+  return out;
+}
+
 // ===== أسعار لحظية من واجهات مجانية (قبل أي بحث) =====
 const COIN_IDS = [['بيتكوين', 'bitcoin'], ['ايثيريوم', 'ethereum'], ['سولانا', 'solana'], ['دوج', 'dogecoin'], ['ريبل', 'ripple'], ['بينانس', 'binancecoin']];
 const FX_NAMES = [['دولار', 'USD'], ['يورو', 'EUR'], ['ريال', 'SAR'], ['درهم', 'AED'], ['دينار كويتي', 'KWD'], ['دينار', 'KWD'], ['استرليني', 'GBP'], ['فرنك', 'CHF']];
@@ -1315,6 +1403,13 @@ async function metalUsdOz(metal) {
   const mid = q ? (Number(q.bid) + Number(q.ask)) / 2 : 0;
   if (mid) return { usd: mid, at: row.ts ? Number(row.ts) : Date.now(), via: 'Swissquote (' + inst + ')' };
   return null;
+}
+
+function looksLikeProductPrice(t) {
+  const n = norm(t);
+  if (!/(سعر|بكام|بكم|كام|اسعار|price)/.test(n)) return false;
+  if (/(دولار|يورو|ريال|درهم|دينار|استرليني|فرنك|ذهب|دهب|فضه|فضة|بيتكوين|ايثيريوم|سولانا|دوج|ريبل|بينانس|كريبتو|عملات رقميه)/.test(n)) return false;
+  return true;
 }
 
 // بيرجع نص الرد لو جاب رقم لحظي، أو null لو الواجهة وقعت (ساعتها نرجع للبحث)
@@ -1431,6 +1526,11 @@ async function composeDraft(incoming, force, chatId, opts) {
     if (lp) return lp;
     priceFailed = true;
     console.log('[price] live price unavailable -> falling back to search chat=' + cid);
+  }
+  // سعر منتج (موبايل/جهاز/عربية/أي حاجة بتباع): بحث موجّه في متاجر مصر
+  if (looksLikeProductPrice(incoming)) {
+    const pp = await productPriceReply(incoming, cid);
+    if (pp) return pp;
   }
   // مفيش حقيقة تغطي السؤال: لو ده سؤال عن معلومة عامة (مش عن محمد) ندور على مصدر مجاني
   if (/(محمد|شريف)/.test(String(incoming))) return CANNOT_ANSWER;
@@ -1915,6 +2015,13 @@ const server = http.createServer(async (req, res) => {
       const okSend = await send(chat, body);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ incoming: text, approved: false, final: body, is_ask: body === SEARCH_ASK, has_sources: String(body).indexOf('المصادر:') >= 0, sent_to: chat, sent: okSend }));
+    }
+    if (url.pathname === '/admin/prodprice') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const q = String(url.searchParams.get('q') || '');
+      const out = await productPriceReply(q, 'admin-prodprice');
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ query: q, reply: out }));
     }
     if (url.pathname === '/admin/gate') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
