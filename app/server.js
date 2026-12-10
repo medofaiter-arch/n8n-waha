@@ -81,7 +81,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v101-filefix';
+const BUILD = 'v102-panel';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -230,6 +230,105 @@ async function recordOutbox(chatId, text, blocked, reason) {
   await pool.query('insert into outbox_sim (chat_id, text, blocked, reason) values ($1,$2,$3,$4)', [chatId, text, !!blocked, reason || null]).catch(() => {});
   console.log((blocked ? '[blocked] ' : '[sim] ') + chatId + ' | ' + (reason || '') + ' | ' + String(text).slice(0, 100).replace(/\n/g, ' | '));
 }
+
+// ===== إعدادات قابلة للتغيير من اللوحة (من غير deploy) =====
+const SET_DEF = {
+  bot_name: 'ميسرة', prefix_on: '1', prefix_text: '*ميسرة:*',
+  humor: '2', emoji: '2', reply_len: 'short', max_sources: '4', voice_mode: 'long',
+  human_delay: '1', rate_hour: '40', rate_day: '300', kill: '0',
+  call_words: 'يا ميسرة,ميسرة,ميسره,مسيره', extra_block: '',
+  feat_tilawa: '1', feat_adhkar: '1', feat_books: '1', feat_search: '1', feat_prices: '1', feat_news: '1', feat_images: '1', feat_ocr: '1',
+  prayer_on: '0', prayer_method: '5', prayer_city: 'المنصورة', prayer_phrases: 'يلا يا {name} قوم صلي {prayer} 🕌|حان الآن وقت صلاة {prayer} يا {name} 🕌|{name}، {prayer} دخلت، قوم صلّي ربنا يبارك فيك 🤍',
+};
+async function getSettings() {
+  const out = Object.assign({}, SET_DEF);
+  try { const r = await pool.query('select key, value from app_settings'); for (const row of r.rows) { if (Object.prototype.hasOwnProperty.call(out, row.key)) out[row.key] = row.value; } } catch (e) { console.log('[settings] read failed: ' + e.message); }
+  return out;
+}
+async function saveSettings(patch) {
+  let n = 0;
+  for (const k of Object.keys(patch || {})) {
+    if (!Object.prototype.hasOwnProperty.call(SET_DEF, k)) continue;
+    await setSetting(k, String(patch[k] == null ? '' : patch[k]));
+    n++;
+  }
+  console.log('[settings] saved ' + n + ' keys');
+  return n;
+}
+function extraBlocked(chatId) { return extraBlockCache.has(String(chatId)); }
+let extraBlockCache = new Set();
+async function refreshExtraBlock() {
+  const s = await getSettings();
+  extraBlockCache = new Set(String(s.extra_block || '').split(/[,\s]+/).filter(Boolean));
+}
+async function typingOn(chatId) {
+  try { await fetch(WAHA + '/api/' + SESSION + '/startTyping', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY }, body: JSON.stringify({ session: SESSION, chatId }) }); } catch (e) {}
+}
+async function humanDelay() {
+  const s = await getSettings();
+  if (s.human_delay !== '1') return;
+  const ms = 900 + Math.floor(Math.random() * 2600);
+  await new Promise((r) => setTimeout(r, ms));
+}
+async function rateOk() {
+  const s = await getSettings();
+  const hour = Number(s.rate_hour || 0), day = Number(s.rate_day || 0);
+  if (!hour && !day) return true;
+  try {
+    const r = await pool.query("select count(*) filter (where created_at > now() - interval '1 hour') as h, count(*) filter (where created_at > now() - interval '1 day') as d from audit_log where kind='sent'");
+    const h = Number(r.rows[0].h || 0), d = Number(r.rows[0].d || 0);
+    if (hour && h >= hour) { console.log('[rate] hourly cap ' + h + '/' + hour); return false; }
+    if (day && d >= day) { console.log('[rate] daily cap ' + d + '/' + day); return false; }
+  } catch (e) { console.log('[rate] check failed: ' + e.message); }
+  return true;
+}
+function panelHtml(st, nums, logs) {
+  const esc = (x) => String(x == null ? '' : x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const row = (id, name, count, last, when, blocked) => '<tr><td>' + esc(name || id) + '<div class="m">' + esc(id) + '</div></td><td>' + count + '</td><td class="l">' + esc(String(last || '').slice(0, 60)) + '<div class="m">' + esc(when || '') + '</div></td><td><button onclick="tog(\'' + esc(id) + '\')" class="' + (blocked ? 'off' : 'on') + '">' + (blocked ? 'ممنوع' : 'مسموح') + '</button></td></tr>';
+  const numRows = nums.map((n) => row(n.chat_id, n.name, n.count, n.last_text, n.last_at, n.blocked)).join('');
+  const logRows = logs.map((l) => '<tr><td class="m">' + esc(String(l.created_at).slice(11, 19)) + '</td><td>' + esc(l.kind) + '</td><td class="l">' + esc(String(l.text || '').slice(0, 70)) + '</td></tr>').join('');
+  const inp = (k, label, ph) => '<label>' + label + '<input id="s_' + k + '" value="' + esc(st[k]) + '" placeholder="' + esc(ph || '') + '"></label>';
+  const chk = (k, label) => '<label class="c"><input type="checkbox" id="s_' + k + '" ' + (st[k] === '1' ? 'checked' : '') + '> ' + label + '</label>';
+  return '<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+    + '<title>لوحة ميسرة</title><style>'
+    + 'body{font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;background:#0f1115;color:#e8eaed;margin:0;padding:14px;font-size:15px}'
+    + 'h1{font-size:20px;margin:0 0 4px}h2{font-size:16px;margin:18px 0 8px;color:#9fb4ff}'
+    + '.card{background:#171a21;border:1px solid #232833;border-radius:12px;padding:12px;margin-bottom:12px}'
+    + 'table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-bottom:1px solid #232833;text-align:right;vertical-align:top;font-size:14px}'
+    + '.m{color:#8b93a1;font-size:11px;direction:ltr;text-align:right}.l{max-width:230px;overflow:hidden}'
+    + 'label{display:block;margin:6px 0;font-size:13px;color:#b9c0cc}input{width:100%;box-sizing:border-box;background:#0f1115;border:1px solid #2b3240;color:#e8eaed;border-radius:8px;padding:8px;margin-top:3px;font-size:14px}'
+    + 'label.c{display:flex;align-items:center;gap:8px}label.c input{width:auto;margin:0}'
+    + '.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}'
+    + 'button{background:#2b6cf6;color:#fff;border:0;border-radius:8px;padding:8px 12px;font-size:13px;cursor:pointer}'
+    + 'button.on{background:#1f6b3a}button.off{background:#7a2333}'
+    + '#save{position:sticky;bottom:10px;width:100%;padding:12px;font-size:15px}'
+    + '</style></head><body><h1>لوحة ميسرة</h1><div class="m">build ' + esc(BUILD) + '</div>'
+    + '<div class="card"><h2>الأرقام اللي بيتكلم معاها</h2><table><tr><th>الشات</th><th>رسايل</th><th>آخر رسالة</th><th></th></tr>' + numRows + '</table></div>'
+    + '<div class="card"><h2>الشخصية والرد</h2><div class="grid">' + inp('bot_name', 'اسم البوت') + inp('prefix_text', 'البادئة') + '</div>'
+    + chk('prefix_on', 'البادئة على سطر لوحدها قبل كل رد') + inp('call_words', 'كلمات النداء (بفاصلة)')
+    + '<div class="grid">' + inp('humor', 'مستوى الهزار 0-3') + inp('emoji', 'مستوى الإيموجي 0-3') + inp('reply_len', 'طول الرد short/normal/long') + inp('max_sources', 'عدد المصادر') + '</div>'
+    + chk('human_delay', 'تأخير بشري + مؤشر كتابة') + '</div>'
+    + '<div class="card"><h2>القدرات</h2>' + chk('feat_tilawa', 'تلاوات') + chk('feat_adhkar', 'أذكار') + chk('feat_books', 'كتب') + chk('feat_search', 'بحث') + chk('feat_prices', 'أسعار') + chk('feat_news', 'أخبار') + chk('feat_images', 'صور') + chk('feat_ocr', 'OCR') + '</div>'
+    + '<div class="card"><h2>الصلاة</h2>' + chk('prayer_on', 'تنبيه الصلاة') + '<div class="grid">' + inp('prayer_method', 'طريقة الحساب') + inp('prayer_city', 'المدينة') + '</div><label>صيغ التنبيه (بـ|)<input id="s_prayer_phrases" value="' + esc(st.prayer_phrases) + '"></label></div>'
+    + '<div class="card"><h2>الحماية</h2><div class="grid">' + inp('rate_hour', 'أقصى رد/ساعة') + inp('rate_day', 'أقصى رد/يوم') + '</div>' + chk('kill', 'إيقاف كل الردود فورًا') + inp('extra_block', 'أرقام ممنوعة (بفاصلة)') + '</div>'
+    + '<div class="card"><h2>آخر السجل</h2><table>' + logRows + '</table></div>'
+    + '<button id="save" onclick="save()">حفظ الإعدادات</button>'
+    + '<script>const K=new URLSearchParams(location.search).get("k");'
+    + 'const F=["bot_name","prefix_text","call_words","humor","emoji","reply_len","max_sources","prayer_method","prayer_city","prayer_phrases","rate_hour","rate_day","extra_block","prefix_on","human_delay","feat_tilawa","feat_adhkar","feat_books","feat_search","feat_prices","feat_news","feat_images","feat_ocr","prayer_on","kill"];'
+    + 'async function save(){const p={};for(const f of F){const el=document.getElementById("s_"+f);if(!el)continue;p[f]=el.type==="checkbox"?(el.checked?"1":"0"):el.value;}'
+    + 'const r=await fetch("/admin/settings?k="+K,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(p)});const j=await r.json();document.getElementById("save").textContent=j.saved?("تم الحفظ ("+j.saved+")"):"فشل";setTimeout(()=>location.reload(),700);}'
+    + 'async function tog(id){const r=await fetch("/admin/block?k="+K,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat:id})});const j=await r.json();location.reload();}'
+    + '</script></body></html>';
+}
+async function numbersList() {
+  try {
+    let cmap = {};
+    try { const c = await pool.query('select wa_id, name from contacts'); for (const row of c.rows) cmap[row.wa_id] = row.name; } catch (e) {}
+    const r = await pool.query("select chat_id, count(*)::int as count, max(created_at) as last_at, (array_agg(text order by created_at desc))[1] as last_text from audit_log where kind in ('sent','chat','web_source','relay','search_ask','identity','books','tilawa','adhkar','voice_in','voice_out','file_out') group by chat_id order by max(created_at) desc limit 60");
+    return r.rows.map((x) => ({ chat_id: x.chat_id, name: cmap[x.chat_id] || '', count: x.count, last_at: x.last_at ? new Date(x.last_at).toISOString().slice(0, 16).replace('T', ' ') : '', last_text: x.last_text || '', blocked: blockedChat(x.chat_id) || extraBlocked(x.chat_id) }));
+  } catch (e) { console.log('[numbers] failed: ' + e.message); return []; }
+}
+
 async function send(chatId, text) {
   if (blockedChat(chatId)) { await recordOutbox(chatId, text, true, 'BLOCKED NUMBER (hardcoded)'); await audit(chatId, text, 'blocked', 'BLOCKED NUMBER (hardcoded)'); console.log('[blocked] hardcoded blocklist refused send to ' + chatId); return false; }
   // «الوقف» بيمنع الإرسال لحد تاني بس. شات نفسه (الكونسول) بيفضل شغال دايمًا.
@@ -239,6 +338,13 @@ async function send(chatId, text) {
   }
   if (!(await heWroteBefore(chatId))) { await recordOutbox(chatId, text, true, 'no prior fromMe message in this chat'); await audit(chatId, text, 'blocked', 'no prior fromMe message in this chat'); return false; }
   if ((await getSetting('simulate', '0')) === '1') { await recordOutbox(chatId, text, false, 'simulate'); await audit(chatId, text, 'sim', 'simulate'); return false; }
+  const S2 = await getSettings();
+  if (S2.kill === '1' && !isConsole(chatId)) { await recordOutbox(chatId, text, true, 'kill switch'); await audit(chatId, text, 'blocked', 'kill switch'); console.log('[kill] all replies stopped by panel switch'); return false; }
+  if (extraBlocked(chatId)) { await recordOutbox(chatId, text, true, 'blocked from panel'); await audit(chatId, text, 'blocked', 'blocked from panel'); console.log('[blocked] panel blocklist refused send to ' + chatId); return false; }
+  if (!(await rateOk())) { await recordOutbox(chatId, text, true, 'rate cap'); await audit(chatId, text, 'blocked', 'rate cap'); return false; }
+  if (S2.prefix_on === '1' && S2.prefix_text && !String(text).startsWith(S2.prefix_text)) text = S2.prefix_text + '\n' + text;
+  await typingOn(chatId);
+  await humanDelay();
   const r = await fetch(WAHA + '/api/sendText', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY },
@@ -3141,6 +3247,73 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ incoming: text, reply: out }));
     }
+
+    if (url.pathname === '/panel') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const st = await getSettings();
+      const nums = await numbersList();
+      let logs = [];
+      try { const r = await pool.query('select created_at, kind, text from audit_log order by id desc limit 15'); logs = r.rows; } catch (e) {}
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end(panelHtml(st, nums, logs));
+    }
+    if (url.pathname === '/admin/settings' && req.method === 'POST') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      let body = '';
+      req.on('data', (c) => { body += c; if (body.length > 100000) req.destroy(); });
+      req.on('end', async () => {
+        let patch = {};
+        try { patch = JSON.parse(body || '{}'); } catch (e) { res.writeHead(400); return res.end('{"error":"bad json"}'); }
+        const n = await saveSettings(patch);
+        await refreshExtraBlock();
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ saved: n }));
+      });
+      return;
+    }
+    if (url.pathname === '/admin/block' && req.method === 'POST') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      req.on('end', async () => {
+        let chat = '';
+        try { chat = String((JSON.parse(body || '{}').chat) || ''); } catch (e) {}
+        const st = await getSettings();
+        const cur = new Set(String(st.extra_block || '').split(/[,\s]+/).filter(Boolean));
+        if (cur.has(chat)) cur.delete(chat); else cur.add(chat);
+        await setSetting('extra_block', [...cur].join(','));
+        await refreshExtraBlock();
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ chat, blocked: cur.has(chat), list: [...cur] }));
+      });
+      return;
+    }
+    if (url.pathname === '/admin/numbers') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ count: (await numbersList()).length, rows: await numbersList() }));
+    }
+    if (url.pathname === '/admin/settings') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify(await getSettings()));
+    }
+    if (url.pathname === '/admin/voicein') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const u = String(url.searchParams.get('url') || '');
+      try {
+        const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+        if (!r.ok) { res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ url: u, error: 'fetch ' + r.status })); }
+        const ab = Buffer.from(await r.arrayBuffer());
+        const mime = String(r.headers.get('content-type') || 'audio/mpeg').split(';')[0];
+        const t = await transcribeBuffer(ab, mime);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ url: u, bytes: ab.length, mime, text: t }));
+      } catch (e) {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ url: u, error: e.message }));
+      }
+    }
     if (url.pathname === '/admin/waha') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const path = String(url.searchParams.get('path') || '/api/server/version');
@@ -3317,6 +3490,7 @@ const server = http.createServer(async (req, res) => {
 
 init()
   .then(() => server.listen(PORT, '0.0.0.0', () => {
+    refreshExtraBlock().catch(() => {});
     console.log('[app] listening on ' + PORT);
     console.log('[app] mode: ' + (SELF_CHAT_ONLY ? 'SELF_CHAT_ONLY (self-chat only)' : 'normal'));
     console.log('[app] allow list: ' + (ALLOW_CHATS.length ? ALLOW_CHATS.join(',') : 'ALL chats'));
