@@ -60,7 +60,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v68-egpguard';
+const BUILD = 'v69-noaccessories';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1558,6 +1558,7 @@ function ldWalk(node, out, depth) {
   }
   for (const k of Object.keys(node)) { const v = node[k]; if (v && typeof v === 'object') ldWalk(v, out, depth + 1); }
 }
+const ACCESSORY_RE = /(floor|\bmat\b|mats|pedal|cover|sticker|key case|bulb|filter|\boil\b|mirror|seat|wheel|mudguard|sunshade|holder|charger|cable|\bcase\b|screen protector|فرش|دواس|غطا|كفر|استيكر|لمب|فلتر|زيت|مراي|كرسي|عجل)/i;
 function structuredPrice(html) {
   const out = [];
   const re = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
@@ -1602,6 +1603,8 @@ async function productPriceReply(text, cid) {
       tried.push(s.url);
       if (!html) continue;
       const p = structuredPrice(html);
+      const nm = (p && (p.name || s.title)) || '';
+      if (p && ACCESSORY_RE.test(nm)) { console.log('[price] accessory skipped «' + nm.slice(0, 40) + '»'); continue; }
       if (!p) { console.log('[price] no structured price: ' + s.url.slice(0, 70)); continue; }
       if (p.name && toks.length && !toks.some((t) => norm(p.name).includes(t))) { console.log('[price] name mismatch «' + p.name.slice(0, 40) + '» ' + s.url.slice(0, 60)); continue; }
       if (!p.name && /amazon\./.test(s.url)) {
