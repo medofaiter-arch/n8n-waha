@@ -750,7 +750,8 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
       const a = await answerFromNotes(incoming, prevNotes, false);
       if (a) {
         await audit(cid, String(incoming).slice(0, 200), 'notes_answer', 'from stored notes, coverage ' + cov.toFixed(2));
-        const nl = await shortSources(Array.isArray(prevNotes.sources) ? prevNotes.sources : (() => { try { return JSON.parse(prevNotes.sources || '[]'); } catch (e) { return []; } })());
+        const srcArr = Array.isArray(prevNotes.sources) ? prevNotes.sources : (() => { try { return JSON.parse(prevNotes.sources || '[]'); } catch (e) { return []; } })();
+        const nl = (opts && opts.fast) ? srcArr.slice(0, 2).map((s, i) => (i + 1) + '. ' + String((s && s.title) || '') + ' — ' + String((s && s.url) || '')).join('\n') : await shortSources(srcArr);
         console.log('[notes] follow-up answered from notes chat=' + cid + ' coverage=' + cov.toFixed(2));
         return a + (nl ? '\n\nالمصادر:\n' + nl : '');
       }
