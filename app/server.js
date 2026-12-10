@@ -60,7 +60,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v62-newsresearch';
+const BUILD = 'v63-priceclean';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1475,7 +1475,7 @@ async function weatherReply(text, cid) {
 const PRICE_SOURCES = [
   { label: 'متاجر مصر', domains: ['jumia.com.eg', 'amazon.eg', 'noon.com', 'yaoota.com', 'carrefour.com.eg', 'btech.com', 'elarabygroup.com', '2b.com.eg', 'rayashop.com', 'tradelineme.com'] },
   { label: 'العربيات', domains: ['contactcars.com', 'hatla2ee.com'] },
-  { label: 'مستعمل', domains: ['olx.com.eg', 'dubizzle.com.eg'] },
+  { label: 'مستعمل', domains: ['olx.com.eg', 'dubizzle.com.eg'], used: true },
   { label: 'عالمي', domains: ['amazon.com'] },
 ];
 const STORE_NAMES = { 'jumia.com.eg': 'جوميا', 'amazon.eg': 'أمازون مصر', 'noon.com': 'نون', 'yaoota.com': 'ياقوطة', 'carrefour.com.eg': 'كارفور', 'btech.com': 'بي تك', 'elarabygroup.com': 'العربي جروب', '2b.com.eg': '2B', 'rayashop.com': 'رايا شوب', 'tradelineme.com': 'ترايدلاين', 'contactcars.com': 'كونتاكت كارز', 'hatla2ee.com': 'هتلاقي', 'olx.com.eg': 'أوليكس', 'dubizzle.com.eg': 'دوبيزل', 'amazon.com': 'أمازون' };
@@ -1529,7 +1529,9 @@ async function productPriceReply(text, cid) {
       found.push({ store: storeOf(s.url), url: s.url, p: p });
     }
   };
+  const wantUsed = /(مستعمل|مستعمله|استعمال|used)/.test(norm(text));
   for (const group of PRICE_SOURCES) {
+    if (group.used && !wantUsed) continue;
     if (found.length >= 2) break;
     const list = await tavilySearch(text, 6, group.domains);
     console.log('[price] product group ' + group.label + ' got ' + list.length + ' pages, priced so far ' + found.length);
@@ -1545,10 +1547,15 @@ async function productPriceReply(text, cid) {
     const links = tried.slice(0, 3).map((u, i) => (i + 1) + ') ' + u).join('\n');
     return 'مش لاقي سعر مؤكد للمنتج ده في الصفحات اللي فتحتها دلوقتي، ومش هخترع رقم.' + (links ? '\nالصفحات اللي اتفتحت:\n' + links : '') + '\n(قراءة ' + now + ' بتوقيت القاهرة)';
   }
+  // نشيل الشواذ (سعر أقل من تلت الوسيط غالبًا منتج تاني أو ملحق)
+  const meds = found.map((f) => f.p.med).sort((a, b) => a - b);
+  const mid = meds[Math.floor(meds.length / 2)];
+  const kept = found.filter((f) => f.p.med >= mid * 0.35);
+  if (kept.length) found.length = 0, found.push(...kept);
   const lines = found.map((f) => {
     const p = f.p;
     const val = (p.max > p.min * 1.15) ? (fmtNum(p.min) + ' – ' + fmtNum(p.max) + ' جنيه') : (fmtNum(p.med) + ' جنيه');
-    return '• ' + f.store + ': ' + val + ' — ' + f.url;
+    return '• ' + f.store + (/(olx|dubizzle)/.test(f.url) ? ' (مستعمل)' : '') + ': ' + val + ' — ' + f.url;
   });
   const allMin = Math.min(...found.map((f) => f.p.min));
   const allMax = Math.max(...found.map((f) => f.p.max));
