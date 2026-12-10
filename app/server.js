@@ -6,30 +6,67 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { Pool } = require('pg');
 
-const dnsP = require('dns').promises;
-const net = require('net');
-function isPrivateIp(ip) {
-  ip = String(ip).toLowerCase();
-  if (ip.startsWith('::ffff:')) ip = ip.slice(7);
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split('.').map(Number);
-    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
-  }
-  if (net.isIPv6(ip)) return ip === '::1' || ip === '::' || ip.startsWith('fc') || ip.startsWith('fd') || ip.startsWith('fe80') || ip.startsWith('ff');
-  return true;
+const dnsP = require('node:dns').promises;
+const net = require('node:net');
+const https = require('node:https');
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+function isPublicIPv4(ip) {
+  if (!net.isIPv4(ip)) return false;
+  const [a,b,c] = ip.split('.').map(Number);
+  return a > 0 && a < 224 && a !== 10 && a !== 127 &&
+    !(a === 100 && b >= 64 && b <= 127) && !(a === 169 && b === 254) &&
+    !(a === 172 && b >= 16 && b <= 31) && !(a === 192 && (b === 168 || (b === 0 && (c === 0 || c === 2)) || (b === 88 && c === 99))) &&
+    !(a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) && !(a === 203 && b === 0 && c === 113);
 }
-// Outbound fetches of user/page-controlled URLs: http(s) only, public addresses only.
-async function assertPublicUrl(u) {
-  let x;
-  try { x = new URL(String(u)); } catch (e) { throw new Error('blocked url: invalid'); }
-  if (x.protocol !== 'https:' && x.protocol !== 'http:') throw new Error('blocked url: scheme');
-  if (x.username || x.password) throw new Error('blocked url: credentials');
-  const h = x.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.internal') || h.endsWith('.local')) throw new Error('blocked url: local host');
-  if (net.isIP(h)) { if (isPrivateIp(h)) throw new Error('blocked url: private ip'); return; }
-  if (!h.includes('.')) throw new Error('blocked url: bare host');
-  const addrs = await dnsP.lookup(h, { all: true });
-  if (!addrs.length || addrs.some((a) => isPrivateIp(a.address))) throw new Error('blocked url: private address');
+async function resolvePublic(url, lookup = dnsP.lookup) {
+  const u = new URL(url);
+  if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password || u.port) throw new Error('unsupported external URL');
+  const host = u.hostname.toLowerCase().replace(/\.$/, '');
+  if (!host.includes('.') || /\.(?:localhost|local|internal|test|invalid|onion|lan|home|arpa)$/.test(host)) throw new Error('external host not allowed');
+  const answers = net.isIPv4(host) ? [{address: host}] : await lookup(host, {all: true, family: 4});
+  if (!answers.length || !answers.every(a => isPublicIPv4(a.address))) throw new Error('external address not allowed');
+  return {u, ip: answers[0].address};
+}
+function raceAbort(work, signal) {
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(new Error('external fetch timed out'));
+    if (signal.aborted) return abort();
+    signal.addEventListener('abort', abort, {once:true});
+    Promise.resolve(work).then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+  });
+}
+function publicHop({u,ip}, method, signal, maxBytes, headers) {
+  const transport = u.protocol === 'https:' ? https : http;
+  return new Promise((resolve, reject) => {
+    const req = transport.request(u, {agent:false, family:4, maxHeaderSize:16384, method, signal, headers,
+      lookup: (_host, opts, cb) => opts.all ? cb(null,[{address:ip,family:4}]) : cb(null,ip,4)}, res => {
+      const status = res.statusCode;
+      if (REDIRECTS.has(status)) { resolve({status, location:res.headers.location}); res.destroy(); return; }
+      const length = Number(res.headers['content-length'] || 0);
+      if (method !== 'HEAD' && length > maxBytes) { res.destroy(); reject(new Error('external response too large')); return; }
+      let total=0; const chunks=[];
+      res.on('data', chunk => { total+=chunk.length; if (total > maxBytes) { res.destroy(); reject(new Error('external response too large')); } else chunks.push(chunk); });
+      res.on('error',reject);
+      res.on('end',()=>resolve({status, headers:new Headers(res.headers), bytes:Buffer.concat(chunks)}));
+    });
+    req.on('error',reject); req.end();
+  });
+}
+async function publicFetch(url, opts = {}, deps = {}) {
+  const signal = opts.signal || AbortSignal.timeout(opts.timeout || 12000);
+  const method = opts.method === 'HEAD' ? 'HEAD' : 'GET';
+  const headers = {'user-agent':'Maysara/1.0','accept-encoding':'identity'};
+  let u = new URL(url);
+  for (let n=0; n<=4; n++) {
+    if (signal.aborted) throw new Error('external fetch timed out');
+    const target = await raceAbort(resolvePublic(u, deps.lookup), signal);
+    const h = await (deps.hop || publicHop)(target, method, signal, opts.maxBytes || 2*1024*1024, headers);
+    if (!REDIRECTS.has(h.status)) return {ok:h.status>=200 && h.status<300, status:h.status, headers:h.headers, url:u.href, bytes:h.bytes, text:async()=>h.bytes.toString('utf8'), json:async()=>JSON.parse(h.bytes.toString('utf8'))};
+    if (!h.location || n===4) throw new Error('invalid external redirect');
+    const next = new URL(h.location,u);
+    if (u.protocol==='https:' && next.protocol!=='https:') throw new Error('external redirect downgrade');
+    u=next;
+  }
 }
 // Gate for direct-to-WAHA file/audio sends: same refusals as send() for blocklists, pause, kill switch.
 async function fileGate(chatId) {
@@ -128,7 +165,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v119-containment';
+const BUILD = 'v120-pinned-egress';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -407,7 +444,7 @@ function panelHtml(st, nums, logs) {
     const kAr = KIND_AR[n.kind] || KIND_AR.text;
     const nm = n.display || n.name || n.phone || 'جهة اتصال غير محفوظة';
     const sub = n.phone ? n.phone : String(n.chat_id || '');
-    return '<tr><td><div class="nm">' + esc(nm) + '</div><div class="m" title="' + esc(n.chat_id) + '">' + esc(sub) + '</div></td><td>' + n.count + '</td><td class="l"><span class="ki" title="' + esc(kAr) + '">' + k + '</span> ' + esc(String(n.last_text || '').slice(0, 52)) + '<div class="m">' + esc(n.last_at || '') + '</div></td><td><button onclick="tog(\'' + esc(n.chat_id) + '\')" class="' + (n.blocked ? 'off' : 'on') + '">' + (n.blocked ? 'ممنوع' : 'مسموح') + '</button></td></tr>';
+    return '<tr><td><div class="nm">' + esc(nm) + '</div><div class="m" title="' + esc(n.chat_id) + '">' + esc(sub) + '</div></td><td>' + n.count + '</td><td class="l"><span class="ki" title="' + esc(kAr) + '">' + k + '</span> ' + esc(String(n.last_text || '').slice(0, 52)) + '<div class="m">' + esc(n.last_at || '') + '</div></td><td><button onclick="tog(\'' + esc(String(n.chat_id).replace(/[^A-Za-z0-9@._:+-]/g, '')) + '\')" class="' + (n.blocked ? 'off' : 'on') + '">' + (n.blocked ? 'ممنوع' : 'مسموح') + '</button></td></tr>';
   };
   const numRows = nums.map(row).join('');
   const logRows = logs.map((l) => '<tr><td class="m">' + esc(String(l.created_at).slice(11, 19)) + '</td><td>' + esc(l.kind) + '</td><td class="l">' + esc(String(l.text || '').slice(0, 70)) + '</td></tr>').join('');
@@ -584,8 +621,8 @@ async function fetchMediaBuffer(p) {
   if (id) cands.push(WAHA + '/api/' + SESSION + '/messages/' + id + '/download');
   for (const u of cands) {
     try {
-      if (!String(u).startsWith(WAHA + '/')) { console.log('[media] skipped non-WAHA media url'); continue; }
-      const r = await fetch(u, { headers: { 'X-Api-Key': WAHA_KEY } });
+      if (new URL(u).origin !== new URL(WAHA).origin) { console.log('[media] skipped non-WAHA media url'); continue; }
+      const r = await fetch(u, { redirect:'error', signal:AbortSignal.timeout(12000), headers: { 'X-Api-Key': WAHA_KEY } });
       if (!r.ok) { console.log('[media] http ' + r.status + ' ' + u.slice(0, 70)); continue; }
       const ab = await r.arrayBuffer();
       if (ab.byteLength > 1000) return { buf: Buffer.from(ab), type: String(r.headers.get('content-type') || 'image/jpeg').split(';')[0] };
@@ -1590,8 +1627,7 @@ async function fetchJson(url, ms) {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), ms || 6000);
   try {
-    await assertPublicUrl(url);
-    const r = await fetch(url, { signal: ctl.signal, headers: { 'User-Agent': 'RaqeemWhatsAppBot/1.0 (personal assistant)' } });
+    const r = await publicFetch(url, { signal: ctl.signal });
     if (!r.ok) { console.log('[search] http ' + r.status + ' ' + url.slice(0, 60)); return null; }
     return await r.json();
   } catch (e) {
@@ -2057,7 +2093,7 @@ async function verifyShort(shortUrl, original) {
   const c = new AbortController();
   const t = setTimeout(() => c.abort(), 8000);
   try {
-    const r = await fetch(shortUrl, { redirect: 'follow', signal: c.signal, headers: { 'User-Agent': 'Mozilla/5.0 (compatible; raqeem/1.0)' } });
+    const r = await publicFetch(shortUrl, { signal: c.signal });
     const finalUrl = r.url || shortUrl;
     const body = String(await r.text()).slice(0, 20000);
     const title = ((body.match(/<title[^>]*>([\s\S]{0,300}?)<\/title>/i) || [])[1] || '').replace(/\s+/g, ' ').trim();
@@ -2140,8 +2176,7 @@ async function fetchText(url, ms) {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), ms || 10000);
   try {
-    await assertPublicUrl(url);
-    const r = await fetch(url, { signal: ctl.signal, headers: { 'User-Agent': 'RaqeemWhatsAppBot/1.0 (personal assistant)' } });
+    const r = await publicFetch(url, { signal: ctl.signal });
     if (!r.ok) { console.log('[news] http ' + r.status + ' ' + url.slice(0, 60)); return null; }
     return await r.text();
   } catch (e) { console.log('[news] fetch failed: ' + e.message); return null; }
