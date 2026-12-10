@@ -538,7 +538,14 @@ async function searchTurn(chatId, text, opts) {
 }
 
 async function composeDraft(incoming, force, chatId, opts) {
-  const out = await composeDraftRaw(incoming, force, chatId, opts);
+  let out;
+  try {
+    out = await composeDraftRaw(incoming, force, chatId, opts);
+  } catch (e) {
+    console.log('[draft] compose failed chat=' + (chatId || 'admin') + ' | ' + e.message);
+    try { await audit(chatId || 'admin-compose', String(incoming).slice(0, 150), 'model_down', 'compose failed: ' + String(e.message).slice(0, 80)); } catch (e2) {}
+    return MODEL_DOWN;
+  }
   const cid = chatId || 'admin-compose';
   if (opts && opts.nostyle) return out;
   const tc = await toneClassify(incoming).catch(() => null);
@@ -641,7 +648,16 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
   if (isSocialMsg(nIn) || emojiOnly || modelSocial || (toneCue && !explicitSearch)) {
     const toneHint = (tc && tc.tone === 'سخرية') ? '\nالرسالة دي سخرية مش مدح: متاخدهاش كلام حلو، اعترف بالمشكلة واعتذر وقول هتصلحها.' : '';
     const sHint = stylePrompt(await styleRules(cid)) + toneHint;
-    const social = zeroHint ? stripAllEmoji(await askGemini(cid, incoming, 'auto', sHint)) : polishEmoji(await askGemini(cid, incoming, 'auto', sHint), incoming);
+    const gmode = OWN_IDS.has(cid) ? 'owner' : 'auto';
+    let social = '';
+    try {
+      const raw = await askGemini(cid, incoming, gmode, sHint);
+      social = zeroHint ? stripAllEmoji(raw) : polishEmoji(raw, incoming);
+    } catch (e) {
+      await audit(cid, String(incoming).slice(0, 150), 'model_down', 'model failed: ' + String(e.message).slice(0, 80));
+      console.log('[chat] model down -> fixed fallback chat=' + cid + ' | ' + e.message);
+      return MODEL_DOWN;
+    }
     if (social) {
       try {
         const last = (await pool.query('select role, content from messages where chat_id=$1 order by id desc limit 1', [cid])).rows[0];
@@ -1730,8 +1746,10 @@ const server = http.createServer(async (req, res) => {
         const st = await searchTurn(chat, text, { notify: false, forceYes: true, nolive: nolive });
         out = { state: st.state, question: st.question || '', final: st.body || CANNOT_ANSWER };
       } else {
-        const body = await composeDraft(text, true, chat, { notify: false, nolive: nolive });
-        out = { state: 'compose', final: body, is_ask: body === SEARCH_ASK, price_fallback: String(body).indexOf('مفيش سعر لحظي') >= 0 };
+        let body;
+        try { body = await composeDraft(text, true, chat, { notify: false, nolive: nolive }); }
+        catch (e) { console.log('[gate] compose threw: ' + e.message); body = MODEL_DOWN; }
+        out = { state: 'compose', final: body || MODEL_DOWN, is_ask: body === SEARCH_ASK, price_fallback: String(body).indexOf('مفيش سعر لحظي') >= 0 };
       }
       out.chat = chat; out.incoming = text; out.approved = approve;
       out.has_sources = String(out.final).indexOf('المصادر:') >= 0;
