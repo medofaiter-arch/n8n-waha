@@ -29,6 +29,11 @@ const SELF_CHAT_ONLY = String(process.env.SELF_CHAT_ONLY || '').trim() === '1';
 // مقفول افتراضيًا، وبيتفعّل بأمر منه: «أنا مشغول». بيقفل بـ«أنا رجعت».
 // نافذة النشاط: طول ما هو بيبعت أي رسالة في أي شات، مفيش رد تلقائي خالص.
 const WINDOW_MS = Number(process.env.ACTIVITY_WINDOW_MS || 8 * 60 * 1000);
+const LOGBUF = [];
+for (const lvl of ['log', 'error', 'warn']) {
+  const orig = console[lvl].bind(console);
+  console[lvl] = (...a) => { try { LOGBUF.push(new Date().toISOString() + ' ' + a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ')); if (LOGBUF.length > 400) LOGBUF.shift(); } catch (e) {} orig(...a); };
+}
 const IDENTITY = 'السلام عليكم، أنا ميسرة، المساعد الشخصي لمحمد شريف إسماعيل.';
 const IDENTITY_TEXT = [
   'أنا ميسرة، المساعد الشخصي لمحمد شريف إسماعيل، ومساعد آلي على واتساب.',
@@ -76,7 +81,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v98-files-persona';
+const BUILD = 'v99-debug';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -2526,19 +2531,21 @@ async function sendFileUrl(chatId, url, filename, mimetype, caption) {
   try {
     const h = await fetch(url, { method: 'HEAD', headers: { 'User-Agent': 'Mozilla/5.0' } });
     if (h.ok) bytes = Number(h.headers.get('content-length') || 0) || 0;
-    else { console.log('[file] head ' + h.status + ' ' + url.slice(0, 80)); return { ok: false, reason: 'unreachable', status: h.status }; }
+    else { console.log('[file] head ' + h.status + ' ' + url.slice(0, 120)); return { ok: false, reason: 'unreachable', status: h.status }; }
   } catch (e) { console.log('[file] head failed: ' + e.message); return { ok: false, reason: 'unreachable' }; }
   if (bytes > MAX_FILE_BYTES) { console.log('[file] too big ' + bytes); return { ok: false, reason: 'big', bytes }; }
+  let lastErr = '';
   const body = JSON.stringify({ session: SESSION, chatId, file: { url, mimetype: mimetype || 'application/octet-stream', filename: filename || 'file' }, caption: caption || '' });
   for (const path of ['/api/sendFile', '/api/' + SESSION + '/sendFile']) {
     try {
       const r = await fetch(WAHA + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY }, body });
       const t = await r.text();
       if (r.ok) { console.log('[file] sent ' + chatId + ' ' + bytes + 'B ' + (filename || '')); await audit(chatId, String(filename || url).slice(0, 120), 'file_out', bytes + 'B ' + (mimetype || '')); return { ok: true, bytes }; }
-      console.log('[file] ' + path + ' -> ' + r.status + ' ' + t.slice(0, 120));
-    } catch (e) { console.log('[file] send failed: ' + e.message); }
+      console.log('[file] ' + path + ' -> ' + r.status + ' ' + t.slice(0, 300));
+      lastErr = r.status + ' ' + t.slice(0, 300);
+    } catch (e) { console.log('[file] send failed: ' + e.message); lastErr = e.message; }
   }
-  return { ok: false, reason: 'send_failed' };
+  return { ok: false, reason: 'send_failed', err: lastErr };
 }
 async function sendAudioUrl(chatId, url, caption) {
   const body = JSON.stringify({ session: SESSION, chatId, file: { url, mimetype: 'audio/mpeg', filename: 'tilawa.mp3' }, caption });
@@ -2610,11 +2617,13 @@ async function bookReply(text) {
   const hits = [];
   try {
     const terms = String(q).split(/\s+/).map((w) => w.replace(/^(ل|ب|ك)(?=[\u0621-\u064A]{2,})/, '')).filter((w) => w.length > 1);
-    const u = 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent((terms.join(' ') || q) + ' AND mediatype:texts') + '&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&fl%5B%5D=year&fl%5B%5D=language&rows=12&output=json';
+    const base = (terms.join(' ') || q);
+    const u = 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent('title:(' + base + ') AND mediatype:texts') + '&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&fl%5B%5D=year&fl%5B%5D=language&rows=12&output=json';
     const r = await fetch(u, { headers: { 'User-Agent': 'RaqeemWhatsAppBot/1.0' } });
     if (r.ok) {
       const j = await r.json().catch(() => ({}));
       const docs = (j.response && j.response.docs) || [];
+      console.log('[books] archive numFound=' + ((j.response && j.response.numFound) || 0) + ' q=' + base);
       const qn = norm(q);
       const scored = docs.map((d) => {
         const t = String(d.title || '');
@@ -2628,7 +2637,7 @@ async function bookReply(text) {
       for (const { d } of scored.slice(0, 6)) {
         hits.push({ title: String(d.title || '').slice(0, 80), creator: String(d.creator || '').slice(0, 50), year: d.year || '', url: 'https://archive.org/details/' + d.identifier, src: 'archive.org' });
       }
-    } else console.log('[books] archive http ' + r.status);
+    } else console.log('[books] archive http ' + r.status + ' ' + (await r.text().catch(() => '')).slice(0, 200));
   } catch (e) { console.log('[books] archive failed: ' + e.message); }
   try {
     const h = await fetch('https://www.hindawi.org/books/?q=' + encodeURIComponent(q), { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' } });
@@ -3125,6 +3134,14 @@ const server = http.createServer(async (req, res) => {
       const out = await bookReply(text);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ incoming: text, reply: out }));
+    }
+    if (url.pathname === '/admin/logs') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const n = Number(url.searchParams.get('lines') || 120);
+      const q = String(url.searchParams.get('q') || '');
+      const rows = LOGBUF.filter((x) => !q || x.includes(q)).slice(-n);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ build: BUILD, count: rows.length, rows }));
     }
     if (url.pathname === '/admin/sendfile') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
