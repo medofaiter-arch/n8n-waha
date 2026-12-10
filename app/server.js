@@ -41,7 +41,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v8-noclaim';
+const BUILD = 'v9-aliases';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -123,6 +123,8 @@ async function wahaContacts() {
   wahaContactsCache = { ts: Date.now(), list };
   return list;
 }
+function nameParts(c) { return String((c && c.name) || '').split('|').map(norm).filter(Boolean); }
+function displayName(c) { return String((c && c.name) || '').split('|')[0]; }
 async function allContacts() {
   const local = (await pool.query('select wa_id, name, source from contacts')).rows;
   const map = new Map();
@@ -141,20 +143,18 @@ async function resolveContact(query) {
   if (d.length >= 10 && /^[+\d\s-]+$/.test(raw)) return [{ wa_id: d + '@c.us', name: raw, source: 'number' }];
   const q = norm(raw);
   const list = await allContacts();
-  const exact = list.filter((c) => norm(c.name) === q);
+  const uniq = (arr) => { const seen = new Set(); return arr.filter((c) => (seen.has(c.wa_id) ? false : (seen.add(c.wa_id), true))); };
+  const exact = uniq(list.filter((c) => nameParts(c).includes(q)));
   if (exact.length) return exact;
   if (q.length < 2) return [];
-  return list.filter((c) => {
-    const n = norm(c.name);
-    return n.length > 1 && (n.includes(q) || q.includes(n));
-  });
+  return uniq(list.filter((c) => nameParts(c).some((n) => n.length > 1 && (n.includes(q) || q.includes(n)))));
 }
 function splitNameDraft(arg, list) {
   const parts = arg.split(/\s+/).filter(Boolean);
   for (let i = parts.length - 1; i >= 1; i--) {
     const cand = parts.slice(0, i).join(' ');
     const n = norm(cand);
-    if (list.some((c) => norm(c.name) === n)) return { name: cand, draft: parts.slice(i).join(' ') };
+    if (list.some((c) => nameParts(c).includes(n))) return { name: cand, draft: parts.slice(i).join(' ') };
   }
   const d = parts.slice(1).join(' ').replace(/^(?:و?قول|و?قل)\s+ل(?:ه|ها|هم)\s+/, '');
   return { name: parts[0] || '', draft: d };
@@ -181,17 +181,17 @@ async function sendToCommand(chatId, arg) {
     return 'مش لاقي حد اسمه «' + name + '» في الجهات اللي عندي. ابعتلي الرقم وأنا أحفظه: «احفظ رقم ' + name + ' 2010xxxxxxxx».';
   }
   if (matches.length > 1) {
-    const lines = matches.slice(0, 8).map((c, i) => (i + 1) + ') ' + c.name + ' — ' + waLabel(c.wa_id));
+    const lines = matches.slice(0, 8).map((c, i) => (i + 1) + ') ' + displayName(c) + ' — ' + waLabel(c.wa_id));
     await setPending(chatId, 'choose', null, name, draft, matches.slice(0, 8).map((c) => ({ wa_id: c.wa_id, name: c.name })));
     return 'لقيت أكتر من واحد بالاسم ده:\n' + lines.join('\n') + '\nقولي رقم الكام (1 أو 2...) ومش هبعت لحد قبل ما توافق.';
   }
   const c = matches[0];
   if (!draft) {
     await setPending(chatId, 'confirm', c.wa_id, c.name, '');
-    return 'عايز أبعت لـ ' + c.name + ' (' + waLabel(c.wa_id) + ') إيه بالظبط؟';
+    return 'عايز أبعت لـ ' + displayName(c) + ' (' + waLabel(c.wa_id) + ') إيه بالظبط؟';
   }
   await setPending(chatId, 'confirm', c.wa_id, c.name, draft);
-  return 'هبعت لـ ' + c.name + ' (' + waLabel(c.wa_id) + ') النص ده:\n\n«' + draft + '»\n\nأيوه أبعته؟';
+  return 'هبعت لـ ' + displayName(c) + ' (' + waLabel(c.wa_id) + ') النص ده:\n\n«' + draft + '»\n\nأيوه أبعته؟';
 }
 async function confirmSend(chatId) {
   const p = await getPending(chatId);
@@ -305,7 +305,7 @@ async function rulesCommand(cmd, chatId) {
   if (cmd.kind === 'contacts') {
     const list = await allContacts();
     if (!list.length) return 'مفيش جهات اتصال عندي لسه. سجل واحدة: «احفظ رقم ماما 2010xxxxxxxx».';
-    return 'الجهات اللي عندي (' + list.length + '):\n' + list.slice(0, 40).map((c) => '• ' + c.name + ' — ' + waLabel(c.wa_id)).join('\n');
+    return 'الجهات اللي عندي (' + list.length + '):\n' + list.slice(0, 40).map((c) => '• ' + displayName(c) + ' — ' + waLabel(c.wa_id)).join('\n');
   }
   if (cmd.kind === 'save') {
     const d = digitsOf(cmd.number);
@@ -339,7 +339,7 @@ async function handleMessage(p) {
   if (!(await seen(waId))) return;
   if (chatId.endsWith('@g.us')) return;
   const pushName = p.pushName || (p._data && (p._data.pushName || p._data.notify)) || '';
-  if (!fromMe && pushName) await learnContact(chatId, pushName).catch(() => {});
+  if (!fromMe && pushName && !chatId.endsWith('@broadcast') && !chatId.endsWith('@newsletter') && !chatId.endsWith('@g.us')) await learnContact(chatId, pushName).catch(() => {});
   const isSelf = fromMe && OWN_IDS.has(chatId);
   if (fromMe && !isSelf) { console.log('[skip] fromMe in non-self chat: ' + chatId); return; }
   if (source === 'api') return;
