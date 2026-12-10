@@ -1,10 +1,10 @@
 #!/bin/sh
 set -u
 
-export N8N_PORT="${PORT:-10000}"
-echo "[start] n8n will own Render's PORT ($N8N_PORT); WAHA is pinned to internal port 3000"
+export APP_PORT="${PORT:-10000}"
+echo "[start] app owns Render's PORT ($APP_PORT); WAHA is pinned to internal port 3000"
 
-# Memory report loop, so the peak is visible in the log.
+# Memory report loop so the peak is visible in the log.
 (
   while true; do
     total=$(awk '/VmRSS/ {s+=$2} END {printf "%.0f", s/1024}' /proc/[0-9]*/status 2>/dev/null)
@@ -13,17 +13,17 @@ echo "[start] n8n will own Render's PORT ($N8N_PORT); WAHA is pinned to internal
   done
 ) &
 
-# WAHA runs in the background, but only after n8n has bound its port, so the two
-# never fight over 0.1 CPU and 512 MB during n8n's first-run initialisation.
+# WAHA starts only after the app has bound its port, so the two never compete
+# for 0.1 CPU and 512 MB during startup.
 (
   export PORT=3000
   export WHATSAPP_API_PORT=3000
-  export NODE_OPTIONS="--max-old-space-size=160"
-  echo "[start] waiting for n8n to listen on 127.0.0.1:$N8N_PORT"
+  export NODE_OPTIONS="--max-old-space-size=200"
+  echo "[start] waiting for the app to listen on 127.0.0.1:$APP_PORT"
   i=0
   while [ "$i" -lt 120 ]; do
-    if /opt/node24/bin/node -e "const s=require('net').connect(Number(process.argv[1]),'127.0.0.1');s.on('connect',()=>{s.destroy();process.exit(0)});s.on('error',()=>process.exit(1));" "$N8N_PORT"; then
-      echo "[start] n8n is listening on $N8N_PORT, starting WAHA"
+    if node -e "const s=require('net').connect(Number(process.argv[1]),'127.0.0.1');s.on('connect',()=>{s.destroy();process.exit(0)});s.on('error',()=>process.exit(1));" "$APP_PORT"; then
+      echo "[start] app is listening on $APP_PORT, starting WAHA"
       break
     fi
     i=$((i + 1))
@@ -38,16 +38,11 @@ echo "[start] n8n will own Render's PORT ($N8N_PORT); WAHA is pinned to internal
   done
 ) &
 
-# n8n stays in the foreground and owns the public port.
-export N8N_LISTEN_ADDRESS=0.0.0.0
-export NODE_OPTIONS="--max-old-space-size=256"
-echo "[start] n8n binary resolves to: $(command -v n8n || echo MISSING)"
-echo "[start] launching n8n on port $N8N_PORT"
-( n8n start 2>&1; echo $? > /tmp/n8n.code ) | tee /tmp/n8n.log
-code=$(cat /tmp/n8n.code 2>/dev/null || echo 1)
-echo "[start] n8n exited with code $code"
-echo "[start] ---- first 20 lines of n8n output ----"
-head -20 /tmp/n8n.log
-echo "[start] ---- last 40 lines of n8n output ----"
-tail -40 /tmp/n8n.log
+export NODE_OPTIONS="--max-old-space-size=180"
+echo "[start] launching app on port $APP_PORT"
+( node /app/server.js 2>&1; echo $? > /tmp/app.code ) | tee /tmp/app.log
+code=$(cat /tmp/app.code 2>/dev/null || echo 1)
+echo "[start] app exited with code $code"
+echo "[start] ---- last 40 lines of app output ----"
+tail -40 /tmp/app.log
 exit "$code"
