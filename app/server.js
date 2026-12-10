@@ -60,7 +60,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v73-searchdates';
+const BUILD = 'v74-sourcerank';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1161,6 +1161,90 @@ async function tavilySearch(query, maxN, domains) {
   } catch (e) { console.log('[search] tavily failed: ' + e.message); return []; }
 }
 
+// ===== ترتيب جودة المصادر — عدّل الجداول هنا وبس =====
+const SOURCE_QUALITY = {
+  tier1: ['who.int', 'worldbank.org', 'un.org', 'imf.org', 'oecd.org', 'reuters.com', 'apnews.com', 'bbc.com', 'bbc.co.uk',
+    'aljazeera.net', 'aljazeera.com', 'ahram.org.eg', 'youm7.com', 'shorouknews.com', 'masrawy.com', 'enterprise.press',
+    'nature.com', 'sciencedirect.com', 'springer.com', 'arxiv.org', 'nih.gov', 'cdc.gov', 'ecb.europa.eu', 'github.com',
+    'docs.python.org', 'developer.mozilla.org', 'nodejs.org', 'w3.org'],
+  tier2: ['theverge.com', 'arstechnica.com', 'wired.com', 'techcrunch.com', 'cnet.com', 'zdnet.com', 'engadget.com',
+    'theguardian.com', 'nytimes.com', 'cnn.com', 'washingtonpost.com', 'economist.com', 'forbes.com', 'hbr.org',
+    'proton.me', 'mawdoo3.com', 'almasryalyoum.com', 'elwatannews.com', 'mubasher.info', 'wuzzuf.net', 'btech.com',
+    'jumia.com.eg', 'noon.com', 'amazon.eg', 'diffen.com', 'investopedia.com', 'statista.com'],
+  tier3: ['blogspot.com', 'medium.com', 'wordpress.com', 'blogger.com', 'scribd.com', 'quora.com', 'reddit.com',
+    'facebook.com', 'pinterest.com', 'tumblr.com', 'weebly.com', 'wixsite.com'],
+  scores: { tier1: 100, tier2: 70, tier3: 30, gov: 95, edu: 95, org: 80, wiki: 60, unknown: 50 },
+};
+function hostOf(u) { return String(u || '').replace(/^https?:\/\//, '').split('/')[0].toLowerCase().replace(/^www\./, ''); }
+function tierOf(url) {
+  const h = hostOf(url);
+  const hit = (list) => list.some((d) => h === d || h.endsWith('.' + d));
+  const sc = SOURCE_QUALITY.scores;
+  if (hit(SOURCE_QUALITY.tier1)) return { score: sc.tier1, tier: 1, weak: false };
+  if (hit(SOURCE_QUALITY.tier2)) return { score: sc.tier2, tier: 2, weak: false };
+  if (hit(SOURCE_QUALITY.tier3)) return { score: sc.tier3, tier: 3, weak: true };
+  if (/(^|\.)gov(\.[a-z]{2})?$/.test(h) || /\.gov\./.test(h)) return { score: sc.gov, tier: 1, weak: false };
+  if (/(^|\.)edu(\.[a-z]{2})?$/.test(h) || /\.edu\./.test(h)) return { score: sc.edu, tier: 1, weak: false };
+  if (h.endsWith('.org')) return { score: sc.org, tier: 2, weak: false };
+  if (/(^|\.)wikipedia\.org$/.test(h)) return { score: sc.wiki, tier: 2, weak: false };
+  return { score: sc.unknown, tier: 3, weak: true };
+}
+const AR_MONTHS = { 'يناير': 0, 'فبراير': 1, 'مارس': 2, 'أبريل': 3, 'ابريل': 3, 'مايو': 4, 'يونيو': 5, 'يوليو': 6, 'أغسطس': 7, 'اغسطس': 7, 'سبتمبر': 8, 'أكتوبر': 9, 'اكتوبر': 9, 'نوفمبر': 10, 'ديسمبر': 11 };
+function dateOf(when) {
+  const w = String(when || '').trim();
+  if (!w) return 0;
+  let t = Date.parse(w);
+  if (!isNaN(t)) return t;
+  let m = w.match(/(20\d{2})-(\d{1,2})-(\d{1,2})/);
+  if (m) return new Date(+m[1], +m[2] - 1, +m[3]).getTime();
+  m = w.match(/(\d{1,2})[\/-](\d{1,2})[\/-](20\d{2})/);
+  if (m) return new Date(+m[3], +m[2] - 1, +m[1]).getTime();
+  m = w.match(/(يناير|فبراير|مارس|أبريل|ابريل|مايو|يونيو|يوليو|أغسطس|اغسطس|سبتمبر|أكتوبر|اكتوبر|نوفمبر|ديسمبر)\s+(20\d{2})/);
+  if (m) return new Date(+m[2], AR_MONTHS[m[1]], 1).getTime();
+  return 0;
+}
+function recencyScore(when) {
+  const t = dateOf(when);
+  if (!t) return 45;
+  const days = (Date.now() - t) / 86400000;
+  if (days < 0) return 90;
+  if (days <= 30) return 100;
+  if (days <= 180) return 80;
+  if (days <= 365) return 65;
+  if (days <= 730) return 45;
+  if (days <= 1825) return 25;
+  return 10;
+}
+function agreementScores(list) {
+  const toks = list.map((x) => new Set((String(x.text || '').toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) || [])));
+  return list.map((_, i) => {
+    if (toks.length < 2 || !toks[i].size) return 40;
+    let shared = 0;
+    for (const w of toks[i]) { for (let j = 0; j < toks.length; j++) { if (j !== i && toks[j].has(w)) { shared++; break; } } }
+    return Math.min(100, Math.round((shared / toks[i].size) * 250));
+  });
+}
+function searchKind(q) {
+  const n = norm(q);
+  if (/(اخبار|خبر|تطورات|مستجدات|النهارده|اليوم|الاسبوع)/.test(n)) return 'news';
+  if (/(ابحاث|بحث|دراسه|دراسات|ورقه|research|paper|علمي|تقني|برمجه|كود)/.test(n)) return 'science';
+  return 'general';
+}
+function rankSources(list, q) {
+  const kind = searchKind(q);
+  const w = kind === 'news' ? { q: 0.3, r: 0.45, c: 0.1, a: 0.15 } : kind === 'science' ? { q: 0.5, r: 0.2, c: 0.15, a: 0.15 } : { q: 0.45, r: 0.25, c: 0.15, a: 0.15 };
+  const agree = agreementScores(list);
+  const scored = list.map((x, i) => {
+    const t = tierOf(x.url);
+    const rec = recencyScore(x.when);
+    const con = Math.min(100, Math.round(String(x.text || '').length / 50));
+    const score = Math.round(w.q * t.score + w.r * rec + w.c * con + w.a * agree[i]);
+    return Object.assign({}, x, { tier: t.tier, weak: t.weak, qscore: t.score, rscore: rec, cscore: con, ascore: agree[i], score: score });
+  });
+  scored.sort((a, b) => b.score - a.score);
+  console.log('[rank] ' + kind + ' order: ' + scored.map((x) => hostOf(x.url) + '=' + x.score).join(', '));
+  return { kind: kind, weights: w, sources: scored };
+}
 // ===== بحث عميق: أكتر من استعلام، وفتح الصفحات وقراءة محتواها =====
 function htmlToText(html) {
   return String(html || '')
@@ -1237,10 +1321,14 @@ async function deepSearch(q, maxN) {
     if (t && t.length > String(src.text || '').length) { src.text = t; opened++; dbg.opened.push(src.url); console.log('[search] opened ' + src.url.slice(0, 70) + ' (' + t.length + ')'); }
   }
   for (const src of out) { if (!src.when) src.when = pageDate(src.text); }
+  const ranked = rankSources(out, q);
+  dbg.kind = ranked.kind; dbg.weights = ranked.weights;
+  dbg.scores = ranked.sources.map((x) => ({ url: x.url, host: hostOf(x.url), tier: x.tier, score: x.score, q: x.qscore, r: x.rscore, c: x.cscore, a: x.ascore, when: x.when || '' }));
   dbg.queries_used = plan.length; dbg.pages_opened = opened;
-  dbg.found = out.map((x) => ({ url: x.url, chars: String(x.text || '').length, when: x.when || '' }));
-  console.log('[search] deep done queries=' + plan.length + ' sources=' + out.length + ' opened=' + opened);
-  return { query: query, sources: out, debug: dbg };
+  const top = ranked.sources.slice(0, 5);
+  dbg.found = top.map((x) => ({ url: x.url, chars: String(x.text || '').length, when: x.when || '', score: x.score }));
+  console.log('[search] deep done queries=' + plan.length + ' sources=' + out.length + ' top=' + top.length + ' opened=' + opened);
+  return { query: query, sources: top, debug: dbg, weakTop: !!top.length && !!top[0].weak };
 }
 // بحث عميق: بنجمع من أكتر من مصدر، وبنقرا محتوى كل مصدر مش مقتطف بس
 async function gatherSources(q, maxN) {
@@ -1404,9 +1492,12 @@ async function newsReply(text) {
   const uSeen = new Set();
   list = list.filter((x) => { if (uSeen.has(x.url)) return false; uSeen.add(x.url); return true; });
   if (list.length < 3) { console.log('[news] too few clean news items (' + list.length + ') -> general deep search'); return null; }
-  list.sort((a, b) => new Date(b.when || 0) - new Date(a.when || 0));
+  const newsScore = (x) => Math.round(tierOf(x.url).score * 0.35 + recencyScore(x.when) * 0.65);
+  list = list.map((x) => Object.assign({}, x, { tier: tierOf(x.url).tier, weak: tierOf(x.url).weak, score: newsScore(x) }));
+  list.sort((a, b) => b.score - a.score);
+  console.log('[news] ranked: ' + list.slice(0, 6).map((x) => x.src + '=' + x.score + (x.weak ? '(weak)' : '')).join(', '));
   const now = cairoStamp(Date.now());
-  const lines = list.slice(0, 6).map((x, i) => (i + 1) + ') ' + x.title + '\n   ' + (x.src || '') + (x.when ? ' — ' + shortDate(x.when) : '') + '\n   ' + x.url);
+  const lines = list.slice(0, 6).map((x, i) => (i + 1) + ') ' + x.title + '\n   ' + (x.src || '') + (x.when ? ' — ' + shortDate(x.when) : '') + (x.weak ? ' — مصدر ضعيف' : '') + '\n   ' + x.url);
   await audit('news', text.slice(0, 200), 'news', 'news results ' + list.length);
   return 'آخر الأخبار عن «' + String(text).slice(0, 60) + '» (مرتبة من الأحدث):\n' + lines.join('\n') + '\nالمصادر: Tavily news + Google News RSS — قراءة ' + now + ' بتوقيت القاهرة.';
 }
@@ -1966,9 +2057,10 @@ async function composeDraft(incoming, force, chatId, opts) {
   if (!g.sources.length) return CANNOT_ANSWER;
   const ans = await composeFromSource(incoming, g.sources, cid);
   if (!ans) return CANNOT_ANSWER;
-  const srcLines = g.sources.map((x, i) => (i + 1) + ') ' + (x.title ? x.title.slice(0, 70) + ' — ' : '') + x.url + (x.when ? ' (' + String(x.when).slice(0, 10) + ')' : '')).join('\n');
+  const srcLines = g.sources.map((x, i) => (i + 1) + ') ' + (x.title ? x.title.slice(0, 70) + ' — ' : '') + x.url + (x.when ? ' (' + String(x.when).slice(0, 10) + ')' : '') + (x.weak ? ' — مصدر ضعيف' : '')).join('\n');
+  const weakNote = g.weakTop ? 'أفضل مصدر لقيته ضعيف، خد بالك.\n' : '';
   await audit(cid, srcLines.replace(/\n/g, ' | '), 'web_source', 'answered from ' + g.sources.length + ' web sources');
-  return (priceFailed ? 'مفيش سعر لحظي من الواجهة دلوقتي، فده من البحث على النت (ممكن يكون مش محدّث):\n' : '') + ans + '\nالمصادر:\n' + srcLines;
+  return (priceFailed ? 'مفيش سعر لحظي من الواجهة دلوقتي، فده من البحث على النت (ممكن يكون مش محدّث):\n' : '') + weakNote + ans + '\nالمصادر:\n' + srcLines;
 }
 async function pendingDraft(chatId) {
   const r = await pool.query("select * from drafts where status='pending' and created_at > now() - interval '12 hours' order by id desc limit 1");
