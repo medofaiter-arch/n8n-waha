@@ -56,7 +56,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v32-noticeretry';
+const BUILD = 'v33-console';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -180,7 +180,11 @@ async function recordOutbox(chatId, text, blocked, reason) {
 }
 async function send(chatId, text) {
   if (blockedChat(chatId)) { await recordOutbox(chatId, text, true, 'BLOCKED NUMBER (hardcoded)'); console.log('[blocked] hardcoded blocklist refused send to ' + chatId); return false; }
-  if ((await getSetting('paused', '0')) === '1') { await recordOutbox(chatId, text, true, 'paused'); return false; }
+  // «الوقف» بيمنع الإرسال لحد تاني بس. شات نفسه (الكونسول) بيفضل شغال دايمًا.
+  if ((await getSetting('paused', '0')) === '1') {
+    if (!isConsole(chatId)) { await recordOutbox(chatId, text, true, 'paused'); return false; }
+    console.log('[console] paused=1, console reply allowed');
+  }
   if ((await getSetting('simulate', '0')) === '1') { await recordOutbox(chatId, text, false, 'simulate'); return false; }
   if (!(await heWroteBefore(chatId))) { await recordOutbox(chatId, text, true, 'no prior fromMe message in this chat'); return false; }
   const r = await fetch(WAHA + '/api/sendText', {
@@ -332,8 +336,20 @@ async function rulesList() {
   const r = await pool.query('select rule from rules order by id');
   return r.rows.map((x) => x.rule);
 }
-async function askGemini(chatId, text, autoMode) {
+async function askGemini(chatId, text, mode) {
   const rules = (await rulesList()).join('\n') || '(مفيش)';
+  const ownerSys = [
+    'إنت خالد، المساعد الشخصي لمحمد، وده شات «رسائل لنفسه» بتاعه هو شخصيًا. اللي بيكلمك هو صاحب الرقم نفسه، مش حد غريب.',
+    'متعرّفش بنفسك خالص ومتقولش اسمك ومتقولش «أهلاً بيك» ولا أي ترحيب، ومتحكيش عنه بصيغة الغائب (متعملش «محمد» أو «هو» في كلامك عنه). كلمه على طول كأنك بتكلمه من غير مقدمات.',
+    'ردودك قصيرة وعملية: جملة أو اتنين، بالمصري، من غير أي كلام تسويقي ولا مبالغة ولا شرح زيادة.',
+    'لو سأل بتعرف تعمل إيه: قول بصراحة: بتقرا رسايله وتلخصها، بتوقف وتشغل الردود، بتختار المجموعات اللي ترد فيها، بتحفظ قواعده، وبتجهز رد مقترح لأي حد ويتبعت بس لما يوافق بكلمة «أيوه».',
+    'ولو سأل عن حاجة مش من قدراتك: قول إنها مش متاحة عندك، جملة واحدة من غير لفة ولا اعتذار طويل. متوعدش بحاجة هتعملها بعدين.',
+    'متعرفش مواعيده ولا أسعاره ولا تفاصيل شغله، ولو سألك عنها قول مش عارف واسأله هو.',
+    'مبتفتحش روابط ولا بتنفذ حاجة بره واتساب، ومبتبعتش لحد من نفسك.',
+    'عربي مصري بس، ومتستخدمش أي حروف من لغات تانية.',
+    'قواعد إضافية من محمد (نفّذها زي ما هي، واللي فوق أهم):',
+    rules,
+  ].filter(Boolean).join('\n');
   const autoSys = [
     'إنت خالد، المساعد الشخصي لمحمد شريف إسماعيل، وبترد على واتساب بالنيابة عنه.',
     'مهمتك ترد على اللي بيكلمه رد مفيد ومختصر، زي مساعد شخصي محترم بيعرف شغله. رد على السؤال نفسه.',
@@ -349,7 +365,7 @@ async function askGemini(chatId, text, autoMode) {
     'قواعد إضافية من محمد (نفّذها زي ما هي، واللي فوق أهم):',
     rules,
   ].filter(Boolean).join('\n');
-  const sys = autoMode ? autoSys : [
+  const sys = mode === 'owner' ? ownerSys : (mode ? autoSys : [
     'انت المساعد الشخصي لصاحب هذا الرقم على واتساب، وبترد بالنيابة عنه.',
     'إسمك خالد. إنت المساعد الشخصي لمحمد شريف إسماعيل. متقولش إنك محمد أبدًا، ومتتصرفش كأنك هو.',
     'من أول رسالة لازم تكون واضح إنك مساعد آلي (بوت) بيشتغل بالنيابة عنه. متقولش أبدًا إنك هو، ومتدّعيش إنك إنسان.',
@@ -360,7 +376,7 @@ async function askGemini(chatId, text, autoMode) {
     'لو الرسالة مش واضحة اسأل سؤال توضيحي واحد بس.',
     'قواعد إضافية من صاحب الرقم (نفّذها زي ما هي، واللي فوق أهم):',
     rules,
-  ].filter(Boolean).join('\n');
+  ].filter(Boolean).join('\n'));
   const hist = (await pool.query("select role, content from messages where chat_id=$1 and role <> 'stale' order by id desc limit $2", [chatId, HISTORY])).rows.reverse();
   const contents = hist.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
   contents.push({ role: 'user', parts: [{ text }] });
@@ -375,6 +391,15 @@ async function askGemini(chatId, text, autoMode) {
   return fixScript(out);
 }
 
+function stripOwnerIntro(t) {
+  let out = String(t || '').trim();
+  const intro = /^(?:أهلاً|أهلا|اهلا|أهلًا|مرحبًا|مرحبا|السلام عليكم|هاي|hi|hello|أنا خالد|انا خالد|خالد هنا)[^\n]{0,120}$/i;
+  const lines = out.split('\n');
+  while (lines.length > 1 && intro.test(lines[0].trim())) lines.shift();
+  out = lines.join('\n').trim();
+  return out;
+}
+
 const timers = new Map();
 const latest = new Map();
 function schedule(chatId, text) {
@@ -386,10 +411,10 @@ async function run(chatId) {
   const text = latest.get(chatId);
   if (!text) return;
   timers.delete(chatId);
-  if ((await getSetting('paused', '0')) === '1') { console.log('[run] paused, skipping'); return; }
+  if (!isConsole(chatId) && (await getSetting('paused', '0')) === '1') { console.log('[run] paused, skipping'); return; }
   // مفيش نص من الموديل لحد تاني: الشاتات التانية تاخد رد محفوظ من كلامه هو
   let reply;
-  if (OWN_IDS.has(chatId)) reply = await askGemini(chatId, text);
+  if (OWN_IDS.has(chatId)) reply = stripOwnerIntro(await askGemini(chatId, text, 'owner'));
   else {
     reply = await pickCannedReply(text);
     if (!reply) { console.log('[run] no canned reply for ' + chatId + ', nothing sent'); return; }
@@ -582,6 +607,7 @@ async function rulesCommandLegacy(text) {
 async function markMe(chatId) {
   await pool.query('insert into chat_activity (chat_id, last_me_at) values ($1, now()) on conflict (chat_id) do update set last_me_at=now()', [chatId]);
 }
+function isConsole(chatId) { return OWN_IDS.has(String(chatId)); }
 function selfChatId() { for (const id of OWN_IDS) if (String(id).endsWith('@lid')) return String(id); return OWN; }
 // آخر لحظة بعت فيها هو أي رسالة في أي شات (أي fromMe)
 let activityAt = Date.now();
