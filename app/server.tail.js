@@ -1891,6 +1891,20 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ autoreply: await getSetting('autoreply', '0'), cover: await getSetting('cover', '0'), mode: await getSetting('mode', 'collect'), quiet_s: Math.round((Date.now() - activityAt) / 1000), window_s: Math.round(WINDOW_MS / 1000) }));
     }
+    if (url.pathname === '/admin/reply') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const q = String(url.searchParams.get('q') || '');
+      const chat = selfChatId();
+      const route = await routeQuestion(q);
+      let raw = '';
+      if (route === 'context') raw = await contextReply(chat, q);
+      else if (route === 'quick') raw = await composeDraft(q, true, chat, { notify: false, approved: true, fast: true });
+      else if (route === 'research') raw = await composeDraft(q, true, chat, { notify: false });
+      else raw = await askGemini(chat, q, 'auto');
+      const final = await emojiFix(chat, raw);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ q: q, route: route, raw: raw, final: final }));
+    }
     if (url.pathname === '/admin/compose') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       // اختبار التأليف من الحقائق بس. مفيش أي إرسال هنا.
