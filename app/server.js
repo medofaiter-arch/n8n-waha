@@ -165,7 +165,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v121-local-tools';
+const BUILD = 'v122-local-tools';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1243,8 +1243,8 @@ function keywordIntent(nt) {
 async function classifyIntent(text) {
   const nt = norm(text);
   const kw = keywordIntent(nt);
-  if (!GEMINI_KEY) return {intent:'chat',confidence:0,arg:'',via:'local_explicit_only'};
   if (kw) return { intent: kw, confidence: 1, arg: '', via: 'keyword' };
+  if (!GEMINI_KEY) return {intent:'chat',confidence:0,arg:'',via:'local_explicit_only'};
   try {
     const sys = 'إنت بتصنّف رسالة كتبها صاحب الرقم في «رسائله لنفسه» (شات مع نفسه) للبوت بتاعه. الصنف واحد من: '
       + 'start (بيطلب منك ترد عنه على الناس / تبدأ تغطي عنه في الشاتات الفردية)، '
