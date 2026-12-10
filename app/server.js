@@ -60,7 +60,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v63-priceclean';
+const BUILD = 'v64-cleanpaths';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1310,6 +1310,12 @@ async function newsReply(text) {
     }
   }
   if (!list.length) { console.log('[news] no results'); return null; }
+  const NEWS_JUNK = /(youtube\.com|youtu\.be)/i;
+  const NEWS_SEC = /\/(?:category|categories|section|sections|tag|tags)\//i;
+  list = list.filter((x) => !NEWS_JUNK.test(x.url) && !NEWS_SEC.test(x.url));
+  const uSeen = new Set();
+  list = list.filter((x) => { if (uSeen.has(x.url)) return false; uSeen.add(x.url); return true; });
+  if (!list.length) { console.log('[news] all results filtered as junk'); return null; }
   list.sort((a, b) => new Date(b.when || 0) - new Date(a.when || 0));
   const now = cairoStamp(Date.now());
   const lines = list.slice(0, 6).map((x, i) => (i + 1) + ') ' + x.title + '\n   ' + (x.src || '') + (x.when ? ' — ' + shortDate(x.when) : '') + '\n   ' + x.url);
@@ -1488,6 +1494,16 @@ function productTokens(q) {
   return [...out];
 }
 function isListingUrl(u) { return /\/mlp-|\/slp\/|\/search|[?&]k=|\/s\?|\/catalog|\/category|\/collections|\/ar\/c\//.test(String(u)); }
+// مواقع سوشيال ميديا وصفحات أقسام: مش مصدر سعر بيتجري عليه
+const SOCIAL_RE = /(facebook\.com|instagram\.com|tiktok\.com|youtube\.com|youtu\.be|twitter\.com|(^|\.)x\.com|threads\.net|pinterest\.|linkedin\.com|t\.me|snapchat\.com)/i;
+function isJunkPriceUrl(u) {
+  const s = String(u);
+  if (SOCIAL_RE.test(s)) return true;
+  if (/\/[a-z0-9-]*(?:washing-machines|home-appliances|large-home-appliances|air-conditioners|refrigerators|mobile-phones|televisions)[a-z0-9-]*\.html/i.test(s)) return true;
+  if (/\/(?:category|categories|section|sections|tag|tags|brands?)\//i.test(s)) return true;
+  if (/\/(?:new-cars|used-cars)\/?(?:$|[?#])/i.test(s)) return true;
+  return isListingUrl(s);
+}
 // بيقرا السعر المكتوب في نص الصفحة (بالجنيه) ويرجّع أقل/أعلى/الوسيط
 function pagePrices(text, toks) {
   const t = String(text || '').replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/[\u200e\u200f]/g, ' ');
@@ -1521,7 +1537,7 @@ async function productPriceReply(text, cid) {
   const collect = (list) => {
     for (const s of list) {
       if (found.length >= 4) return;
-      if (!s.url || seen.has(s.url) || isListingUrl(s.url)) continue;
+      if (!s.url || seen.has(s.url) || isJunkPriceUrl(s.url)) continue;
       const p = pagePrices(s.text, toks);
       tried.push(s.url);
       if (!p) continue;
@@ -1554,14 +1570,14 @@ async function productPriceReply(text, cid) {
   if (kept.length) found.length = 0, found.push(...kept);
   const lines = found.map((f) => {
     const p = f.p;
-    const val = (p.max > p.min * 1.15) ? (fmtNum(p.min) + ' – ' + fmtNum(p.max) + ' جنيه') : (fmtNum(p.med) + ' جنيه');
+    const val = (p.max > p.min * 1.3) ? ('غالبًا ' + fmtNum(p.med) + ' جنيه (من ' + fmtNum(p.min) + ' لـ ' + fmtNum(p.max) + ')') : (fmtNum(p.med) + ' جنيه');
     return '• ' + f.store + (/(olx|dubizzle)/.test(f.url) ? ' (مستعمل)' : '') + ': ' + val + ' — ' + f.url;
   });
   const allMin = Math.min(...found.map((f) => f.p.min));
   const allMax = Math.max(...found.map((f) => f.p.max));
   let out = 'السعر في مصر (قراءة ' + now + ' بتوقيت القاهرة):\n' + lines.join('\n');
-  out += '\nالمدى: ' + fmtNum(allMin) + ' – ' + fmtNum(allMax) + ' جنيه.';
-  if (allMax > allMin * 1.3) out += '\nالأسعار مختلفة بشكل كبير بين المتاجر، فالأحسن تتأكد من المتجر والبائع قبل الشراء.';
+  out += '\nأغلب الأسعار حوالين ' + fmtNum(mid) + ' جنيه.';
+  if (allMax > allMin * 1.3) out += '\nفي فرق كبير بين المتاجر، فالأحسن تتأكد من المتجر والبائع قبل الشراء.';
   return out;
 }
 
