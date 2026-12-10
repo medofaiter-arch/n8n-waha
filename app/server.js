@@ -76,7 +76,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v94-booksfix';
+const BUILD = 'v95-booksq';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -2574,7 +2574,7 @@ async function bookReply(text) {
   if (q.length < 2) return 'اكتب اسم الكتاب أو المؤلف اللي بتدور عليه.';
   const hits = [];
   try {
-    const u = 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent('(title:(' + q + ') OR creator:(' + q + ')) AND mediatype:texts') + '&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&fl%5B%5D=year&fl%5B%5D=language&rows=12&output=json';
+    const u = 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent(q + ' AND mediatype:texts') + '&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&fl%5B%5D=year&fl%5B%5D=language&rows=12&output=json';
     const r = await fetch(u, { headers: { 'User-Agent': 'RaqeemWhatsAppBot/1.0' } });
     if (r.ok) {
       const j = await r.json().catch(() => ({}));
