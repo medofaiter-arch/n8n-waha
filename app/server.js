@@ -60,7 +60,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v54-searchask';
+const BUILD = 'v55-searchapprove';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1269,6 +1269,7 @@ async function composeFromSource(incoming, sources, cid) {
 }
 
 // بوابة الاستئذان: مفيش بحث غير بعد موافقته
+const SEARCH_YES = YES_WORDS.concat(['ابحث', 'ابحثلي', 'ابحث لي', 'بحث', 'دور', 'ابحث وارجعلي', 'ابحث ورجعلي', 'يلا ابحث', 'ابحث دلوقتي']);
 const SEARCH_ASK = 'السؤال ده محتاج بحث على النت. تحب أبحث وأرجعلك بالإجابة والمصادر؟';
 async function savePendingSearch(chatId, q) {
   await pool.query("insert into pending_search (chat_id, question, created_at) values ($1,$2,now()) on conflict (chat_id) do update set question=excluded.question, created_at=now()", [chatId, String(q).slice(0, 500)]);
@@ -1294,7 +1295,7 @@ async function searchTurn(chatId, text, opts) {
   const ps = await getPendingSearch(chatId);
   if (!ps) return { state: 'none', body: null };
   const n = norm(text);
-  if (o.forceYes || YES_WORDS.includes(n)) {
+  if (o.forceYes || SEARCH_YES.includes(n)) {
     await clearPendingSearch(chatId);
     console.log('[search] approval from ' + chatId + ' -> searching: ' + String(ps.question).slice(0, 60));
     const body = await composeDraft(ps.question, true, chatId, { notify: !!o.notify, approved: true });
@@ -1818,8 +1819,12 @@ const server = http.createServer(async (req, res) => {
       const chat = String(url.searchParams.get('chat') || 'gate-test@c.us');
       const text = String(url.searchParams.get('text') || '');
       const approve = url.searchParams.get('approve') === '1';
+      const replyMode = url.searchParams.get('mode') === 'reply';
       let out;
-      if (approve) {
+      if (replyMode) {
+        const st = await searchTurn(chat, text, { notify: false });
+        out = { state: st.state, question: st.question || '', final: st.body || '' };
+      } else if (approve) {
         const st = await searchTurn(chat, text, { notify: false, forceYes: true });
         out = { state: st.state, question: st.question || '', final: st.body || CANNOT_ANSWER };
       } else {
