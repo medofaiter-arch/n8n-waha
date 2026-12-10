@@ -178,7 +178,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v140-grants';
+const BUILD = 'v141-grantfix';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -2378,6 +2378,7 @@ function parseGrantCommand(text) {
   return null;
 }
 async function grantCreate(kind, name, info, dry) {
+  name = String(name || '').replace(/^[\u0640\s\-–]+/, '').trim();
   const matches = await resolveContact(name);
   if (!matches.length) return { ok: false, code: 'unknown_person', text: 'مش لاقي حد اسمه «' + name + '» في جهاتي. لازم شخص معروف عندي — سجّله الأول: «احفظ رقم ' + name + ' 2010xxxxxxxx».' };
   if (matches.length > 1) return { ok: false, code: 'ambiguous', text: 'فيه أكتر من واحد بالاسم ده: ' + matches.slice(0, 5).map((c) => displayName(c) + ' (' + waLabel(c.wa_id) + ')').join('، ') + '. حدد بالرقم.' };
@@ -2402,6 +2403,7 @@ async function grantCreate(kind, name, info, dry) {
   return { ok: true, code: 'created', text: lines.join('\n'), chat_id: c.wa_id, person: displayName(c), kind, info: clean, hours: h, warn_payment: pay };
 }
 async function grantRevoke(name) {
+  name = String(name || '').replace(/^[\u0640\s\-–]+/, '').trim();
   await ensureGrantTable();
   if (!name) {
     const r = await pool.query('update disclosure_grants set active=false, revoked_at=now() where active=true');
