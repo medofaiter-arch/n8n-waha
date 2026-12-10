@@ -41,7 +41,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v7-sendto';
+const BUILD = 'v8-noclaim';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -156,7 +156,8 @@ function splitNameDraft(arg, list) {
     const n = norm(cand);
     if (list.some((c) => norm(c.name) === n)) return { name: cand, draft: parts.slice(i).join(' ') };
   }
-  return { name: parts[0] || '', draft: parts.slice(1).join(' ') };
+  const d = parts.slice(1).join(' ').replace(/^(?:و?قول|و?قل)\s+ل(?:ه|ها|هم)\s+/, '');
+  return { name: parts[0] || '', draft: d };
 }
 async function getPending(chatId) {
   const r = await pool.query("select * from pending_sends where chat_id=$1 and created_at > now() - interval '15 minutes'", [chatId]);
@@ -231,6 +232,8 @@ async function askGemini(chatId, text) {
     'من أول رسالة لازم تكون واضح إنك مساعد آلي (بوت) بيشتغل بالنيابة عنه. متقولش أبدًا إنك هو، ومتدّعيش إنك إنسان.',
     'أي حاجة فيها التزام أو فلوس أو دفع أو وعود أو مواعيد ملزمة أو بيانات شخصية: متردّيش عليها بنفسك، قول إنك هتنقلها له وهو هيرد بنفسه.',
     'بترد بس على اللي وصلك، مبتدأش كلام مع حد. رد بالمصري، جملة أو اتنين قصار، ودود ومحترم.',
+    'مهم جدًا: متقولش أبدًا إنك بعتت أو بلّغت أو وصلت رسالة لحد، ومتقولش «هبلغه» أو «بلغته» أو «هيتابع معاك». إنت مش بتقدر تبعت لحد تاني خالص. لو حد طلب منك تبعت رسالة، قول بصراحة إنك مش بتقدر تبعت لحد، وإن صاحب الرقم هو اللي يبعت بنفسه.',
+    'لو اللي بيكلمك هو صاحب الرقم نفسه وطلب يبعت لحد، قول له يكتب: ابعت لـ<الاسم> <النص>.',
     'لو الرسالة مش واضحة اسأل سؤال توضيحي واحد بس.',
     'قواعد إضافية من صاحب الرقم (نفّذها زي ما هي، واللي فوق أهم):',
     rules,
@@ -267,7 +270,7 @@ async function run(chatId) {
   console.log('[run] replied to ' + chatId);
 }
 
-const ACK = ['هبعت لـ', 'مش لاقي حد', 'لقيت أكتر من واحد', 'اتبعت لـ', 'لغيت الإرسال', 'مفيش حاجة مستنية', 'محاولة الإرسال فشلت', 'القواعد الحالية', 'مفيش قواعد مسجلة', 'مسحت كل القواعد', 'تمام، سجلت القاعدة', 'وقفت الردود', 'شغلت الردود', 'معلش، حصلت مشكلة'];
+const ACK = ['اكتب اسم الشخص', 'هبعت لـ', 'مش لاقي حد', 'لقيت أكتر من واحد', 'اتبعت لـ', 'لغيت الإرسال', 'مفيش حاجة مستنية', 'محاولة الإرسال فشلت', 'القواعد الحالية', 'مفيش قواعد مسجلة', 'مسحت كل القواعد', 'تمام، سجلت القاعدة', 'وقفت الردود', 'شغلت الردود', 'معلش، حصلت مشكلة'];
 // بيرجع null لو الرسالة مش أمر (يعني كلام عادي)
 function parseCommand(text) {
   const t = (text || '').trim();
@@ -276,10 +279,12 @@ function parseCommand(text) {
   if (/^(امسح القواعد|مسح القواعد|clear rules|reset)$/.test(low)) return { kind: 'clear' };
   if (/^(ايقاف|إيقاف|وقف|pause)$/.test(low)) return { kind: 'pause' };
   if (/^(تشغيل|كمل|resume|start)$/.test(low)) return { kind: 'resume' };
-  const sendM = t.match(/^(?:ابعت|بعت|ارسل|أرسل)\s+ل\s*(?:ـ)?\s*([\s\S]+)$/);
+  const t2 = t.replace(/^(?:بص|طيب|تمام|ممكن|لو سمحت|بليز|please|يا سيدي|يا باشا)[\s،,]+/i, '').trim();
+  const sendM = t2.match(/^(?:[اأإ]?بعت|[اأإ]?رسل|[اأإ]?بعتل)\s*ل\s*(?:ـ)?\s*([\s\S]+)$/);
   if (sendM && sendM[1].trim()) return { kind: 'send', arg: sendM[1].trim() };
   const saveM = t.match(/^(?:احفظ|سجل)\s*(?:رقم)?\s+([\s\S]+?)\s+([+\d][\d\s+-]{7,})$/);
   if (saveM) return { kind: 'save', name: saveM[1].trim(), number: saveM[2].trim() };
+  if (/^(?:[اأإ]?بعتل(?:ه|ها|هم))\s*([\s\S]*)$/.test(t2)) return { kind: 'needsname' };
   if (/^(جهاتي|جهات الاتصال|contacts)$/.test(norm(t))) return { kind: 'contacts' };
   const m = t.match(/^(?:اضف|أضف|add)\s+([\s\S]+)$/i);
   if (m && m[1].trim()) return { kind: 'add', arg: m[1].trim() };
@@ -296,6 +301,7 @@ async function rulesCommand(cmd, chatId) {
   if (cmd.kind === 'resume') { await setSetting('paused', '0'); return 'شغلت الردود.'; }
   if (cmd.kind === 'add') { await pool.query('insert into rules (rule) values ($1)', [cmd.arg]); return 'تمام، سجلت القاعدة: ' + cmd.arg; }
   if (cmd.kind === 'send') return await sendToCommand(chatId, cmd.arg);
+  if (cmd.kind === 'needsname') return 'اكتب اسم الشخص: «ابعت لـ<الاسم> <النص>»، أو «احفظ رقم <الاسم> 2010xxxxxxxx» الأول.';
   if (cmd.kind === 'contacts') {
     const list = await allContacts();
     if (!list.length) return 'مفيش جهات اتصال عندي لسه. سجل واحدة: «احفظ رقم ماما 2010xxxxxxxx».';
