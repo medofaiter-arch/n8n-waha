@@ -82,7 +82,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v112-stemstream';
+const BUILD = 'v113-panelsec';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -291,6 +291,7 @@ async function rateOk() {
 }
 
 // ===== دخول اللوحة بكلمة سر =====
+const LOGIN_TRIES = new Map();
 function sha256(t) { return crypto.createHash('sha256').update(String(t) + '|raqeem-panel|').digest('hex'); }
 function cookiesOf(req) {
   const out = {};
@@ -3543,6 +3544,13 @@ const server = http.createServer(async (req, res) => {
 
     if (url.pathname === '/panel' || url.pathname === '/panel/setup' || url.pathname === '/panel/login') {
       const ph = await getSetting('panel_hash', '');
+      const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+      const now2 = Date.now();
+      const rec = LOGIN_TRIES.get(ip) || { n: 0, until: 0 };
+      if (url.pathname === '/panel/login' && rec.until > now2) {
+        res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ error: 'locked', seconds: Math.ceil((rec.until - now2) / 1000) }));
+      }
       if (url.pathname === '/panel/setup' || url.pathname === '/panel/login') {
         let body = '';
         req.on('data', (c) => { body += c; });
@@ -3556,13 +3564,19 @@ const server = http.createServer(async (req, res) => {
             await setSetting('panel_hash', sha256(pw));
             const tok = crypto.randomBytes(18).toString('hex');
             await setSetting('panel_token', tok);
-            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': 'pkey=' + tok + '; Path=/; Max-Age=2592000; SameSite=Lax' });
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': 'pkey=' + tok + '; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax' });
             return res.end('{"ok":true}');
           }
-          if (sha256(pw) !== ph) { res.writeHead(401); return res.end('{"error":"bad"}'); }
+          if (sha256(pw) !== ph) {
+            rec.n += 1;
+            if (rec.n >= 5) { rec.until = Date.now() + 15 * 60000; rec.n = 0; console.log('[panel] login locked ip=' + ip); }
+            LOGIN_TRIES.set(ip, rec);
+            res.writeHead(401); return res.end('{"error":"bad"}');
+          }
+          LOGIN_TRIES.set(ip, { n: 0, until: 0 });
           const tok = crypto.randomBytes(18).toString('hex');
           await setSetting('panel_token', tok);
-          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': 'pkey=' + tok + '; Path=/; Max-Age=2592000; SameSite=Lax' });
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': 'pkey=' + tok + '; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax' });
           return res.end('{"ok":true}');
         });
         return;
