@@ -251,6 +251,7 @@ async function fetchHtml(url, ms) {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), ms || 15000);
   try {
+    await assertPublicUrl(url);
     const r = await fetch(url, { signal: ctl.signal, redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36', 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'ar,en;q=0.8' } });
     if (!r.ok) { console.log('[price] html http ' + r.status + ' ' + url.slice(0, 70)); return null; }
     const txt = await r.text();
@@ -748,6 +749,7 @@ async function fetchVoiceBuffer(p) {
   if (id) cands.push(WAHA + '/api/' + SESSION + '/messages/' + id + '/download');
   for (const u of cands) {
     try {
+      if (!String(u).startsWith(WAHA + '/')) { console.log('[media] skipped non-WAHA media url'); continue; }
       const r = await fetch(u, { headers: { 'X-Api-Key': WAHA_KEY } });
       if (!r.ok) { console.log('[voice] media http ' + r.status + ' ' + u.slice(0, 60)); continue; }
       const ab = await r.arrayBuffer();
@@ -923,6 +925,8 @@ async function makePdfAndSend(req, spec, chatId, caption) {
 }
 async function sendFileUrl(chatId, url, filename, mimetype, caption) {
   let bytes = 0;
+  { const g = await fileGate(chatId); if (g) { await audit(chatId, String(filename || 'file').slice(0, 80), 'blocked', 'file gate: ' + g); console.log('[file] refused: ' + g); return { ok: false, reason: 'gated', detail: g }; } }
+  try { await assertPublicUrl(url); } catch (e) { console.log('[file] ' + e.message); return { ok: false, reason: 'blocked_url' }; }
   try {
     const h = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0', Range: 'bytes=0-0' } });
     if (!h.ok && h.status !== 206) { console.log('[file] probe ' + h.status + ' ' + url.slice(0, 120)); return { ok: false, reason: 'unreachable', status: h.status }; }
@@ -947,6 +951,8 @@ async function sendFileUrl(chatId, url, filename, mimetype, caption) {
   return { ok: false, reason: 'send_failed', errs };
 }
 async function sendAudioUrl(chatId, url, caption) {
+  { const g = await fileGate(chatId); if (g) { await audit(chatId, 'audio', 'blocked', 'file gate: ' + g); console.log('[tilawa] refused: ' + g); return false; } }
+  try { await assertPublicUrl(url); } catch (e) { console.log('[tilawa] ' + e.message); return false; }
   const body = JSON.stringify({ session: SESSION, chatId, file: { url, mimetype: 'audio/mpeg', filename: 'tilawa.mp3' }, caption });
   for (const path of ['/api/sendFile', '/api/' + SESSION + '/sendFile']) {
     try {
@@ -1437,7 +1443,8 @@ const server = http.createServer(async (req, res) => {
       for await (const chunk of req) raw += chunk;
       let spec = {};
       try { spec = JSON.parse(raw || '{}'); } catch (e) {}
-      const to = String(spec.to || '');
+      const to = String(spec.to || selfChatId());
+      if (!OWN_IDS.has(to)) { res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ error: 'own chats only for this test endpoint' })); }
       const txt = String(spec.text || 'اختبار');
       const sent = await send(to, txt);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -1722,6 +1729,7 @@ const server = http.createServer(async (req, res) => {
       if (!j) { res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end('{"ok":false,"error":"bad json"}'); }
       const spec = j.spec || j;
       const chat = String(j.chat_id || selfChatId());
+      if (!OWN_IDS.has(chat)) { res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end('{"ok":false,"error":"own chats only"}'); }
       const r = await makePdfAndSend(req, spec, chat, j.caption || '');
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify(r));
@@ -1882,6 +1890,7 @@ const server = http.createServer(async (req, res) => {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const path = String(url.searchParams.get('path') || '/api/server/version');
       if (!path.startsWith('/api/')) { res.writeHead(400); return res.end('path must start with /api/'); }
+      if (!WAHA_ADMIN_ALLOW.test(path)) { res.writeHead(403); return res.end('{"error":"path not allowed (sessions/server info only)"}'); }
       try {
         const r = await fetch(WAHA + path, { headers: { 'X-Api-Key': WAHA_KEY } });
         const t = await r.text();
@@ -1970,6 +1979,7 @@ const server = http.createServer(async (req, res) => {
       try { spec = JSON.parse(raw || '{}'); } catch (e) {}
       const path = String(spec.path || '');
       if (!path.startsWith('/api/')) { res.writeHead(400); return res.end('{"error":"path must start with /api/"}'); }
+      if (!WAHA_ADMIN_ALLOW.test(path)) { res.writeHead(403); return res.end('{"error":"path not allowed"}'); }
       const method = String(spec.method || 'GET').toUpperCase();
       if (method !== 'GET' || /send|start|stop|logout|delete|post|put/i.test(path)) {
         console.log('[waha-proxy] refused ' + method + ' ' + path);
