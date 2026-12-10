@@ -1292,17 +1292,13 @@ async function handleMessage(p) {
       const words0 = String(CS0.call_words || '').split(/[,\s]+/).filter((w) => w.length > 2).map((w) => norm(w));
       const called0 = !!text && words0.some((w) => nT0.includes(w));
       if (called0) {
-        if (blockedChat(chatId)) {
-          console.log('[call] owner call in a blocklisted chat, not answering: ' + chatId);
-          await audit(chatId, text.slice(0, 120), 'call_blocked', 'blocklisted chat').catch(() => {});
-        } else {
-          try {
-            const q0 = stripCallWord(text);
-            const ans0 = await askGemini(chatId, q0, 'auto', 'إنت ليث، مساعد محمد الآلي، وبترد في شات خاص بين محمد وصاحبه. رد قصير جدًا بالمصري: جملة أو اتنين. لو حد سأل مين إنت قول إنك مساعد محمد الآلي. ممنوع أي بيانات شخصية عن محمد أو عن أي حد.');
-            if (ans0) { await send(chatId, String(ans0).slice(0, 500)); console.log('[call] owner call answered in ' + chatId); }
-            await audit(chatId, text.slice(0, 120), 'call', 'owner call word in 1:1 chat').catch(() => {});
-          } catch (e) { console.log('[call] reply failed: ' + e.message); }
-        }
+        // النداء من شات حد تاني: الرد بيروح لشات محمد هو بس، والشات التاني بيفضل ساكت تمامًا.
+        try {
+          const q0 = stripCallWord(text);
+          const ans0 = await askGemini(selfChatId(), q0, 'auto', 'إنت ليث، مساعد محمد. محمد ناداك من شات مع حد تاني، فبترد عليه هنا في شات نفسه بس. رد قصير بالمصري. متقولش إنك بعتت حاجة لحد.');
+          if (ans0) { await send(selfChatId(), String(ans0).slice(0, 500)); console.log('[call] answered owner call in his own chat, other chat untouched: ' + chatId); }
+          await audit(selfChatId(), text.slice(0, 120), 'call', 'owner called from chat ' + chatId + ' - answered in self chat only').catch(() => {});
+        } catch (e) { console.log('[call] reply failed: ' + e.message); }
       }
     }
     const quietGap = Date.now() - activityAt;
@@ -1443,7 +1439,7 @@ async function handleMessage(p) {
     if (pd) {
       const n2 = norm(text);
       if (YES_WORDS.includes(n2)) {
-        const ok = await send(pd.chat_id, pd.draft_text);
+        const ok = await send(pd.chat_id, pd.draft_text, { approved: true });
         await pool.query("update drafts set status=$2 where id=$1", [pd.id, ok ? 'sent' : 'blocked']);
         if (ok) await pool.query('insert into cover_sent (chat_id, sent_at) values ($1, now()) on conflict (chat_id) do update set sent_at=now()', [pd.chat_id]);
         await cmdSay(chatId, ok ? 'تمام، بعتّه.' : 'مقدرتش أبعته.');
