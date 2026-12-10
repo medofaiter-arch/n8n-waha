@@ -81,7 +81,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v102-panel';
+const BUILD = 'v103-prayer';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -327,6 +327,47 @@ async function numbersList() {
     const r = await pool.query("select chat_id, count(*)::int as count, max(created_at) as last_at, (array_agg(text order by created_at desc))[1] as last_text from audit_log where kind in ('sent','chat','web_source','relay','search_ask','identity','books','tilawa','adhkar','voice_in','voice_out','file_out') group by chat_id order by max(created_at) desc limit 60");
     return r.rows.map((x) => ({ chat_id: x.chat_id, name: cmap[x.chat_id] || '', count: x.count, last_at: x.last_at ? new Date(x.last_at).toISOString().slice(0, 16).replace('T', ' ') : '', last_text: x.last_text || '', blocked: blockedChat(x.chat_id) || extraBlocked(x.chat_id) }));
   } catch (e) { console.log('[numbers] failed: ' + e.message); return []; }
+}
+
+
+// ===== مواقيت الصلاة والتنبيه النصي =====
+const PRAYERS = [['Fajr', 'الفجر'], ['Dhuhr', 'الظهر'], ['Asr', 'العصر'], ['Maghrib', 'المغرب'], ['Isha', 'العشاء']];
+async function prayerTimes(city, method) {
+  const u = 'https://api.aladhan.com/v1/timingsByCity?city=' + encodeURIComponent(city || 'المنصورة') + '&country=Egypt&method=' + encodeURIComponent(method || '5');
+  const r = await fetch(u, { headers: { 'User-Agent': 'RaqeemWhatsAppBot/1.0' } });
+  if (!r.ok) { console.log('[prayer] http ' + r.status); return null; }
+  const j = await r.json().catch(() => ({}));
+  const t = j && j.data && j.data.timings;
+  if (!t) { console.log('[prayer] no timings'); return null; }
+  return { city: (j.data.meta && j.data.meta.timezone) || city, timings: t };
+}
+function prayerLine(phrases, name, prayer) {
+  const arr = String(phrases || '').split('|').map((x) => x.trim()).filter(Boolean);
+  const tpl = arr.length ? arr[Math.floor(Math.random() * arr.length)] : 'يلا يا {name} قوم صلي {prayer} 🕌';
+  return tpl.replace(/\{name\}/g, name || 'محمد').replace(/\{prayer\}/g, prayer);
+}
+let prayerFired = {};
+async function prayerTick() {
+  const s = await getSettings();
+  if (s.prayer_on !== '1') return;
+  const pt = await prayerTimes(s.prayer_city, s.prayer_method);
+  if (!pt) return;
+  const now = new Date();
+  const hhmm = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+  const day = now.toISOString().slice(0, 10);
+  for (const [key, ar] of PRAYERS) {
+    const raw = String(pt.timings[key] || '').slice(0, 5);
+    if (raw !== hhmm) continue;
+    const id = day + '-' + key;
+    if (prayerFired[id]) continue;
+    prayerFired[id] = 1;
+    const chat = selfChatId();
+    let name = 'محمد';
+    try { const c = await pool.query('select name from contacts where wa_id=$1', [chat]); if (c.rows[0] && c.rows[0].name) name = c.rows[0].name; } catch (e) {}
+    const line = prayerLine(s.prayer_phrases, name, ar) + ' — ' + hhmm + ' في ' + (s.prayer_city || 'المنصورة');
+    await send(chat, line).catch((e) => console.log('[prayer] send failed: ' + e.message));
+    console.log('[prayer] fired ' + key + ' at ' + hhmm);
+  }
 }
 
 async function send(chatId, text) {
@@ -622,6 +663,8 @@ async function rulesList() {
 }
 async function askGemini(chatId, text, mode) {
   const rules = (await rulesList()).join('\n') || '(مفيش)';
+  const SET = await getSettings();
+  const LV = { humor: SET.humor, emoji: SET.emoji };
   const ownerSys = [
     'إنت ميسرة، المساعد الشخصي لمحمد، وده شات «رسائل لنفسه» بتاعه هو شخصيًا. اللي بيكلمك هو صاحب الرقم نفسه، مش حد غريب.',
     'متعرّفش بنفسك خالص ومتقولش اسمك ومتقولش «أهلاً بيك» ولا أي ترحيب، ومتحكيش عنه بصيغة الغائب (متعملش «محمد» أو «هو» في كلامك عنه). كلمه على طول كأنك بتكلمه من غير مقدمات.',
@@ -633,6 +676,7 @@ async function askGemini(chatId, text, mode) {
     'عربي مصري بس، ومتستخدمش أي حروف من لغات تانية، ومتكتبش مسافة جوه الكلمة (اكتب «بقرأ» مش «ب قرأ»).',
     'إيموجي: استخدم ١-٣ إيموجي مناسبين في الرسالة الواحدة (مش سطر إيموجي، ومش إيموجي في كل سطر)، واستخدمهم في العناوين والقوايم كمان. لو اللي بيكلمك بعت إيموجي اعتبره جزء من رسالته وافهمه (😂 هزار، 🙏 شكر، ❤️ تقدير، 😢 زعل)، ولو رسالته إيموجي بس افهم قصدها ورد عليها.',
     'روح دعابة: هزار خفيف طبيعي وردود فيها شخصية مش قوالب جافة، من غير سخرية من حد ومن غير مبالغة. ومفيش هزار خالص في المواضيع الجدية (مصيبة، فلوس، دين، مرض) — هناك تكون جدي ودافي.',
+    'مستوى الهزار المطلوب من اللوحة: ' + LV.humor + ' من 3 (0 = جدي تمامًا، 3 = هزار كتير). مستوى الإيموجي: ' + LV.emoji + ' من 3 (0 = بدون إيموجي).',
     'قواعد إضافية من محمد (نفّذها زي ما هي، واللي فوق أهم):',
     rules,
   ].filter(Boolean).join('\n');
@@ -2318,12 +2362,10 @@ async function composeDraft(incoming, force, chatId, opts) {
   }
   // تلاوة / أذكار / كتب: مصادر مباشرة قبل أي بحث
   try {
-    const tl = await tilawaReply(incoming, cid);
-    if (tl) return tl;
-    const az = await adhkarReply(incoming);
-    if (az) return az;
-    const bk = await bookReply(incoming);
-    if (bk) return bk;
+    const F = await getSettings();
+    if (F.feat_tilawa === '1') { const tl = await tilawaReply(incoming, cid); if (tl) return tl; }
+    if (F.feat_adhkar === '1') { const az = await adhkarReply(incoming); if (az) return az; }
+    if (F.feat_books === '1') { const bk = await bookReply(incoming); if (bk) return bk; }
   } catch (e) { console.log('[direct] handler failed: ' + e.message); }
   // هوية وقدرات: رد ثابت محدّد، مش من الموديل
   const nIn = norm(incoming);
@@ -3314,6 +3356,28 @@ const server = http.createServer(async (req, res) => {
         return res.end(JSON.stringify({ url: u, error: e.message }));
       }
     }
+
+    if (url.pathname === '/admin/prayer') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const s = await getSettings();
+      const city = String(url.searchParams.get('city') || s.prayer_city);
+      const method = String(url.searchParams.get('method') || s.prayer_method);
+      const pt = await prayerTimes(city, method);
+      const test = String(url.searchParams.get('test') || '');
+      let sent = false;
+      if (test && pt) { const line = prayerLine(s.prayer_phrases, 'محمد', test) + ' — ' + (pt.timings.Asr || '').slice(0, 5) + ' في ' + city; sent = await send(selfChatId(), line).catch(() => false); }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ city, method, timings: pt ? pt.timings : null, sample: prayerLine(s.prayer_phrases, 'محمد', 'العصر'), sent }));
+    }
+    if (url.pathname === '/admin/sendtext') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const chat = String(url.searchParams.get('chat') || selfChatId());
+      if (!OWN_IDS.has(chat)) { res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ error: 'own chats only for this test endpoint' })); }
+      const t = String(url.searchParams.get('text') || 'اختبار');
+      const sent = await send(chat, t).catch((e) => 'ERR ' + e.message);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ chat, sent }));
+    }
     if (url.pathname === '/admin/waha') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const path = String(url.searchParams.get('path') || '/api/server/version');
@@ -3497,6 +3561,7 @@ init()
     console.log('[app] retention: ' + RETENTION_DAYS + ' days');
     getSetting('cover', '0').then((b) => console.log('[app] cover mode: ' + b + ' | activity window ' + Math.round(WINDOW_MS / 1000) + 's')).catch(() => {});
     setInterval(() => { coverTick(); }, 30000);
+    setInterval(() => { prayerTick().catch((e) => console.error('[prayer]', e.message)); }, 60000);
     setInterval(() => { scheduledTick().catch((e) => console.error('[sched]', e.message)); }, 30000);
     setInterval(() => { watchdogCheck().catch((e) => console.error('[watchdog]', e.message)); }, 30000);
     getSetting('watchdog', '').then((w) => { if (w) { watchdogTripped = w; console.log('[watchdog] still tripped from before: ' + w); } }).catch(() => {});
