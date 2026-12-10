@@ -56,7 +56,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v43-autocmd';
+const BUILD = 'v44-smartauto';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -824,6 +824,29 @@ async function handlePending(chatId, job) {
   const joined = burst.join('\n');
   const mode = await getSetting('mode', 'collect');
   if (mode === 'collect') { await collectOnly(chatId, job, joined); return; }
+  if (mode === 'smart' && (await autoOn())) {
+    // غايب + الرد التلقائي مفعّل بأمره: رد مركّب من الحقائق بس، ويتبعت على طول.
+    await collectOnly(chatId, job, joined);
+    const last = await pool.query('select sent_at from cover_sent where chat_id=$1', [chatId]);
+    if (last.rows.length && Date.now() - new Date(last.rows[0].sent_at).getTime() < 12 * 60 * 60 * 1000) {
+      console.log('[auto] rate limited (12h) ' + chatId + ', staying silent');
+      return;
+    }
+    const body = await composeDraft(joined, true);
+    if (!body) { console.log('[auto] compose empty for ' + chatId); return; }
+    const label = String(chatId).endsWith('@g.us') ? 'مجموعة «' + (await groupName(chatId)) + '»' : (job.name || waLabel(chatId)) + ' (' + waLabel(chatId) + ')';
+    await send(selfChatId(), '📩 من ' + label + ': «' + joined.slice(0, 300) + '»\n\nالرد اللي بعته: «' + body + '»');
+    try {
+      const ok = await send(chatId, body);
+      await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [chatId, ok ? 'assistant' : 'sim', body]);
+      if (ok) await pool.query('insert into cover_sent (chat_id, sent_at) values ($1, now()) on conflict (chat_id) do update set sent_at=now()', [chatId]);
+      console.log('[auto] sent to ' + chatId + ' | ok=' + ok + ' | ' + body.slice(0, 80));
+    } catch (e) {
+      await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [chatId, 'send_failed', body]);
+      console.log('[auto] send failed to ' + chatId + ': ' + e.message);
+    }
+    return;
+  }
   if (mode === 'draft' || mode === 'smart') {
     await collectOnly(chatId, job, joined);
     await makeDraft(chatId, job, joined);
