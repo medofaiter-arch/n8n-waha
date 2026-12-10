@@ -60,7 +60,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v67-amzfallback';
+const BUILD = 'v68-egpguard';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1573,7 +1573,7 @@ function structuredPrice(html) {
   }
   if (!out.length) {
     // أمازون مصر مش بتحط JSON-LD، بس سعرها الرسمي في عنصر a-offscreen / a-price-whole
-    const off = html.match(/a-offscreen["'][^>]*>\s*(?:EGP|ج\.م)?\s*([\d,]+(?:\.\d+)?)/i) || html.match(/a-price-whole["'][^>]*>\s*([\d,]+)/i);
+    const off = html.match(/a-offscreen["'][^>]*>\s*(?:EGP|ج\.م|ج\.م\.)\s*([\d,]+(?:\.\d+)?)/i);
     if (off) {
       const v = Number(String(off[1]).replace(/[^\d.]/g, ''));
       if (v > 0) out.push({ name: '', price: v, cur: 'EGP', high: 0 });
@@ -1604,7 +1604,10 @@ async function productPriceReply(text, cid) {
       const p = structuredPrice(html);
       if (!p) { console.log('[price] no structured price: ' + s.url.slice(0, 70)); continue; }
       if (p.name && toks.length && !toks.some((t) => norm(p.name).includes(t))) { console.log('[price] name mismatch «' + p.name.slice(0, 40) + '» ' + s.url.slice(0, 60)); continue; }
-      if (!p.name && /amazon\./.test(s.url) && toks.length && !toks.some((t) => norm(s.title || '').includes(t))) { console.log('[price] amazon title mismatch ' + s.url.slice(0, 60)); continue; }
+      if (!p.name && /amazon\./.test(s.url)) {
+        if (!/amazon\.eg/.test(s.url)) { console.log('[price] amazon non-eg skipped ' + s.url.slice(0, 60)); continue; }
+        if (toks.length && !toks.some((t) => norm(s.title || '').includes(t))) { console.log('[price] amazon title mismatch ' + s.url.slice(0, 60)); continue; }
+      }
       seen.add(s.url);
       found.push({ store: storeOf(s.url), url: s.url, p: p });
       console.log('[price] structured ok ' + p.med + ' EGP @ ' + s.url.slice(0, 60));
@@ -1616,6 +1619,14 @@ async function productPriceReply(text, cid) {
     const list = await tavilySearch(text, 6, group.domains);
     console.log('[price] group ' + group.label + ' got ' + list.length + ' pages, priced ' + found.length);
     await collect(list);
+  }
+  if (found.length < 2) {
+    const en = toks.filter((t) => /^[a-z0-9]+$/i.test(t)).join(' ');
+    if (en) {
+      const list2 = await tavilySearch(en + ' price Egypt', 6, PRICE_SOURCES[0].domains);
+      console.log('[price] english pass «' + en + '» got ' + list2.length);
+      await collect(list2);
+    }
   }
   if (!found.length) {
     const wider = await tavilySearch(text + ' سعر مصر', 8, null);
