@@ -60,7 +60,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v82-unsafe-fix';
+const BUILD = 'v83-gemlog';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1579,7 +1579,7 @@ async function composeFromSource(incoming, sources, cid) {
   });
   const j = await res.json();
   const out = fixArabicSpacing(fixScript((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map((x) => x.text).filter(Boolean).join(' ').trim()));
-  if (!out) return null;
+  if (!out) { console.log('[gemini] compose empty status=' + res.status + ' body=' + JSON.stringify(j).slice(0, 300)); return null; }
   if (out.includes('مش متأكد')) { console.log('[search] model says sources do not answer chat=' + cid); return null; }
   const pM = out.match(PROMISE_RE), nM = out.match(/\d{7,}/), bM = out.match(OUT_BAD_RE);
   if (pM || nM || bM) { console.log('[search] unsafe web answer chat=' + cid + ' hit=' + (pM ? 'promise:' + pM[0] : nM ? 'longnum:' + nM[0] : 'bad:' + bM[0])); return null; }
@@ -2754,6 +2754,13 @@ const server = http.createServer(async (req, res) => {
       out.has_sources = String(out.final).indexOf('المصادر:') >= 0;
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify(out));
+    }
+    if (url.pathname === '/admin/gemini') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'قول تمام' }] }], generationConfig: { maxOutputTokens: 10 } }) });
+      const t = await r.text();
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ model: MODEL, status: r.status, body: t.slice(0, 700) }));
     }
     if (url.pathname === '/admin/search') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
