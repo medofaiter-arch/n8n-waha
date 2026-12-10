@@ -391,7 +391,7 @@ let chatDirCache = { ts: 0, names: {}, alt: {}, kind: {} };
 function phoneFmt(num) {
   const d = String(num || '').replace(/\D/g, '');
   if (!d) return '';
-  if (d.startsWith('20') && d.length === 12) return '+20 ' + d.slice(2, 4) + ' ' + d.slice(4, 6) + ' ' + d.slice(6, 10) + ' ' + d.slice(10);
+  if (d.startsWith('20') && d.length === 12) return '+20 ' + d.slice(2, 4) + ' ' + d.slice(4, 8) + ' ' + d.slice(8);
   if (d.length >= 9) return '+' + d.slice(0, d.length - 8) + ' ' + d.slice(-8, -4) + ' ' + d.slice(-4);
   return '+' + d;
 }
