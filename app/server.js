@@ -46,7 +46,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v13-presence';
+const BUILD = 'v14-settings';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -57,12 +57,12 @@ async function init() {
   await pool.query('create index if not exists messages_chat_idx on messages (chat_id, id desc)');
   await pool.query('create table if not exists wa_seen (wa_id text primary key, seen_at timestamptz default now())');
   await pool.query('create table if not exists rules (id bigserial primary key, rule text not null, created_at timestamptz default now())');
-  await pool.query('create table if not exists settings (key text primary key, value text not null)');
+  await pool.query('create table if not exists app_settings (key text primary key, value text not null)');
   await pool.query('create table if not exists contacts (wa_id text primary key, name text not null, source text not null default \'learned\', updated_at timestamptz default now())');
   await pool.query('create table if not exists cover_intro (chat_id text primary key, sent_at timestamptz default now())');
   await pool.query('create table if not exists chat_activity (chat_id text primary key, last_me_at timestamptz, updated_at timestamptz default now())');
   await pool.query('create table if not exists pending_sends (chat_id text primary key, stage text not null, wa_id text, name text, draft text not null, candidates jsonb, created_at timestamptz default now())');
-  await pool.query("insert into settings (key, value) values ('paused','0') on conflict (key) do nothing");
+  await pool.query("insert into app_settings (key, value) values ('paused','0') on conflict (key) do nothing");
   console.log('[db] tables ready');
   await prune();
   setInterval(() => { prune().catch((e) => console.error('[prune]', e.message)); }, 24 * 60 * 60 * 1000).unref();
@@ -74,11 +74,11 @@ async function prune() {
 }
 
 async function getSetting(k, d) {
-  const r = await pool.query('select value from settings where key=$1', [k]);
+  const r = await pool.query('select value from app_settings where key=$1', [k]);
   return r.rows.length ? r.rows[0].value : d;
 }
 async function setSetting(k, v) {
-  await pool.query('insert into settings (key, value) values ($1,$2) on conflict (key) do update set value=excluded.value', [k, v]);
+  await pool.query('insert into app_settings (key, value) values ($1,$2) on conflict (key) do update set value=excluded.value', [k, v]);
 }
 async function seen(waId) {
   const r = await pool.query('insert into wa_seen (wa_id) values ($1) on conflict do nothing returning wa_id', [waId]);
