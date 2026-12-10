@@ -35,11 +35,15 @@ const IDENTITY_TEXT = [
   'أقدر أدور على النت وأجيبلك المعلومة بمصادرها، وأعمل بحث أعمق بالتفاصيل، وأجيب أسعار العملات والذهب والعملات الرقمية وأسعار المنتجات من المتاجر، ومواعيد الصلاة، والطقس والتوقعات، والتاريخ الهجري والميلادي، وآخر الأخبار، والأبحاث والورقات العلمية.',
 ].join('\n');
 const IDENTITY_Q = /(انت مين|مين انت|مين حضرتك|اسمك ايه|انت بوت|انت انسان|انت روبوت|انت مين اصلا|بتعرف تعمل ايه|بتعمل ايه|بتقدر تعمل ايه|قدراتك|تعرف تعمل ايه|بتعرف ايه)/;
+const SEARCHISH = /(فوائد|اسباب|ازاي|ليه|كام|سعر|اسعار|اخبار|مصادر|قانون|علاج|تعريف|يعني ايه|امتي|امتى|فين|مين هو|قارن|بحث|دورلي|دور لي|ابحث)/;
 function isSocialMsg(n) {
   const t = String(n).trim();
-  if (!t || t.length > 120) return false;
+  if (!t || t.length > 140) return false;
   if (/^(السلام عليكم|سلام عليكم|سلام|اهلا|هاي|هلا|صباح الخير|صباح النور|مساء الخير|مساء النور|ازيك|اخبارك|عامل ايه|ايه الاخبار|تصبح علي خير|باي|شكرا|متشكر|تسلم|تمام|ماشي|اوك)/.test(t)) return true;
+  if (SEARCHISH.test(t)) return false;
   if (/(هزار|نكته|بتهزر|بتفهم|رأيك|رايك|ايه رايك|تنصحني|بتشجع|بتحب|نشوف مين|توقعاتك)/.test(t)) return true;
+  if (/^(انا|انا اسمي|انا بحب|انا من|انا بشتغل|انا طالب|انا عندي|اسمي)/.test(t)) return true;
+  if (/(قلتلك|قولتلك|فاكر|افتكر|فتكر|اللي قلت|قلت ايه|كنا بنتكلم|كنا بنقول|فاتك)/.test(t)) return true;
   return false;
 }
 // قائمة حظر ثابتة في الكود — مفيش أمر ولا إعداد يقدر يشيلها. الأرقام دي اتكلمت بالغلط كتجربة.
@@ -72,7 +76,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v87-maysara';
+const BUILD = 'v88-chatmem';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -2236,7 +2240,7 @@ async function composeDraft(incoming, force, chatId, opts) {
     if (pp) return pp;
   }
   // مفيش حقيقة تغطي السؤال: لو ده سؤال عن معلومة عامة (مش عن محمد) ندور على مصدر مجاني
-  if (/(محمد|شريف)/.test(String(incoming))) return CANNOT_ANSWER;
+  if (/(محمد|شريف)/.test(String(incoming))) { await audit(cid, String(incoming).slice(0, 150), 'relay', 'request about Mohamed -> relay to him'); return 'الموضوع ده بيلزم محمد نفسه، فهوصّل له الرسالة وهو يرد عليك بنفسه.'; }
   // طلب لينكات المصادر: بيتبعتوا وقت الطلب بس
   if (wantsLinks(incoming)) {
     const ln = await getNotes(cid);
