@@ -1470,6 +1470,7 @@ async function handleMessage(p) {
   if (ALLOW_CHATS.length && !ALLOW_CHATS.includes(chatId)) { console.log('[skip] chat not in allow list: ' + chatId); return; }
   if ((await autoOn()) || (await coverOn()) || (await collectModeOn())) {
     if (text) await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [chatId, 'user', text]);
+    if (text && !fromMe) { try { await reactTo(chatId, waId, reactEmojiFor(text)); } catch (e) { console.log('[react] skipped: ' + e.message); } }
     queueIncoming(chatId, text, kind, pushName);
     return;
   }
