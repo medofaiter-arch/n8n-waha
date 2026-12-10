@@ -1554,6 +1554,17 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/admin/report') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const dry = url.searchParams.get('dry') === '1';
+      if (url.searchParams.get('demo') === '1') {
+        const now = Date.now();
+        const demoRows = [
+          { chat_id: '201012345678@c.us', chat_name: 'أحمد', incoming: 'ممكن نتقابل بكرة الساعة 6؟', at: new Date(now - 8 * 60000).toISOString() },
+          { chat_id: '201012345678@c.us', chat_name: 'أحمد', incoming: 'وفاضل معايا 2000 جنيه من الحساب', at: new Date(now - 5 * 60000).toISOString() },
+          { chat_id: '201098765432@c.us', chat_name: '', incoming: 'انت فين يا محمد', at: new Date(now - 2 * 60000).toISOString() },
+        ];
+        const demoBody = await reportBody(demoRows, '');
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ demo: true, body: demoBody }));
+      }
       const body = await returnReport(dry);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ dry: dry, empty: !body, body: body }));
