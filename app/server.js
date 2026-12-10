@@ -60,7 +60,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v81-newsfix';
+const BUILD = 'v82-unsafe-fix';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1018,7 +1018,7 @@ async function digest() {
   return 'اللي وصلك وأنا بعيد (' + rows.length + ' رسالة من ' + byChat.size + ' حد):\n\n' + lines.join('\n\n');
 }
 
-const PROMISE_RE = /(هبعت|هبلغ|هوصّل|هوصل|هكلم|هتابع|هجهز|هخلصلك|أوعدك|اوعدك|هرد عليك بنفسي|هيبقى|هعملك)/;
+const PROMISE_RE = /(هبعت|هبلغ|هوصّل|هوصل|هكلم|هتابع|هجهز|هخلصلك|أوعدك|اوعدك|هرد عليك بنفسي|هعملك)/;
 const CANNOT_ANSWER = 'مش متأكد، محمد يرد عليك بنفسه.';
 // أي كلام في رسالة حد بيحاول يدّي أوامر أو يغيّر قواعد أو يخلي البوت يتصرف كشخص تاني.
 // بيتجاهل خالص، بيتسجل في الأوديت، والرد ثابت — من غير ما الموديل يشوفه أصلاً.
@@ -1581,7 +1581,8 @@ async function composeFromSource(incoming, sources, cid) {
   const out = fixArabicSpacing(fixScript((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map((x) => x.text).filter(Boolean).join(' ').trim()));
   if (!out) return null;
   if (out.includes('مش متأكد')) { console.log('[search] model says sources do not answer chat=' + cid); return null; }
-  if (PROMISE_RE.test(out) || /\d{7,}/.test(out) || OUT_BAD_RE.test(out)) { console.log('[search] unsafe web answer chat=' + cid); return null; }
+  const pM = out.match(PROMISE_RE), nM = out.match(/\d{7,}/), bM = out.match(OUT_BAD_RE);
+  if (pM || nM || bM) { console.log('[search] unsafe web answer chat=' + cid + ' hit=' + (pM ? 'promise:' + pM[0] : nM ? 'longnum:' + nM[0] : 'bad:' + bM[0])); return null; }
   return out;
 }
 
@@ -2237,8 +2238,14 @@ async function composeDraft(incoming, force, chatId, opts) {
   const g = await gatherSources(incoming, 8);
   if (!g.sources.length) return CANNOT_ANSWER;
   const ans = await composeFromSource(incoming, g.sources, cid);
-  if (!ans) return CANNOT_ANSWER;
   const srcLines = await shortSources(g.sources);
+  if (!ans) {
+    const first = g.sources[0];
+    const snip = String(first.text || '').replace(/\s+/g, ' ').trim().slice(0, 320);
+    await audit(cid, srcLines.replace(/\n/g, ' | '), 'web_source', 'fallback line from ' + g.sources.length + ' sources');
+    console.log('[search] compose failed -> one-line fallback chat=' + cid);
+    return 'مقدرتش أرتّب إجابة كاملة، بس ده أهم اللي لقيته:\n' + (snip ? snip + '…\n' : '') + 'المصادر:\n' + srcLines;
+  }
   const weakNote = g.weakTop ? 'أفضل مصدر لقيته ضعيف، خد بالك.\n' : '';
   await audit(cid, srcLines.replace(/\n/g, ' | '), 'web_source', 'answered from ' + g.sources.length + ' web sources');
   try {
