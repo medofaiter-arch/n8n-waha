@@ -1,15 +1,34 @@
 #!/bin/sh
 set -u
 
-echo "[start] n8n will own Render's PORT (${PORT:-10000}); WAHA is pinned to internal port 3000"
+export N8N_PORT="${PORT:-10000}"
+echo "[start] n8n will own Render's PORT ($N8N_PORT); WAHA is pinned to internal port 3000"
 
-# WAHA runs in the background. PORT and WHATSAPP_API_PORT are pinned so WAHA can
-# never grab Render's public port (WAHA uses PORT if it is set, otherwise 3000).
+# Memory report loop, so the peak is visible in the log.
+(
+  while true; do
+    total=$(awk '/VmRSS/ {s+=$2} END {printf "%.0f", s/1024}' /proc/[0-9]*/status 2>/dev/null)
+    echo "[rss] container RSS total ${total} MB"
+    sleep 30
+  done
+) &
+
+# WAHA runs in the background, but only after n8n has bound its port, so the two
+# never fight over 0.1 CPU and 512 MB during n8n's first-run initialisation.
 (
   export PORT=3000
   export WHATSAPP_API_PORT=3000
   export NODE_OPTIONS="--max-old-space-size=160"
-  sleep 5
+  echo "[start] waiting for n8n to listen on 127.0.0.1:$N8N_PORT"
+  i=0
+  while [ "$i" -lt 120 ]; do
+    if /opt/node24/bin/node -e "const s=require('net').connect(Number(process.argv[1]),'127.0.0.1');s.on('connect',()=>{s.destroy();process.exit(0)});s.on('error',()=>process.exit(1));" "$N8N_PORT"; then
+      echo "[start] n8n is listening on $N8N_PORT, starting WAHA"
+      break
+    fi
+    i=$((i + 1))
+    sleep 5
+  done
   while true; do
     echo "[start] launching WAHA on :3000"
     /entrypoint.sh
@@ -20,7 +39,6 @@ echo "[start] n8n will own Render's PORT (${PORT:-10000}); WAHA is pinned to int
 ) &
 
 # n8n stays in the foreground and owns the public port.
-export N8N_PORT="${PORT:-10000}"
 export N8N_LISTEN_ADDRESS=0.0.0.0
 export NODE_OPTIONS="--max-old-space-size=256"
 echo "[start] n8n binary resolves to: $(command -v n8n || echo MISSING)"
