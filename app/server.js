@@ -57,7 +57,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v46-websearch-phone';
+const BUILD = 'v47-context';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -325,6 +325,27 @@ async function setPending(chatId, stage, waId, name, draft, candidates) {
 async function clearPending(chatId) { await pool.query('delete from pending_sends where chat_id=$1', [chatId]); }
 function waLabel(waId) { return String(waId || '').split('@')[0]; }
 
+// ضماير ولواحق زي «له / لها / هم / هو / هي / ـه» مش أسماء — دي إشارة لآخر شخص في السياق
+const PRONOUNS = new Set(['ه', 'ها', 'هم', 'هو', 'هي', 'له', 'لها', 'لهم', 'ليه', 'ليها', 'اله', 'الها', 'ده', 'دا', 'صاحبه', 'صاحبها']);
+function isPronounWord(w) { return PRONOUNS.has(String(w || '').trim()); }
+// آخر شخص اتكلم معاه فعلاً: آخر رسالة داخلة من حد (مش شات نفسه، مش جروب، مش محظور)
+async function lastContextChat() {
+  const rows = (await pool.query("select chat_id, max(created_at) as last from messages where role='user' group by chat_id order by last desc limit 25")).rows;
+  for (const r of rows) {
+    const id = String(r.chat_id);
+    if (OWN_IDS.has(id) || blockedChat(id) || id.endsWith('@g.us') || id.endsWith('@broadcast') || id.endsWith('@newsletter')) continue;
+    return id;
+  }
+  return null;
+}
+async function whoIs(chatId) {
+  const list = await allContacts();
+  const c = list.find((x) => String(x.wa_id) === String(chatId));
+  const saved = c && c.name && c.source === 'saved' ? c.name : '';
+  const anyName = c && c.name ? c.name : '';
+  return { waId: String(chatId), name: saved || anyName, savedName: saved, pushName: anyName, label: saved || anyName || waLabel(chatId), number: waLabel(chatId) };
+}
+
 async function sendToCommand(chatId, arg) {
   const list = await allContacts();
   // لو الرقم موجود في رسالته، بنستخدمه على طول — ممنوع نطلب رقم هو بعته أصلاً
@@ -341,6 +362,25 @@ async function sendToCommand(chatId, arg) {
     }
     await setPending(chatId, 'confirm', waId, known ? known.name : '', draft);
     return 'هبعت لـ ' + label + ' (' + phone + ') النص ده:\n«' + draft + '»\n\nأيوه؟';
+  }
+  // «ابعت له» / «ابعت لها» — الضمير بيرجع لآخر شخص في السياق، مش اسم
+  const words = String(arg || '').trim().split(/\s+/).filter(Boolean);
+  if (words.length && isPronounWord(words[0])) {
+    const target = await lastContextChat();
+    if (!target) return 'مش عارف تقصد مين. اكتب اسمه أو رقمه مع الرسالة.';
+    const who = await whoIs(target);
+    const rest = words.slice(1).join(' ').trim();
+    if (!who.savedName) {
+      // مش متسجل باسم: بنسجل الرقم زي ما هو، وبنسأله اسمه في نفس الرد
+      await pool.query("insert into contacts (wa_id, name, source) values ($1,$2,'learned') on conflict (wa_id) do nothing", [who.waId, who.pushName || '']);
+      const q = rest ? '\n\nهبعته النص ده:\n«' + rest + '»\n\nأيوه؟' : '\n\nهبعتله إيه بالظبط؟';
+      await setPending(chatId, 'confirm', who.waId, who.pushName || '', rest);
+      return 'أقرب شخص ليك في السياق: ' + who.number + (who.pushName ? ' (' + who.pushName + ')' : '') + ' — الرقم ده مش متسجل عندي باسم.' + q + '\nولو عايز أحفظ اسمه: «احفظ رقم <الاسم> ' + who.number + '».';
+    }
+    await setPending(chatId, 'confirm', who.waId, who.savedName, rest);
+    return rest
+      ? 'هبعت لـ ' + who.label + ' (' + who.number + ') النص ده:\n«' + rest + '»\n\nأيوه؟'
+      : 'هبعت لـ ' + who.label + ' (' + who.number + ') إيه بالظبط؟';
   }
   const { name, draft } = splitNameDraft(arg, list);
   if (!name) return 'اكتب اسم الشخص بعد «ابعت لـ»، مثال: ابعت لفاطمة ابعتلها السلام.';
