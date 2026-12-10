@@ -55,7 +55,7 @@ function publicHop({u,ip}, method, signal, maxBytes, headers) {
 async function publicFetch(url, opts = {}, deps = {}) {
   const signal = opts.signal || AbortSignal.timeout(opts.timeout || 12000);
   const method = opts.method === 'HEAD' ? 'HEAD' : 'GET';
-  const headers = {'user-agent':'Maysara/1.0','accept-encoding':'identity'};
+  const headers = {'user-agent':'Layth/1.0','accept-encoding':'identity'};
   let u = new URL(url);
   for (let n=0; n<=4; n++) {
     if (signal.aborted) throw new Error('external fetch timed out');
@@ -129,9 +129,9 @@ function scrubOwnerName(text, incoming) {
   if (FULLNAME_ASK_RE.test(String(incoming == null ? '' : incoming))) return out;
   return out.replace(OWNER_FULL_ALL, OWNER_FIRST);
 }
-const IDENTITY = 'السلام عليكم، أنا ميسرة، المساعد الشخصي لمحمد.';
+const IDENTITY = 'السلام عليكم، أنا ليث، المساعد الشخصي لمحمد.';
 const IDENTITY_TEXT = [
-  'أنا ميسرة، المساعد الشخصي لمحمد، ومساعد آلي على واتساب.',
+  'أنا ليث، المساعد الشخصي لمحمد، ومساعد آلي على واتساب.',
   'أقدر أدور على النت وأجيبلك المعلومة بمصادرها، وأعمل بحث أعمق بالتفاصيل، وأجيب أسعار العملات والذهب والعملات الرقمية وأسعار المنتجات من المتاجر، ومواعيد الصلاة، والطقس والتوقعات، والتاريخ الهجري والميلادي، وآخر الأخبار، والأبحاث والورقات العلمية.',
 ].join('\n');
 const IDENTITY_Q = /(انت مين|مين انت|مين حضرتك|اسمك ايه|انت بوت|انت انسان|انت روبوت|انت مين اصلا|بتعرف تعمل ايه|بتعمل ايه|بتقدر تعمل ايه|قدراتك|تعرف تعمل ايه|بتعرف ايه)/;
@@ -178,7 +178,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v141-grantfix';
+const BUILD = 'v142-layth';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -340,10 +340,10 @@ async function recordOutbox(chatId, text, blocked, reason) {
 
 // ===== إعدادات قابلة للتغيير من اللوحة (من غير deploy) =====
 const SET_DEF = {
-  bot_name: 'ميسرة', prefix_on: '1', prefix_text: '*ميسرة:*',
+  bot_name: 'ليث', prefix_on: '1', prefix_text: '*ليث:*',
   humor: '2', emoji: '2', reply_len: 'short', max_sources: '4', voice_mode: 'long',
   human_delay: '1', typing: '1', delay_min: '2', delay_max: '25', delay_per_char: '0.03', rate_hour: '40', rate_day: '300', kill: '0',
-  call_words: 'يا ميسرة,ميسرة,ميسره,مسيره', call_only: '0', extra_block: '',
+  call_words: 'يا ليث,ليث,ليثه', call_only: '0', extra_block: '',
   feat_tilawa: '1', feat_adhkar: '1', feat_books: '1', feat_search: '1', feat_prices: '1', feat_news: '1', feat_images: '1', feat_ocr: '1',
   prayer_on: '0', prayer_method: '5', prayer_city: 'المنصورة', prayer_phrases: 'يلا يا {name} قوم صلي {prayer} 🕌|حان الآن وقت صلاة {prayer} يا {name} 🕌|{name}، {prayer} دخلت، قوم صلّي ربنا يبارك فيك 🤍',
 };
@@ -474,7 +474,7 @@ function panelHtml(st, nums, logs) {
   const inp = (k, label, ph) => '<label>' + label + '<input id="s_' + k + '" value="' + esc(st[k]) + '" placeholder="' + esc(ph || '') + '"></label>';
   const chk = (k, label) => '<label class="c"><input type="checkbox" id="s_' + k + '" ' + (st[k] === '1' ? 'checked' : '') + '> ' + label + '</label>';
   return '<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-    + '<title>لوحة ميسرة</title><style>'
+    + '<title>لوحة ليث</title><style>'
     + 'body{font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;background:#0f1115;color:#e8eaed;margin:0;padding:14px;font-size:15px}'
     + 'h1{font-size:20px;margin:0 0 4px}h2{font-size:16px;margin:18px 0 8px;color:#9fb4ff}'
     + '.card{background:#171a21;border:1px solid #232833;border-radius:12px;padding:12px;margin-bottom:12px}'
@@ -487,7 +487,7 @@ function panelHtml(st, nums, logs) {
     + 'button{background:#2b6cf6;color:#fff;border:0;border-radius:8px;padding:8px 12px;font-size:13px;cursor:pointer}'
     + 'button.on{background:#1f6b3a}button.off{background:#7a2333}'
     + '#save{position:sticky;bottom:10px;width:100%;padding:12px;font-size:15px}'
-    + '</style></head><body><h1>لوحة ميسرة</h1><div class="m">build ' + esc(BUILD) + '</div>'
+    + '</style></head><body><h1>لوحة ليث</h1><div class="m">build ' + esc(BUILD) + '</div>'
     + '<div class="card"><h2>الأرقام اللي بيتكلم معاها</h2><table><tr><th>الشات</th><th>رسايل</th><th>آخر رسالة</th><th></th></tr>' + numRows + '</table></div>'
     + '<div class="card"><h2>الشخصية والرد</h2><div class="grid">' + inp('bot_name', 'اسم البوت') + inp('prefix_text', 'البادئة') + '</div>'
     + chk('prefix_on', 'البادئة على سطر لوحدها قبل كل رد') + inp('call_words', 'كلمات النداء (بفاصلة)')
@@ -1011,7 +1011,7 @@ function styleGuard(kind, value) {
   if (!v) return 'القيمة فاضية';
   if (v.length > 40) return 'القيمة طويلة';
   if (/https?:\/\/|@|\d{4,}/.test(v)) return 'فيها بيانات أو رابط، مش أسلوب';
-  if (/(محمد|شريف|اسمي|اسمه|ميسرة|باسورد|باسوورد|كلمه السر|كلمة السر|رقم|حساب|فلوس|اموال|أموال|دفع|عنوان|شغله|مواعيده)/.test(v)) return 'بتخص الهوية أو الحساب، مش أسلوب';
+  if (/(محمد|شريف|اسمي|اسمه|ليث|باسورد|باسوورد|كلمه السر|كلمة السر|رقم|حساب|فلوس|اموال|أموال|دفع|عنوان|شغله|مواعيده)/.test(v)) return 'بتخص الهوية أو الحساب، مش أسلوب';
   if (kind === 'emoji_block') { const e = emojiScan(v); if (!e.count || e.text) return 'لازم تكون إيموجي واحدة بالظبط'; return null; }
   if (kind === 'word_block') { if (v.split(/\s+/).length > 3) return 'الكلمة أو التعبير لازم يكون ٣ كلمات بالكتير'; return null; }
   if (kind === 'pref') { if (STYLE_PREFS.indexOf(v) < 0) return 'تفضيل مش معروف'; return null; }
@@ -1703,7 +1703,7 @@ async function askGemini(chatId, text, mode, extra) {
   const SET = await getSettings();
   const LV = { humor: SET.humor, emoji: SET.emoji };
   const ownerSys = [
-    'إنت ميسرة، المساعد الشخصي لمحمد، وده شات «رسائل لنفسه» بتاعه هو شخصيًا. اللي بيكلمك هو صاحب الرقم نفسه، مش حد غريب.',
+    'إنت ليث، المساعد الشخصي لمحمد، وده شات «رسائل لنفسه» بتاعه هو شخصيًا. اللي بيكلمك هو صاحب الرقم نفسه، مش حد غريب.',
     'متعرّفش بنفسك خالص ومتقولش اسمك ومتقولش «أهلاً بيك» ولا أي ترحيب، ومتحكيش عنه بصيغة الغائب (متعملش «محمد» أو «هو» في كلامك عنه). كلمه على طول كأنك بتكلمه من غير مقدمات.',
     NAME_RULE,
     'ردودك قصيرة وعملية: جملة أو اتنين، بالمصري، من غير أي كلام تسويقي ولا مبالغة ولا شرح زيادة.',
@@ -1728,7 +1728,7 @@ async function askGemini(chatId, text, mode, extra) {
     rules,
   ].filter(Boolean).join('\n');
   const autoSys = [
-    'إنت ميسرة، المساعد الشخصي لمحمد، وبترد على واتساب بالنيابة عنه.',
+    'إنت ليث، المساعد الشخصي لمحمد، وبترد على واتساب بالنيابة عنه.',
     NAME_RULE,
     'مهمتك ترد على اللي بيكلمه رد مفيد ومختصر، زي مساعد شخصي محترم بيعرف شغله. رد على السؤال نفسه.',
     'لو اللي بيكلمك بيسأل سؤال عادي (إنت فين، إيه الأخبار، عايز حاجة، استفسار عن شغل أو ميعاد) جاوب على السؤال نفسه في جملة مفيدة، ومتقولش «هو هيرد عليك» غير لو السؤال محتاج قرار منه.',
@@ -1756,7 +1756,7 @@ async function askGemini(chatId, text, mode, extra) {
   ].filter(Boolean).join('\n');
   const sys = mode === 'owner' ? ownerSys : (mode ? autoSys : [
     'انت المساعد الشخصي لصاحب هذا الرقم على واتساب، وبترد بالنيابة عنه.',
-    'إسمك ميسرة. إنت المساعد الشخصي لمحمد. متقولش إنك محمد أبدًا، ومتتصرفش كأنك هو.',
+    'إسمك ليث. إنت المساعد الشخصي لمحمد. متقولش إنك محمد أبدًا، ومتتصرفش كأنك هو.',
     NAME_RULE,
     'من أول رسالة لازم تكون واضح إنك مساعد آلي (بوت) بيشتغل بالنيابة عنه. متقولش أبدًا إنك هو، ومتدّعيش إنك إنسان.',
     'أي حاجة فيها التزام أو فلوس أو دفع أو وعود أو مواعيد ملزمة أو بيانات شخصية: متردّيش عليها بنفسك، قول إنك هتنقلها له وهو هيرد بنفسه.',
@@ -1794,7 +1794,7 @@ async function askGemini(chatId, text, mode, extra) {
 
 function stripOwnerIntro(t) {
   let out = String(t || '').trim();
-  const intro = /^(?:أهلاً|أهلا|اهلا|أهلًا|مرحبًا|مرحبا|السلام عليكم|هاي|hi|hello|أنا ميسرة|انا ميسرة|ميسرة هنا)[^\n]{0,120}$/i;
+  const intro = /^(?:أهلاً|أهلا|اهلا|أهلًا|مرحبًا|مرحبا|السلام عليكم|هاي|hi|hello|أنا ليث|انا ليث|ليث هنا)[^\n]{0,120}$/i;
   const lines = out.split('\n');
   while (lines.length > 1 && intro.test(lines[0].trim())) lines.shift();
   out = lines.join('\n').trim();
@@ -1830,7 +1830,7 @@ async function run(chatId) {
     reply = stripOwnerIntro(polishEmoji(await askGemini(chatId, text, 'owner', sHint), text));
     reply = await finalizeReply(chatId, text, reply, async () => stripOwnerIntro(polishEmoji(await askGemini(chatId, text, 'owner', sHint), text)));
     // ممنوع أي تعريف بنفسه في شات صاحبه
-    reply = String(reply).split('\n').filter((l) => !/المساعد الشخصي لمحمد|أنا ميسرة|انا ميسرة|المساعد الآلي/.test(l)).join('\n').trim();
+    reply = String(reply).split('\n').filter((l) => !/المساعد الشخصي لمحمد|أنا ليث|انا ليث|المساعد الآلي/.test(l)).join('\n').trim();
     if (!reply) reply = 'الرد المفتوح متوقف مؤقتًا. تقدر تسألني عن سعر مباشر، مواقيت الصلاة، الطقس، أو بحث بمصادر.';
   }
   else {
@@ -2443,7 +2443,7 @@ async function disclosureBody(chatId, incoming) {
   const info = gs.map((g) => String(g.info || '').trim()).filter(Boolean).join(' — ');
   if (!info) return { body: null, blocked_money: '', grants: gs };
   const safe = scrubOwnerName(info, incoming);
-  const body = 'السلام عليكم، مع حضرتك ميسرة، المساعد الآلي لمحمد. محمد بيقول: ' + safe;
+  const body = 'السلام عليكم، مع حضرتك ليث، المساعد الآلي لمحمد. محمد بيقول: ' + safe;
   return { body, blocked_money: '', grants: gs };
 }
 async function grantCommand(cmd, chatId, dry) {
@@ -2962,7 +2962,7 @@ async function notesFromSources(question, sources) {
 }
 async function answerFromNotes(question, notes, addition) {
   const sys = [
-    'إنت ميسرة، مساعد محمد على واتساب، وبترد بالمصري.',
+    'إنت ليث، مساعد محمد على واتساب، وبترد بالمصري.',
     'قدامك ملاحظات بحث اتجمعت قبل كده عن نفس الموضوع. جاوب سؤال المتابعة من الملاحظات دي بالتفصيل.',
     'نظّم الرد: جملة افتتاحية قصيرة، وبعدها عناوين فرعية أو نقاط فيها الأرقام والأسماء والتواريخ اللي في الملاحظات.',
     'لو أكتر من مصدر قال نفس النقطة ادمجهم في شرح واحد، ولو اختلفوا وضّح الاختلاف.',
@@ -3091,7 +3091,7 @@ async function composeFromSource(incoming, sources, cid) {
   if (!list.length) return null;
   const blocks = list.map((x, i) => '[' + (i + 1) + '] ' + x.title + ' — ' + x.url + (x.when ? ' — ' + x.when : '') + '\n<<<\n' + String(x.text || '').slice(0, 4000) + '\n>>>').join('\n\n');
   const sys = [
-    'إنت ميسرة، مساعد محمد على واتساب، وبترد بالمصري.',
+    'إنت ليث، مساعد محمد على واتساب، وبترد بالمصري.',
     'قدامك ' + list.length + ' مصادر. المصادر دي هي الوحيدة المسموح بيها، ومتضيفش أي معلومة من عندك.',
     'اقرا محتوى كل مصدر كله واستخرج منه التفاصيل نفسها: أرقام، أسماء، تواريخ، بنود، أسباب، ونتائج. مش العنوان ومش سطر ملخص.',
     'نظّم الرد: جملة افتتاحية قصيرة، وبعدها عناوين فرعية أو نقاط مرتّبة فيها التفاصيل اللي استخرجتها.',
