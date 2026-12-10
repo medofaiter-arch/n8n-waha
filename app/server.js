@@ -47,7 +47,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v19-groups';
+const BUILD = 'v20-logcmd';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -569,6 +569,12 @@ async function handlePending(chatId, job) {
   }
 }
 
+async function cmdSay(chatId, text) {
+  await send(chatId, text);
+  await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [chatId, 'assistant', text]).catch(() => {});
+  console.log('[self] reply: ' + String(text).slice(0, 120).replace(/\n/g, ' | '));
+}
+
 async function handleGroupMessage(p, chatId, text, fromMe) {
   const d = p._data || {};
   const gname = String(d.subject || d.groupName || (p.group && p.group.subject) || '');
@@ -633,18 +639,18 @@ async function handleMessage(p) {
           const g = cands[idx - 1];
           await pool.query('update wa_groups set opted_in=1, updated_at=now() where group_id=$1', [g.wa_id]);
           await clearPending(chatId);
-          await send(chatId, 'تمام، هرد في مجموعة «' + g.name + '».');
+          await cmdSay(chatId, 'تمام، هرد في مجموعة «' + g.name + '».');
           console.log('[group] opted in via choose: ' + g.wa_id);
           return;
         }
-        await send(chatId, 'اختار رقم من 1 لـ' + cands.length + '.');
+        await cmdSay(chatId, 'اختار رقم من 1 لـ' + cands.length + '.');
         return;
       }
-      if (pend.stage !== 'groupchoose' && YES_WORDS.includes(n)) { await send(chatId, await confirmSend(chatId)); return; }
-      if (pend.stage !== 'groupchoose' && NO_WORDS.includes(n)) { await clearPending(chatId); await send(chatId, 'لغيت الإرسال.'); return; }
+      if (pend.stage !== 'groupchoose' && YES_WORDS.includes(n)) { await cmdSay(chatId, await confirmSend(chatId)); return; }
+      if (pend.stage !== 'groupchoose' && NO_WORDS.includes(n)) { await clearPending(chatId); await cmdSay(chatId, 'لغيت الإرسال.'); return; }
       if (pend.stage === 'choose' && /^[\d\s]+$/.test(text.trim())) {
         const r = await chooseCandidate(chatId, text);
-        if (r) { await send(chatId, r); return; }
+        if (r) { await cmdSay(chatId, r); return; }
       }
     }
     if ((await getSetting('group_confirm', '0')) === '1') {
@@ -653,20 +659,20 @@ async function handleMessage(p) {
         await setSetting('group_confirm', '0');
         await setSetting('group_cover_all', '1');
         const n = (await allGroups()).length;
-        await send(chatId, 'تمام، شغلت الرد في كل المجموعات (' + n + ' مجموعة). لو عايز تقفله: «اقفل المجموعات».');
+        await cmdSay(chatId, 'تمام، شغلت الرد في كل المجموعات (' + n + ' مجموعة). لو عايز تقفله: «اقفل المجموعات».');
         console.log('[group] cover_all on, ' + n + ' groups');
         return;
       }
       if (NO_WORDS.includes(n0)) {
         await setSetting('group_confirm', '0');
-        await send(chatId, 'تمام، سيبتها زي ما هي. المجموعات مش شغالة.');
+        await cmdSay(chatId, 'تمام، سيبتها زي ما هي. المجموعات مش شغالة.');
         return;
       }
     }
     const cmd = parseCommand(text);
     if (cmd) {
       const reply = await rulesCommand(cmd, chatId);
-      await send(chatId, reply);
+      await cmdSay(chatId, reply);
       console.log('[self] command ' + cmd.kind + ' handled');
       return;
     }
@@ -675,17 +681,17 @@ async function handleMessage(p) {
     if (cls.intent !== 'chat' && cls.confidence >= 0.7) {
       const map = { start: 'busy_on', stop: 'busy_off', status: 'status', group_on: 'group_on', group_off: 'group_off', group_list: 'group_list' };
       const reply = await rulesCommand({ kind: map[cls.intent] || 'status', arg: cls.arg }, chatId);
-      await send(chatId, reply);
+      await cmdSay(chatId, reply);
       console.log('[self] intent handled: ' + cls.intent);
       return;
     }
     if (cls.intent !== 'chat') {
-      await send(chatId, 'مش متأكد إنك قصدك أشغّل الرد عنك ولا لأ. لو أيوه اكتب «شغل الخدمة»، ولو قصدك تبطّله اكتب «اقفل الخدمة».');
+      await cmdSay(chatId, 'مش متأكد إنك قصدك أشغّل الرد عنك ولا لأ. لو أيوه اكتب «شغل الخدمة»، ولو قصدك تبطّله اكتب «اقفل الخدمة».');
       return;
     }
     if (!SELF_CHAT_ONLY) {
       const reply = await rulesCommandLegacy(text);
-      await send(chatId, reply);
+      await cmdSay(chatId, reply);
       return;
     }
     console.log('[self] not a command -> AI reply');
