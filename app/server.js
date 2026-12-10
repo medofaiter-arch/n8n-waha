@@ -60,7 +60,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v83-gemlog';
+const BUILD = 'v84-tokens';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1452,7 +1452,7 @@ async function saveNotes(chatId, topic, material, sources) {
 }
 async function geminiText(sys, user, maxTok) {
   try {
-    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY }, body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { maxOutputTokens: maxTok || 900, temperature: 0.2 } }) });
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY }, body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { maxOutputTokens: maxTok || 2500, temperature: 0.2 } }) });
     const j = await res.json();
     return (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map((x) => x.text).filter(Boolean).join('\n').trim();
   } catch (e) { console.log('[notes] model failed: ' + e.message); return ''; }
@@ -1466,7 +1466,7 @@ async function notesFromSources(question, sources) {
     'متضيفش أي معلومة من عندك. لو مصدرين اختلفوا اكتب النقطتين وحدد إنهم مختلفين.',
     'من غير مقدمات ولا خاتمة، الطول على قد المادة.',
   ].join('\n');
-  const out = await geminiText(sys, 'السؤال: ' + question + '\n\n' + blocks, 1400);
+  const out = await geminiText(sys, 'السؤال: ' + question + '\n\n' + blocks, 3500);
   return out || '';
 }
 async function answerFromNotes(question, notes, addition) {
@@ -1480,7 +1480,7 @@ async function answerFromNotes(question, notes, addition) {
     'متتكلمش عن محمد.',
   ].join('\n');
   const user = (addition ? 'ملاحظة: ده إضافة على بحث سابق، اذكر إن اللي جاي إضافة على اللي قبله.\n' : '') + 'الموضوع: ' + notes.topic + '\n\nالملاحظات:\n' + String(notes.material).slice(0, 12000) + '\n\nسؤال المتابعة: ' + question;
-  const out = await geminiText(sys, user, 1200);
+  const out = await geminiText(sys, user, 3000);
   if (!out || out.includes('مش موجود في اللي جمعته')) return null;
   if (PROMISE_RE.test(out) || OUT_BAD_RE.test(out)) return null;
   return out;
@@ -1575,7 +1575,7 @@ async function composeFromSource(incoming, sources, cid) {
   const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
-    body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: 'السؤال: ' + String(incoming) + '\n\n' + blocks }] }], generationConfig: { maxOutputTokens: 1200, temperature: 0.2 } }),
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: 'السؤال: ' + String(incoming) + '\n\n' + blocks }] }], generationConfig: { maxOutputTokens: 4096, temperature: 0.2 } }),
   });
   const j = await res.json();
   const out = fixArabicSpacing(fixScript((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map((x) => x.text).filter(Boolean).join(' ').trim()));
