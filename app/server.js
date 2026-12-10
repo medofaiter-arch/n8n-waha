@@ -56,7 +56,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v40-noticededupe';
+const BUILD = 'v41-factstime';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -360,6 +360,34 @@ async function chooseCandidate(chatId, text) {
 const YES_WORDS = ['ايوه', 'تمام', 'ابعت', 'ابعتها', 'ابعتو', 'اكيد', 'ok', 'yes', 'confirm'];
 const NO_WORDS = ['لا', 'لاء', 'الغاء', 'استني', 'استنى', 'بلاش', 'cancel', 'no'];
 
+function cairoNow() { return new Date(new Date().toLocaleString('en-US', { timeZone: 'Africa/Cairo' })); }
+// «لحد الساعة ٦» / «لحد 6» / «لحد ٦:٣٠» -> {h, mi}
+function factUntil(text) {
+  const d = arDigits(String(text || ''));
+  const m = d.match(/(?:لحد|لحد|حتى|لغاية|الى|إلى)\s*(?:الساعة\s*)?([0-9]{1,2})(?::([0-9]{2}))?/);
+  if (!m) return null;
+  let h = Number(m[1]);
+  const mi = Number(m[2] || 0);
+  if (!(h >= 1 && h <= 23) || !(mi >= 0 && mi <= 59)) return null;
+  if (h < 8) h += 12;
+  return { h, mi };
+}
+function factStatusLine(facts) {
+  const now = cairoNow();
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const lines = [];
+  for (const f of facts) {
+    const u = factUntil(f);
+    if (!u) continue;
+    const t = String(u.h).padStart(2, '0') + ':' + String(u.mi).padStart(2, '0');
+    if (nowMin >= u.h * 60 + u.mi) {
+      lines.push('المعلومة «' + f + '» وقتها خلص (كان لحد ' + t + ') وهو لسه مادخلش. لو حد سأل عنه، قول إنه مش متاح حاليًا وإن الرسالة هتوصله أول ما يفتح.');
+    } else {
+      lines.push('هو دلوقتي مشغول لحد ' + t + ' حسب المعلومة «' + f + '». لو حد سأل، قول إنه مش متاح دلوقتي والرسالة هتوصله أول ما يفتح.');
+    }
+  }
+  return lines.join('\n');
+}
 async function factsList() {
   const r = await pool.query('select text from facts order by id');
   return r.rows.map((x) => x.text);
@@ -857,19 +885,21 @@ async function digest() {
 }
 
 const PROMISE_RE = /(هبعت|هبلغ|هوصّل|هوصل|هكلم|هتابع|هجهز|هخلصلك|أوعدك|اوعدك|هرد عليك بنفسي|هيبقى|هعملك)/;
-async function composeDraft(incoming) {
+async function composeDraft(incoming, force) {
   // الموديل بيشوف كلام شخص تاني، فمقفول إلا في وضع smart اللي بيتبني هنا ومقفول افتراضيًا.
-  if ((await getSetting('mode', 'collect')) !== 'smart' && (await getSetting('draft_model', '0')) !== '1') {
+  if (!force && (await getSetting('mode', 'collect')) !== 'smart' && (await getSetting('draft_model', '0')) !== '1') {
     console.log('[draft] smart mode off, using canned reply as draft (no model sees the message)');
     return await pickCannedReply(incoming);
   }
   const facts = await factsList();
+  const statusLine = factStatusLine(facts);
   const sys = [
     'إنت بتكتب مسودة رد على رسالة وصلت لمحمد شريف إسماعيل على واتساب. المسودة مش هتتبعت لحد غير لما هو يوافق عليها بنفسه.',
     'اكتب رد قصير بالمصري، جملة أو اتنين، يرد على اللي اتقال فعلاً.',
     'قواعد صارمة: متخترعش مواعيد ولا أسعار ولا أماكن ولا أسماء ولا تفاصيل شغل ولا أي معلومة مش في الرسالة.',
     'دي المعلومات الوحيدة المسموح تعرفها عنه: ' + (facts.length ? facts.map((f) => '- ' + f).join(' ') : '(مفيش معلومات محفوظة)'),
     'لو الرد محتاج معلومة مش موجودة في المعلومات دي، اكتب بالحرف: «مش متأكد، محمد يرد عليك بنفسه».',
+    statusLine ? 'حالته دلوقتي حسب المعلومات الموقوتة: ' + statusLine : '',
     'متقولش إنك بعتت أو عملت أي حاجة، ومتوعدش بأي حاجة باسمه، ومتقولش «هبلغه» أو «هرد عليك».',
     'لو السؤال محتاج معلومة مش عندك: اكتب «مش متأكد، محمد يرد عليك بنفسه».',
     'مذكرش أي رقم تليفون ولا عنوان ولا اسم أي حد تاني. الاسم الوحيد المسموح هو اسم محمد شريف إسماعيل.',
@@ -1305,6 +1335,14 @@ const server = http.createServer(async (req, res) => {
       const st = await wahaJson('/api/sessions/' + SESSION);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ session: st.status, body: st.body }));
+    }
+    if (url.pathname === '/admin/compose') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      // اختبار التأليف من الحقائق بس. مفيش أي إرسال هنا.
+      const text = String(url.searchParams.get('text') || '');
+      const draft = await composeDraft(text, true);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ incoming: text, draft, facts: await factsList(), status: factStatusLine(await factsList()) }));
     }
     if (url.pathname === '/admin/inventory') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
