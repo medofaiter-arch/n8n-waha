@@ -60,7 +60,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v57-pricemulti';
+const BUILD = 'v58-pricefallback';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1378,7 +1378,7 @@ async function searchTurn(chatId, text, opts) {
   if (o.forceYes || SEARCH_YES.includes(n)) {
     await clearPendingSearch(chatId);
     console.log('[search] approval from ' + chatId + ' -> searching: ' + String(ps.question).slice(0, 60));
-    const body = await composeDraft(ps.question, true, chatId, { notify: !!o.notify, approved: true });
+    const body = await composeDraft(ps.question, true, chatId, { notify: !!o.notify, approved: true, nolive: !!o.nolive });
     return { state: 'searched', question: ps.question, body: body };
   }
   if (NO_WORDS.includes(n)) {
@@ -1409,10 +1409,12 @@ async function composeDraft(incoming, force, chatId, opts) {
   if (facts.length) out = await composeFromFacts(incoming, facts, cid);
   else console.log('[draft] no facts stored -> fixed safe reply chat=' + cid);
   if (out !== CANNOT_ANSWER) return out;
-  // سعر/صرف/ذهب/عملة رقمية: واجهة لحظية قبل أي بحث، ولو وقعت نرجع للبحث
+  // سعر/صرف/ذهب/عملة رقمية: واجهة لحظية قبل أي بحث، ولو وقعت نرجع للبحث ونقول إن الرقم مش لحظي
+  let priceFailed = false;
   if (looksLikePriceQuestion(incoming)) {
-    const lp = await livePrice(incoming, cid);
+    const lp = (opts && opts.nolive) ? null : await livePrice(incoming, cid);
     if (lp) return lp;
+    priceFailed = true;
     console.log('[price] live price unavailable -> falling back to search chat=' + cid);
   }
   // مفيش حقيقة تغطي السؤال: لو ده سؤال عن معلومة عامة (مش عن محمد) ندور على مصدر مجاني
@@ -1422,7 +1424,7 @@ async function composeDraft(incoming, force, chatId, opts) {
     await savePendingSearch(cid, incoming);
     await audit(cid, String(incoming).slice(0, 300), 'search_ask', 'asked for approval before searching');
     console.log('[search] ask-first sent to ' + cid + ' | ' + String(incoming).slice(0, 60).replace(/\n/g, ' '));
-    return SEARCH_ASK;
+    return priceFailed ? 'مفيش سعر لحظي من الواجهة دلوقتي. تحب أدور على النت وأرجعلك؟' : SEARCH_ASK;
   }
   // رسالة أولى فورية: «ببحث» — وبعدها الخلاصة في رسالة تانية
   if (opts && opts.notify && String(cid).indexOf('@') > 0) {
@@ -1434,7 +1436,7 @@ async function composeDraft(incoming, force, chatId, opts) {
   if (!ans) return CANNOT_ANSWER;
   const srcLines = g.sources.map((x, i) => (i + 1) + ') ' + x.url).join('\n');
   await audit(cid, srcLines.replace(/\n/g, ' | '), 'web_source', 'answered from ' + g.sources.length + ' web sources');
-  return ans + '\nالمصادر:\n' + srcLines;
+  return (priceFailed ? 'مفيش سعر لحظي من الواجهة دلوقتي، فده من البحث على النت (ممكن يكون مش محدّث):\n' : '') + ans + '\nالمصادر:\n' + srcLines;
 }
 async function pendingDraft(chatId) {
   const r = await pool.query("select * from drafts where status='pending' and created_at > now() - interval '12 hours' order by id desc limit 1");
@@ -1906,16 +1908,17 @@ const server = http.createServer(async (req, res) => {
       const text = String(url.searchParams.get('text') || '');
       const approve = url.searchParams.get('approve') === '1';
       const replyMode = url.searchParams.get('mode') === 'reply';
+      const nolive = url.searchParams.get('nolive') === '1';
       let out;
       if (replyMode) {
-        const st = await searchTurn(chat, text, { notify: false });
+        const st = await searchTurn(chat, text, { notify: false, nolive: nolive });
         out = { state: st.state, question: st.question || '', final: st.body || '' };
       } else if (approve) {
-        const st = await searchTurn(chat, text, { notify: false, forceYes: true });
+        const st = await searchTurn(chat, text, { notify: false, forceYes: true, nolive: nolive });
         out = { state: st.state, question: st.question || '', final: st.body || CANNOT_ANSWER };
       } else {
-        const body = await composeDraft(text, true, chat, { notify: false });
-        out = { state: 'compose', final: body, is_ask: body === SEARCH_ASK };
+        const body = await composeDraft(text, true, chat, { notify: false, nolive: nolive });
+        out = { state: 'compose', final: body, is_ask: body === SEARCH_ASK, price_fallback: String(body).indexOf('مفيش سعر لحظي') >= 0 };
       }
       out.chat = chat; out.incoming = text; out.approved = approve;
       out.has_sources = String(out.final).indexOf('المصادر:') >= 0;
