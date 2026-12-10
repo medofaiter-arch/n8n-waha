@@ -53,7 +53,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v25-cannedonly';
+const BUILD = 'v26-draft';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -70,6 +70,7 @@ async function init() {
   await pool.query('create table if not exists chat_activity (chat_id text primary key, last_me_at timestamptz, updated_at timestamptz default now())');
   await pool.query('create table if not exists pending_sends (chat_id text primary key, stage text not null, wa_id text, name text, draft text not null, candidates jsonb, created_at timestamptz default now())');
   await pool.query('create table if not exists canned_replies (id bigserial primary key, label text unique, text text not null, is_default boolean default false, created_at timestamptz default now())');
+  await pool.query('create table if not exists drafts (id bigserial primary key, chat_id text not null, chat_name text, incoming text, draft_text text not null, status text default \'pending\', created_at timestamptz default now())');
   await pool.query('create table if not exists cover_sent (chat_id text primary key, sent_at timestamptz default now())');
   await pool.query('create table if not exists scheduled_sends (id bigserial primary key, chat_id text not null, text text not null, send_at timestamptz not null, status text default \'pending\', created_at timestamptz default now())');
   await pool.query('create table if not exists outbox_sim (id bigserial primary key, chat_id text, text text, blocked boolean default false, reason text, created_at timestamptz default now())');
@@ -326,7 +327,7 @@ async function run(chatId) {
   console.log('[run] replied to ' + chatId);
 }
 
-const ACK = ['مش متأكد إنك قصدك', 'المجموعات المعروفة', 'تمام، هرد في مجموعة', 'قفلت الرد في المجموعات', 'تمام، شغلت الرد في كل المجموعات', 'تمام، سيبتها زي ما هي', 'الرد في كل المجموعات معناه', 'فيه أكتر من مجموعة', 'مش عارف مجموعة اسمها', 'تمام، شغلت الخدمة', 'تمام، قفلت الخدمة', 'الخدمة', 'اكتب اسم الشخص', 'هبعت لـ', 'مش لاقي حد', 'لقيت أكتر من واحد', 'اتبعت لـ', 'لغيت الإرسال', 'مفيش حاجة مستنية', 'محاولة الإرسال فشلت', 'القواعد الحالية', 'مفيش قواعد مسجلة', 'مسحت كل القواعد', 'تمام، سجلت القاعدة', 'وقفت الردود', 'شغلت الردود', 'معلش، حصلت مشكلة'];
+const ACK = ['مش متأكد إنك قصدك', 'تمام، بعتّه', 'تمام، مش هبعته', 'هبعت النص ده', 'الرد المقترح', 'المجموعات المعروفة', 'تمام، هرد في مجموعة', 'قفلت الرد في المجموعات', 'تمام، شغلت الرد في كل المجموعات', 'تمام، سيبتها زي ما هي', 'الرد في كل المجموعات معناه', 'فيه أكتر من مجموعة', 'مش عارف مجموعة اسمها', 'تمام، شغلت الخدمة', 'تمام، قفلت الخدمة', 'الخدمة', 'اكتب اسم الشخص', 'هبعت لـ', 'مش لاقي حد', 'لقيت أكتر من واحد', 'اتبعت لـ', 'لغيت الإرسال', 'مفيش حاجة مستنية', 'محاولة الإرسال فشلت', 'القواعد الحالية', 'مفيش قواعد مسجلة', 'مسحت كل القواعد', 'تمام، سجلت القاعدة', 'وقفت الردود', 'شغلت الردود', 'معلش، حصلت مشكلة'];
 // بيرجع null لو الرسالة مش أمر (يعني كلام عادي)
 function parseCommand(text) {
   const t = (text || '').trim();
@@ -603,6 +604,10 @@ async function handlePending(chatId, job) {
   if (lastMe > job.incomingAt) { console.log('[cover] he answered himself, staying silent ' + chatId); return; }
   const burst = (job.texts || []).filter(Boolean);
   const joined = burst.join('\n');
+  if ((await getSetting('draft_mode', '0')) === '1') {
+    await makeDraft(chatId, job, joined);
+    return;
+  }
   // مفيش نص من الموديل للغير: الرد لازم يكون رد محفوظ من كلامه هو
   let body = await pickCannedReply(joined);
   if (!body) {
@@ -655,6 +660,49 @@ function parseClock(clock, dayWord) {
   const offsetMs = target.getTime() - cairoNow.getTime();
   return new Date(now.getTime() + offsetMs);
 }
+const PROMISE_RE = /(هبعت|هبلغ|هوصّل|هوصل|هكلم|هتابع|هجهز|هخلصلك|أوعدك|اوعدك|هرد عليك بنفسي|هيبقى|هعملك)/;
+async function composeDraft(incoming) {
+  const sys = [
+    'إنت بتكتب مسودة رد على رسالة وصلت لمحمد شريف إسماعيل على واتساب. المسودة مش هتتبعت لحد غير لما هو يوافق عليها بنفسه.',
+    'اكتب رد قصير بالمصري، جملة أو اتنين، يرد على اللي اتقال فعلاً.',
+    'قواعد صارمة: متخترعش مواعيد ولا أسعار ولا أماكن ولا أسماء ولا تفاصيل شغل ولا أي معلومة مش في الرسالة.',
+    'متقولش إنك بعتت أو عملت أي حاجة، ومتوعدش بأي حاجة باسمه، ومتقولش «هبلغه» أو «هرد عليك».',
+    'لو السؤال محتاج معلومة مش عندك: اكتب «مش متأكد، محمد يرد عليك بنفسه».',
+    'مذكرش أي رقم تليفون ولا عنوان ولا اسم أي حد تاني. الاسم الوحيد المسموح هو اسم محمد شريف إسماعيل.',
+    'اكتب عربي بس، من غير حروف من لغات تانية.',
+  ].join('\n');
+  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: String(incoming) }] }], generationConfig: { maxOutputTokens: 300, temperature: 0.4 } }),
+  });
+  const j = await res.json();
+  let out = fixScript((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map((x) => x.text).filter(Boolean).join(' ').trim());
+  if (!out) return null;
+  if (PROMISE_RE.test(out) || /\d{7,}/.test(out)) {
+    console.log('[draft] promise or number in draft, falling back to canned');
+    return await pickCannedReply();
+  }
+  return out;
+}
+async function pendingDraft(chatId) {
+  const r = await pool.query("select * from drafts where status='pending' and created_at > now() - interval '12 hours' order by id desc limit 1");
+  return r.rows[0] || null;
+}
+async function makeDraft(chatId, job, joined) {
+  const last = await pool.query("select created_at from drafts where chat_id=$1 order by id desc limit 1", [chatId]);
+  if (last.rows.length && Date.now() - new Date(last.rows[0].created_at).getTime() < 12 * 60 * 60 * 1000) {
+    console.log('[draft] rate limited (12h) ' + chatId + ', staying silent');
+    return;
+  }
+  const name = String(chatId).endsWith('@g.us') ? 'مجموعة «' + (await groupName(chatId)) + '»' : (job.name || waLabel(chatId));
+  const draft = await composeDraft(joined);
+  if (!draft) { console.log('[draft] composer empty for ' + chatId); return; }
+  await pool.query("insert into drafts (chat_id, chat_name, incoming, draft_text) values ($1,$2,$3,$4)", [chatId, name, joined, draft]);
+  await send(selfChatId(), '📩 من ' + name + ':\n«' + joined + '»\n\nالرد المقترح:\n«' + draft + '»\n\nلو موافق اكتب «أيوه» وهبعته بالحرف. لو مش موافق اكتب «لا». ولو عايز نص تاني اكتبه وأنا أبعت النص بتاعك.');
+  console.log('[draft] created for ' + chatId + ' | ' + draft.slice(0, 80).replace(/\n/g, ' '));
+}
+
 async function cannedList() { return (await pool.query('select id, label, text, is_default from canned_replies order by id')).rows; }
 async function pickCannedReply(text) {
   const list = await cannedList();
@@ -764,6 +812,27 @@ async function handleMessage(p) {
       await cmdSay(chatId, reply);
       console.log('[self] command ' + cmd.kind + ' handled');
       return;
+    }
+    const pd = await pendingDraft(chatId);
+    if (pd) {
+      const n2 = norm(text);
+      if (YES_WORDS.includes(n2)) {
+        const ok = await send(pd.chat_id, pd.draft_text);
+        await pool.query("update drafts set status=$2 where id=$1", [pd.id, ok ? 'sent' : 'blocked']);
+        if (ok) await pool.query('insert into cover_sent (chat_id, sent_at) values ($1, now()) on conflict (chat_id) do update set sent_at=now()', [pd.chat_id]);
+        await cmdSay(chatId, ok ? 'تمام، بعتّه.' : 'مقدرتش أبعته.');
+        return;
+      }
+      if (NO_WORDS.includes(n2)) {
+        await pool.query("update drafts set status='rejected' where id=$1", [pd.id]);
+        await cmdSay(chatId, 'تمام، مش هبعته.');
+        return;
+      }
+      if (text.trim().length > 2) {
+        await pool.query("update drafts set draft_text=$2 where id=$1", [pd.id, text.trim()]);
+        await cmdSay(chatId, 'هبعت النص ده:\n«' + text.trim() + '»\n\nأيوه؟');
+        return;
+      }
     }
     const cls = await classifyIntent(text);
     console.log('[self] intent=' + cls.intent + ' conf=' + cls.confidence + ' via=' + cls.via);
@@ -895,6 +964,16 @@ const server = http.createServer(async (req, res) => {
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify(info));
+    }
+    if (url.pathname === '/admin/drafts') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      if (req.method === 'POST') {
+        const v = url.searchParams.get('draft_mode');
+        if (v !== null) await setSetting('draft_mode', v === '1' ? '1' : '0');
+      }
+      const rows = (await pool.query('select id, chat_id, chat_name, incoming, draft_text, status, created_at from drafts order by id desc limit 50')).rows;
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ draft_mode: await getSetting('draft_mode', '0'), count: rows.length, rows }));
     }
     if (url.pathname === '/admin/canned') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
