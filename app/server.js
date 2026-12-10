@@ -47,7 +47,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v15-fastids';
+const BUILD = 'v16-selfping';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -663,6 +663,17 @@ init()
     console.log('[app] retention: ' + RETENTION_DAYS + ' days');
     getSetting('cover', '0').then((b) => console.log('[app] cover mode: ' + b + ' | activity window ' + Math.round(WINDOW_MS / 1000) + 's')).catch(() => {});
     setInterval(() => { coverTick(); }, 30000);
+    // Render بيوقف الخدمة بعد 15 دقيقة من غير ترافيك داخل، وكرون GitHub مش مضمون.
+    // بنضرب healthz بنفسنا كل 10 دقايق عشان الخدمة تفضل صاحية (750 ساعة في الشهر = خدمة واحدة شغالة).
+    const SELF_URL = process.env.SELF_URL || 'https://raqeem-wa.onrender.com/healthz';
+    setInterval(async () => {
+      try {
+        const r = await fetch(SELF_URL);
+        console.log('[keepalive] self-ping ' + r.status);
+      } catch (e) {
+        console.log('[keepalive] self-ping failed: ' + e.message);
+      }
+    }, 10 * 60 * 1000);
     console.log('[app] build: ' + BUILD);
     loadOwnIds().catch(() => {});
     setInterval(() => { loadOwnIds().catch(() => {}); }, 10 * 60 * 1000);
