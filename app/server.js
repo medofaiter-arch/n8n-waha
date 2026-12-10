@@ -60,7 +60,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v53-searchswitch';
+const BUILD = 'v54-searchask';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -84,6 +84,7 @@ async function init() {
   await pool.query('create table if not exists outbox_sim (id bigserial primary key, chat_id text, text text, blocked boolean default false, reason text, created_at timestamptz default now())');
   await pool.query('create table if not exists wa_groups (group_id text primary key, name text, size int, opted_in int default 0, first_seen timestamptz default now(), updated_at timestamptz default now())');
   await pool.query("create table if not exists facts (id bigserial primary key, text text not null, created_at timestamptz default now())");
+  await pool.query("create table if not exists pending_search (chat_id text primary key, question text, created_at timestamptz default now())");
   await pool.query("create table if not exists audit_log (id bigserial primary key, chat_id text, text text, kind text, reason text, build text, created_at timestamptz default now())");
   await pool.query("create index if not exists audit_log_created_idx on audit_log (created_at desc)");
   await pool.query("insert into app_settings (key, value) values ('paused','0') on conflict (key) do nothing");
@@ -879,6 +880,20 @@ async function coverTick() {
   }
 }
 
+async function deliverToChat(chatId, job, joined, body) {
+  const label = String(chatId).endsWith('@g.us') ? 'مجموعة «' + (await groupName(chatId)) + '»' : ((job && job.name) || waLabel(chatId)) + ' (' + waLabel(chatId) + ')';
+  await send(selfChatId(), '📩 من ' + label + ': «' + String(joined).slice(0, 300) + '»\n\nالرد اللي بعته: «' + body + '»');
+  try {
+    const ok = await send(chatId, body);
+    await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [chatId, ok ? 'assistant' : 'sim', body]);
+    if (ok) await pool.query('insert into cover_sent (chat_id, sent_at) values ($1, now()) on conflict (chat_id) do update set sent_at=now()', [chatId]);
+    console.log('[auto] sent to ' + chatId + ' | ok=' + ok + ' | ' + String(body).slice(0, 80));
+  } catch (e) {
+    await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [chatId, 'send_failed', body]);
+    console.log('[auto] send failed to ' + chatId + ': ' + e.message);
+  }
+}
+
 async function handlePending(chatId, job) {
   // وضع «الجمع بس» بيجمع حتى لو الردود مقفولة: صفر إرسال لحد، والمحتوى بيتسجل.
   const mode0 = await getSetting('mode', 'collect');
@@ -896,6 +911,15 @@ async function handlePending(chatId, job) {
   const joined = burst.join('\n');
   const mode = await getSetting('mode', 'collect');
   if (mode === 'collect') { await collectOnly(chatId, job, joined); return; }
+  // لو هو بيرد على استئذان البحث: موافقة -> «ببحث» + الإجابة والمصادر، رفض -> مفيش بحث
+  {
+    const st = await searchTurn(chatId, joined, { notify: true });
+    if (st.state === 'searched' || st.state === 'declined') {
+      await collectOnly(chatId, job, joined);
+      await deliverToChat(chatId, job, joined, st.body || CANNOT_ANSWER);
+      return;
+    }
+  }
   if (mode === 'smart' && (await autoOn())) {
     // غايب + الرد التلقائي مفعّل بأمره: رد مركّب من الحقائق بس، ويتبعت على طول.
     await collectOnly(chatId, job, joined);
@@ -906,17 +930,7 @@ async function handlePending(chatId, job) {
     }
     const body = await composeDraft(joined, true, chatId, { notify: true });
     if (!body) { console.log('[auto] compose empty for ' + chatId); return; }
-    const label = String(chatId).endsWith('@g.us') ? 'مجموعة «' + (await groupName(chatId)) + '»' : (job.name || waLabel(chatId)) + ' (' + waLabel(chatId) + ')';
-    await send(selfChatId(), '📩 من ' + label + ': «' + joined.slice(0, 300) + '»\n\nالرد اللي بعته: «' + body + '»');
-    try {
-      const ok = await send(chatId, body);
-      await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [chatId, ok ? 'assistant' : 'sim', body]);
-      if (ok) await pool.query('insert into cover_sent (chat_id, sent_at) values ($1, now()) on conflict (chat_id) do update set sent_at=now()', [chatId]);
-      console.log('[auto] sent to ' + chatId + ' | ok=' + ok + ' | ' + body.slice(0, 80));
-    } catch (e) {
-      await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [chatId, 'send_failed', body]);
-      console.log('[auto] send failed to ' + chatId + ': ' + e.message);
-    }
+    await deliverToChat(chatId, job, joined, body);
     return;
   }
   if (mode === 'draft' || mode === 'smart') {
@@ -1254,6 +1268,49 @@ async function composeFromSource(incoming, sources, cid) {
   return out;
 }
 
+// بوابة الاستئذان: مفيش بحث غير بعد موافقته
+const SEARCH_ASK = 'السؤال ده محتاج بحث على النت. تحب أبحث وأرجعلك بالإجابة والمصادر؟';
+async function savePendingSearch(chatId, q) {
+  await pool.query("insert into pending_search (chat_id, question, created_at) values ($1,$2,now()) on conflict (chat_id) do update set question=excluded.question, created_at=now()", [chatId, String(q).slice(0, 500)]);
+}
+async function getPendingSearch(chatId) {
+  const r = await pool.query("select question, created_at from pending_search where chat_id=$1 and created_at > now() - interval '6 hours'", [chatId]);
+  return r.rows[0] || null;
+}
+async function clearPendingSearch(chatId) { await pool.query('delete from pending_search where chat_id=$1', [chatId]); }
+// سؤال معلومات عامة؟ (مش أمر، مش عن محمد، مش عن قدراته)
+function looksLikeSearchQuestion(t) {
+  const raw = String(t || '').trim();
+  if (!raw) return false;
+  if (/انت|أنت|بتعرف|تعرف تعمل|تقدر|اسمك|مين انت|مين أنت|بتعمل ايه|بتعمل إيه/.test(raw)) return false;
+  if (/(محمد|شريف)/.test(raw)) return false;
+  if (raw.indexOf('؟') >= 0 || raw.indexOf('?') >= 0) return true;
+  const n = norm(raw);
+  return /^(ايه|إيه|مين|امتي|إمتي|كام|ازاي|إزاي|فين|ليه|هل|ما هي|ما هو|ايه هو|إيه هو|عاصمه|سعر|اسعار|أسعار|افضل|أفضل|معلومات عن|عايز اعرف|عايز أعرف|قولي)/.test(n);
+}
+// بيرجع {state:'none'|'searched'|'declined'|'new', body}
+async function searchTurn(chatId, text, opts) {
+  const o = opts || {};
+  const ps = await getPendingSearch(chatId);
+  if (!ps) return { state: 'none', body: null };
+  const n = norm(text);
+  if (o.forceYes || YES_WORDS.includes(n)) {
+    await clearPendingSearch(chatId);
+    console.log('[search] approval from ' + chatId + ' -> searching: ' + String(ps.question).slice(0, 60));
+    const body = await composeDraft(ps.question, true, chatId, { notify: !!o.notify, approved: true });
+    return { state: 'searched', question: ps.question, body: body };
+  }
+  if (NO_WORDS.includes(n)) {
+    await clearPendingSearch(chatId);
+    await audit(chatId, text, 'search_no', 'he said no to the search');
+    console.log('[search] declined by ' + chatId);
+    return { state: 'declined', body: 'تمام، مش هبحث.' };
+  }
+  await clearPendingSearch(chatId);
+  console.log('[search] pending cleared, new message from ' + chatId);
+  return { state: 'new', body: null };
+}
+
 async function composeDraft(incoming, force, chatId, opts) {
   const cid = chatId || 'admin-compose';
   if (injectionHit(incoming)) {
@@ -1273,6 +1330,13 @@ async function composeDraft(incoming, force, chatId, opts) {
   if (out !== CANNOT_ANSWER) return out;
   // مفيش حقيقة تغطي السؤال: لو ده سؤال عن معلومة عامة (مش عن محمد) ندور على مصدر مجاني
   if (/(محمد|شريف)/.test(String(incoming))) return CANNOT_ANSWER;
+  // الاستئذان الأول: مفيش بحث غير لما يوافق
+  if (!(opts && opts.approved)) {
+    await savePendingSearch(cid, incoming);
+    await audit(cid, String(incoming).slice(0, 300), 'search_ask', 'asked for approval before searching');
+    console.log('[search] ask-first sent to ' + cid + ' | ' + String(incoming).slice(0, 60).replace(/\n/g, ' '));
+    return SEARCH_ASK;
+  }
   // رسالة أولى فورية: «ببحث» — وبعدها الخلاصة في رسالة تانية
   if (opts && opts.notify && String(cid).indexOf('@') > 0) {
     try { await send(cid, 'ببحث دلوقتي، هبعتلك الخلاصة ومعاها المصادر أول ما ألاقيها.'); console.log('[search] interim notice sent to ' + cid); } catch (e) { console.log('[search] interim notice failed: ' + e.message); }
@@ -1401,6 +1465,12 @@ async function handleMessage(p) {
         if (r) { await cmdSay(chatId, r); return; }
       }
     }
+    // موافقة/رفض على استئذان البحث
+    {
+      const st = await searchTurn(chatId, text, { notify: true });
+      if (st.state === 'searched') { await cmdSay(chatId, st.body || CANNOT_ANSWER); return; }
+      if (st.state === 'declined') { await cmdSay(chatId, st.body); return; }
+    }
     if (/^(شيل الوقف|الغاء الوقف|إلغاء الوقف|شغل تاني)$/.test(norm(text))) {
       watchdogTripped = null;
       await setSetting('watchdog', '');
@@ -1476,6 +1546,12 @@ async function handleMessage(p) {
       const reply = await rulesCommandLegacy(text);
       await cmdSay(chatId, reply);
       return;
+    }
+    // سؤال معلومات عامة: استئذان قبل البحث، ومفيش بحث غير بعد موافقته
+    if (looksLikeSearchQuestion(text)) {
+      const gate = await composeDraft(text, true, chatId, { notify: false });
+      if (gate === SEARCH_ASK) { await cmdSay(chatId, SEARCH_ASK); return; }
+      if (gate && gate !== CANNOT_ANSWER) { await cmdSay(chatId, gate); return; }
     }
     console.log('[self] not a command -> AI reply');
     schedule(chatId, text);
@@ -1722,11 +1798,38 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/admin/ask') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const text = String(url.searchParams.get('text') || '');
+      const approve = url.searchParams.get('approve') === '1';
       const chat = selfChatId();
-      const body = await composeDraft(text, true, chat, { notify: true });
+      if (approve) {
+        const st = await searchTurn(chat, text, { notify: true, forceYes: true });
+        const body = st.body || CANNOT_ANSWER;
+        const okSend = await send(chat, body);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ incoming: text, approved: true, state: st.state, question: st.question || '', sent_to: chat, final: body, has_sources: String(body).indexOf('المصادر:') >= 0, sent: okSend }));
+      }
+      const body = await composeDraft(text, true, chat, { notify: false });
       const okSend = await send(chat, body);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify({ incoming: text, sent_to: chat, interim: 'ببحث دلوقتي، هبعتلك الخلاصة ومعاها المصادر أول ما ألاقيها.', final: body, sent: okSend }));
+      return res.end(JSON.stringify({ incoming: text, approved: false, final: body, is_ask: body === SEARCH_ASK, has_sources: String(body).indexOf('المصادر:') >= 0, sent_to: chat, sent: okSend }));
+    }
+    if (url.pathname === '/admin/gate') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      // اختبار بوابة البحث على شات وهمي: نفس مسار الرد على الناس، من غير أي إرسال
+      const chat = String(url.searchParams.get('chat') || 'gate-test@c.us');
+      const text = String(url.searchParams.get('text') || '');
+      const approve = url.searchParams.get('approve') === '1';
+      let out;
+      if (approve) {
+        const st = await searchTurn(chat, text, { notify: false, forceYes: true });
+        out = { state: st.state, question: st.question || '', final: st.body || CANNOT_ANSWER };
+      } else {
+        const body = await composeDraft(text, true, chat, { notify: false });
+        out = { state: 'compose', final: body, is_ask: body === SEARCH_ASK };
+      }
+      out.chat = chat; out.incoming = text; out.approved = approve;
+      out.has_sources = String(out.final).indexOf('المصادر:') >= 0;
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify(out));
     }
     if (url.pathname === '/admin/search') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
