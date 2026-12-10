@@ -15,6 +15,11 @@ const GEMINI_KEY = process.env.GEMINI_API_KEY || '';
 const MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 const WAHA = process.env.WAHA_BASE_URL || 'http://127.0.0.1:3000';
 const WAHA_KEY = process.env.WAHA_API_KEY || '';
+const HOOK_KEY = process.env.WHATSAPP_HOOK_HMAC_KEY || '';
+function validHookSignature(raw, signature) {
+  if (!HOOK_KEY || typeof signature !== 'string' || !/^[0-9a-f]{128}$/i.test(signature)) return false;
+  return crypto.timingSafeEqual(crypto.createHmac('sha512', HOOK_KEY).update(raw).digest(), Buffer.from(signature, 'hex'));
+}
 const SESSION = process.env.WAHA_SESSION || 'default';
 const OWN = (process.env.OWN_NUMBER || '').replace(/\D/g, '') + '@c.us';
 const DEBOUNCE_MS = Number(process.env.DEBOUNCE_MS || 8000);
@@ -85,7 +90,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v116-fmt';
+const BUILD = 'v117-auth-safety';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -299,11 +304,28 @@ async function rateOk() {
 const GOOGLE_ID = process.env.GOOGLE_CLIENT_ID || '';
 const GOOGLE_SECRET = process.env.GOOGLE_CLIENT_SECRET || '';
 const PANEL_EMAIL = process.env.PANEL_EMAIL || 'medofaiter@gmail.com';
-function baseUrl(req) {
-  const h = String(req.headers['x-forwarded-host'] || req.headers.host || 'raqeem-wa.onrender.com');
-  return 'https://' + h;
-}
+const PANEL_ORIGIN = 'https://raqeem-wa.onrender.com';
+const GOOGLE_CALLBACK = PANEL_ORIGIN + '/panel/auth/google/callback';
+const GOOGLE_FLOW_TTL = 300000;
+const googleFlows = new Map();
 function googleReady() { return !!(GOOGLE_ID && GOOGLE_SECRET); }
+function newGoogleFlow() {
+  const now = Date.now();
+  for (const [k, v] of googleFlows) if (v.expires <= now) googleFlows.delete(k);
+  if (googleFlows.size >= 2000) return null;
+  const state = crypto.randomBytes(32).toString('base64url');
+  const verifier = crypto.randomBytes(32).toString('base64url');
+  googleFlows.set(state, {verifier, expires: now + GOOGLE_FLOW_TTL});
+  return {state, challenge: crypto.createHash('sha256').update(verifier).digest('base64url')};
+}
+function takeGoogleFlow(state, cookieState) {
+  if (!state || state !== cookieState) return null;
+  const flow = googleFlows.get(state);
+  googleFlows.delete(state);
+  return flow && flow.expires > Date.now() ? flow : null;
+}
+function isPanelOwner(profile) { return profile && profile.email_verified === true && profile.email === PANEL_EMAIL; }
+const OAUTH_COOKIE = '; Path=/panel/auth/google/callback; Secure; HttpOnly; SameSite=Lax';
 
 const LOGIN_TRIES = new Map();
 function sha256(t) { return crypto.createHash('sha256').update(String(t) + '|raqeem-panel|').digest('hex'); }
@@ -317,7 +339,7 @@ function cookiesOf(req) {
 }
 async function panelAuthed(req, url) {
   const k = String(url.searchParams.get('k') || '');
-  if (k && (!ADMIN_TOKEN || k === ADMIN_TOKEN)) return 'key';
+  if (ADMIN_TOKEN && k === ADMIN_TOKEN) return 'key';
   const tok = cookiesOf(req).pkey || '';
   if (!tok) return null;
   const stored = await getSetting('panel_token', '');
@@ -379,6 +401,7 @@ function panelHtml(st, nums, logs) {
     + '<div class="card"><h2>الصلاة</h2>' + chk('prayer_on', 'تنبيه الصلاة') + '<div class="grid">' + inp('prayer_method', 'طريقة الحساب') + inp('prayer_city', 'المدينة') + '</div><label>صيغ التنبيه (بـ|)<input id="s_prayer_phrases" value="' + esc(st.prayer_phrases) + '"></label></div>'
     + '<div class="card"><h2>الحماية</h2><div class="grid">' + inp('rate_hour', 'أقصى رد/ساعة') + inp('rate_day', 'أقصى رد/يوم') + '</div>' + chk('kill', 'إيقاف كل الردود فورًا') + inp('extra_block', 'أرقام ممنوعة (بفاصلة)') + '</div>'
     + '<div class="card"><h2>آخر السجل</h2><table>' + logRows + '</table></div>'
+    + '<p><a href="/panel/setup" style="color:#9fb4ff">إعداد كلمة سر احتياطية</a></p>'
     + '<button id="save" onclick="save()">حفظ الإعدادات</button>'
     + '<script>const K=new URLSearchParams(location.search).get("k");'
     + 'const F=["bot_name","prefix_text","call_words","humor","emoji","reply_len","max_sources","prayer_method","prayer_city","prayer_phrases","rate_hour","rate_day","extra_block","prefix_on","human_delay","typing","delay_min","delay_max","delay_per_char","feat_tilawa","feat_adhkar","feat_books","feat_search","feat_prices","feat_news","feat_images","feat_ocr","prayer_on","kill"];'
@@ -2118,20 +2141,3 @@ async function newsReply(text, cid) {
   if (TAVILY_KEY) {
     try {
       const r = await fetch('https://api.tavily.com/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key: TAVILY_KEY, query: String(text), topic: 'news', days: days, search_depth: 'advanced', include_raw_content: true, max_results: 8 }) });
-      if (r.ok) {
-        const j = await r.json();
-        list = (j.results || []).map((x) => ({ title: String(x.title || ''), url: String(x.url || ''), when: String(x.published_date || x.published || ''), src: String((x.url || '').replace(/^https?:\/\//, '').split('/')[0].replace(/^www\./, '')), text: String(x.raw_content || x.content || '').slice(0, 5000) })).filter((x) => x.url);
-      } else console.log('[news] tavily http ' + r.status);
-    } catch (e) { console.log('[news] tavily failed: ' + e.message); }
-  }
-  if (!list.length) {
-    const xml = await fetchText('https://news.google.com/rss/search?q=' + encodeURIComponent(q) + '&hl=ar&gl=EG&ceid=EG:ar', 12000);
-    if (xml) {
-      const items = xml.split('<item>').slice(1, 9);
-      list = items.map((it) => {
-        const g = (re) => { const m = it.match(re); return m ? m[1].replace(/<!\[CDATA\[|\]\]>/g, '').trim() : ''; };
-        const t = g(/<title>([\s\S]*?)<\/title>/);
-        const l = g(/<link>([\s\S]*?)<\/link>/);
-        const pd = g(/<pubDate>([\s\S]*?)<\/pubDate>/);
-        const src = g(/<source[^>]*>([\s\S]*?)<\/source>/);
-        return { title: t, url: l, when: pd, src: src || 'Google News', text: '' };
