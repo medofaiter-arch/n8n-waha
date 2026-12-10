@@ -6,6 +6,44 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { Pool } = require('pg');
 
+const dnsP = require('dns').promises;
+const net = require('net');
+function isPrivateIp(ip) {
+  ip = String(ip).toLowerCase();
+  if (ip.startsWith('::ffff:')) ip = ip.slice(7);
+  if (net.isIPv4(ip)) {
+    const [a, b] = ip.split('.').map(Number);
+    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
+  }
+  if (net.isIPv6(ip)) return ip === '::1' || ip === '::' || ip.startsWith('fc') || ip.startsWith('fd') || ip.startsWith('fe80') || ip.startsWith('ff');
+  return true;
+}
+// Outbound fetches of user/page-controlled URLs: http(s) only, public addresses only.
+async function assertPublicUrl(u) {
+  let x;
+  try { x = new URL(String(u)); } catch (e) { throw new Error('blocked url: invalid'); }
+  if (x.protocol !== 'https:' && x.protocol !== 'http:') throw new Error('blocked url: scheme');
+  if (x.username || x.password) throw new Error('blocked url: credentials');
+  const h = x.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.internal') || h.endsWith('.local')) throw new Error('blocked url: local host');
+  if (net.isIP(h)) { if (isPrivateIp(h)) throw new Error('blocked url: private ip'); return; }
+  if (!h.includes('.')) throw new Error('blocked url: bare host');
+  const addrs = await dnsP.lookup(h, { all: true });
+  if (!addrs.length || addrs.some((a) => isPrivateIp(a.address))) throw new Error('blocked url: private address');
+}
+// Gate for direct-to-WAHA file/audio sends: same refusals as send() for blocklists, pause, kill switch.
+async function fileGate(chatId) {
+  if (blockedChat(chatId)) return 'blocked number';
+  if (extraBlocked(chatId)) return 'blocked from panel';
+  if (OWN_IDS.has(String(chatId))) return null;
+  if ((await getSetting('paused', '0')) === '1') return 'paused';
+  const S = await getSettings();
+  if (S.kill === '1') return 'kill switch';
+  if (!(await heWroteBefore(chatId))) return 'no prior fromMe message in this chat';
+  return null;
+}
+const WAHA_ADMIN_ALLOW = /^\/api\/(sessions(\/[A-Za-z0-9_-]+)?(\/me)?|server\/(version|status)|version)\/?(\?.*)?$/;
+
 const PORT = Number(process.env.PORT || 10000);
 const DB = process.env.DATABASE_URL || (process.env.DB_POSTGRESDB_HOST
   ? 'postgresql://' + encodeURIComponent(process.env.DB_POSTGRESDB_USER || '') + ':' + encodeURIComponent(process.env.DB_POSTGRESDB_PASSWORD || '') +
@@ -90,7 +128,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v117-auth-safety';
+const BUILD = 'v118-guards';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -548,6 +586,7 @@ async function fetchMediaBuffer(p) {
   if (id) cands.push(WAHA + '/api/' + SESSION + '/messages/' + id + '/download');
   for (const u of cands) {
     try {
+      if (!String(u).startsWith(WAHA + '/')) { console.log('[media] skipped non-WAHA media url'); continue; }
       const r = await fetch(u, { headers: { 'X-Api-Key': WAHA_KEY } });
       if (!r.ok) { console.log('[media] http ' + r.status + ' ' + u.slice(0, 70)); continue; }
       const ab = await r.arrayBuffer();
@@ -1576,6 +1615,7 @@ async function fetchJson(url, ms) {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), ms || 6000);
   try {
+    await assertPublicUrl(url);
     const r = await fetch(url, { signal: ctl.signal, headers: { 'User-Agent': 'RaqeemWhatsAppBot/1.0 (personal assistant)' } });
     if (!r.ok) { console.log('[search] http ' + r.status + ' ' + url.slice(0, 60)); return null; }
     return await r.json();
@@ -2125,6 +2165,7 @@ async function fetchText(url, ms) {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), ms || 10000);
   try {
+    await assertPublicUrl(url);
     const r = await fetch(url, { signal: ctl.signal, headers: { 'User-Agent': 'RaqeemWhatsAppBot/1.0 (personal assistant)' } });
     if (!r.ok) { console.log('[news] http ' + r.status + ' ' + url.slice(0, 60)); return null; }
     return await r.text();
