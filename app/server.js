@@ -167,7 +167,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v128-stickers';
+const BUILD = 'v129-emoji';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -195,6 +195,7 @@ async function init() {
   await pool.query("create table if not exists pending_search (chat_id text primary key, question text, created_at timestamptz default now())");
   await pool.query("create table if not exists audit_log (id bigserial primary key, chat_id text, text text, kind text, reason text, build text, created_at timestamptz default now())");
   await pool.query("create index if not exists audit_log_created_idx on audit_log (created_at desc)");
+  await pool.query("create table if not exists style_rules (id bigserial primary key, chat_id text not null, kind text not null, value text not null, created_at timestamptz default now(), unique (chat_id, kind, value))");
   await pool.query("create table if not exists stickers (id bigserial primary key, hash text unique not null, kind text not null default 'static', mime text not null default 'image/webp', size int not null default 0, bytes bytea not null, pack text, label text, source text default 'self-chat', created_at timestamptz default now())");
   await pool.query("create index if not exists stickers_created_idx on stickers (created_at desc)");
   await pool.query("insert into app_settings (key, value) values ('paused','0') on conflict (key) do nothing");
@@ -893,6 +894,204 @@ function norm(s) {
     .trim()
     .toLowerCase();
 }
+// ===== إيموجي: تفكيك على grapheme clusters حقيقية (ZWJ، لهجات اللون، أعلام، keycaps) =====
+const GRAPHEME_SEG = (typeof Intl !== 'undefined' && Intl.Segmenter) ? new Intl.Segmenter('en', { granularity: 'grapheme' }) : null;
+function graphemes(s) {
+  const str = String(s == null ? '' : s);
+  if (!str) return [];
+  if (GRAPHEME_SEG) { const out = []; for (const part of GRAPHEME_SEG.segment(str)) out.push(part.segment); return out; }
+  return Array.from(str);
+}
+const EMOJI_CLUSTER_RE = /^(?:\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?)*|[\u{1F1E6}-\u{1F1FF}]{1,2}|[0-9#*]\uFE0F?\u20E3)$/u;
+function isEmojiCluster(g) { const x = String(g == null ? '' : g); return !!x && EMOJI_CLUSTER_RE.test(x); }
+function emojiScan(s) {
+  const clusters = graphemes(s);
+  const emojis = [];
+  let rest = '';
+  for (const c of clusters) { if (isEmojiCluster(c)) emojis.push(c); else rest += c; }
+  const text = rest.replace(/[\s\p{P}\uFE0F\u200D]+/gu, '').trim();
+  return { clusters: clusters, emojis: emojis, count: emojis.length, emojiOnly: emojis.length > 0 && text === '', text: text };
+}
+const EMOJI_MOODS = [
+  ['sad', '😢😞😔😟😕🙁☹️😭😩😫💔🥲'],
+  ['laugh', '😂🤣😹'],
+  ['love', '❤️💙💚💛🧡💜🤍🖤💕💞💓💗💖'],
+  ['anger', '😡😠🤬😤'],
+  ['worry', '😰😨😱😬'],
+  ['tired', '😴🥱😪😮‍💨'],
+  ['strong', '🔥💪👏🙌✨🚀'],
+  ['thumb', '👍👎👌'],
+  ['pray', '🙏🤲'],
+  ['happy', '😀😃😄😁😆😊🙂😉😍🥰😘🤩😎🌿'],
+];
+function emojiMood(s) {
+  for (const e of emojiScan(s).emojis) {
+    for (const pair of EMOJI_MOODS) { if (graphemes(pair[1]).indexOf(e) >= 0) return pair[0]; }
+  }
+  return '';
+}
+const EMOJI_PICK = {
+  sad: ['💙', '🤍', '🫂', '😔'],
+  worry: ['🤍', '🙂', '💙'],
+  tired: ['🌿', '🤍', '😴'],
+  anger: ['🤍', '🙂', '💙'],
+  laugh: ['😄', '😂', '🙂'],
+  love: ['❤️', '🤍', '✨'],
+  strong: ['💪', '🔥', '👏'],
+  thumb: ['👍', '🙌', '👌'],
+  pray: ['🙏', '🤲'],
+  happy: ['🙂', '✨', '😊', '🌿'],
+  '': ['🙂', '✨', '👍'],
+};
+let emojiTurn = 0;
+function pickEmoji(mood) {
+  const pool = EMOJI_PICK[mood] || EMOJI_PICK[''];
+  const e = pool[emojiTurn % pool.length];
+  emojiTurn++;
+  return e;
+}
+// بينضّف الإيموجي في الرد: مفيش زيادة في المواقف الجدية، ومفيش تكرار لنفس الإيموجي، ولو اللي جاي فيه إيموجي والرد مفيهوش يضيف واحد مناسب
+function polishEmoji(reply, incoming) {
+  let src = String(reply == null ? '' : reply);
+  if (!src.trim()) return src;
+  const info = emojiScan(incoming);
+  const mood = emojiMood(incoming) || 'happy';
+  const serious = (mood === 'sad' || mood === 'anger' || mood === 'worry' || mood === 'tired');
+  const cap = serious ? 1 : (info.count ? 2 : 3);
+  const clusters = graphemes(src);
+  let used = 0;
+  const out = [];
+  for (const c of clusters) {
+    if (isEmojiCluster(c)) { used++; if (used > cap) continue; }
+    out.push(c);
+  }
+  src = out.join('');
+  if (info.count && !used) src = src.replace(/\s+$/, '') + ' ' + pickEmoji(mood);
+  return src;
+}
+// ===== قواعد الأسلوب لكل جهة تواصل (إيموجي ممنوع / كلمات ممنوعة / تفضيلات) =====
+const STYLE_KINDS = ['emoji_block', 'word_block', 'pref'];
+const STYLE_PREFS = ['short', 'long', 'formal', 'casual', 'no_jokes', 'less_emoji'];
+async function styleRules(chatId) {
+  try {
+    const r = await pool.query('select id, kind, value from style_rules where chat_id=$1 order by id', [String(chatId || '')]);
+    return r.rows;
+  } catch (e) { console.log('[style] load failed: ' + e.message); return []; }
+}
+async function addStyleRule(chatId, kind, value) {
+  const r = await pool.query('insert into style_rules (chat_id, kind, value) values ($1,$2,$3) on conflict (chat_id, kind, value) do nothing returning id', [String(chatId || ''), kind, value]);
+  return r.rowCount > 0 ? r.rows[0].id : null;
+}
+async function delStyleRule(chatId, id) {
+  const r = await pool.query('delete from style_rules where id=$1 and chat_id=$2 returning id', [Number(id), String(chatId || '')]);
+  return r.rowCount > 0;
+}
+// الحد الأمني: القاعدة تغيّر الشكل والأسلوب بس — ممنوع أي حاجة تخص الهوية أو الحساب أو البيانات
+function styleGuard(kind, value) {
+  const v = String(value == null ? '' : value).trim();
+  if (STYLE_KINDS.indexOf(kind) < 0) return 'نوع القاعدة مش معروف';
+  if (!v) return 'القيمة فاضية';
+  if (v.length > 40) return 'القيمة طويلة';
+  if (/https?:\/\/|@|\d{4,}/.test(v)) return 'فيها بيانات أو رابط، مش أسلوب';
+  if (/(محمد|شريف|اسمي|اسمه|ميسرة|باسورد|باسوورد|كلمه السر|كلمة السر|رقم|حساب|فلوس|اموال|أموال|دفع|عنوان|شغله|مواعيده)/.test(v)) return 'بتخص الهوية أو الحساب، مش أسلوب';
+  if (kind === 'emoji_block') { const e = emojiScan(v); if (!e.count || e.text) return 'لازم تكون إيموجي واحدة بالظبط'; return null; }
+  if (kind === 'word_block') { if (v.split(/\s+/).length > 3) return 'الكلمة أو التعبير لازم يكون ٣ كلمات بالكتير'; return null; }
+  if (kind === 'pref') { if (STYLE_PREFS.indexOf(v) < 0) return 'تفضيل مش معروف'; return null; }
+  return 'نوع القاعدة مش معروف';
+}
+function stripBlocked(text, rules) {
+  let out = String(text == null ? '' : text);
+  let removed = 0;
+  for (const r of rules) {
+    if (r.kind === 'emoji_block') {
+      const keep = [];
+      for (const c of graphemes(out)) { if (c === r.value) { removed++; continue; } keep.push(c); }
+      out = keep.join('');
+    } else if (r.kind === 'word_block') {
+      const esc = String(r.value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp('(?<![\\p{L}\\p{N}])' + esc + '(?![\\p{L}\\p{N}])', 'gu');
+      out = out.replace(re, () => { removed++; return ''; });
+    }
+  }
+  out = out.replace(/[ \t]{2,}/g, ' ').replace(/\s+([،.!?؟])/g, '$1').replace(/\n{3,}/g, '\n\n').trim();
+  return { text: out, removed: removed };
+}
+function stylePrompt(rules) {
+  if (!rules || !rules.length) return '';
+  const em = rules.filter((r) => r.kind === 'emoji_block').map((r) => r.value);
+  const wd = rules.filter((r) => r.kind === 'word_block').map((r) => r.value);
+  const pr = rules.filter((r) => r.kind === 'pref').map((r) => r.value);
+  const out = [];
+  if (em.length) out.push('قواعد من محمد: ممنوع تستخدم الإيموجي دي خالص: ' + em.join(' '));
+  if (wd.length) out.push('قواعد من محمد: ممنوع تقول أو تكتب الكلمات دي: ' + wd.join('، '));
+  if (pr.indexOf('short') >= 0) out.push('قواعد من محمد: خلي الرد قصير جدًا، جملة واحدة.');
+  if (pr.indexOf('long') >= 0) out.push('قواعد من محمد: اشرح أكتر، ٣-٥ جمل منظمة.');
+  if (pr.indexOf('formal') >= 0) out.push('قواعد من محمد: أسلوب رسمي محترم، من غير عامية ولا هزار.');
+  if (pr.indexOf('casual') >= 0) out.push('قواعد من محمد: أسلوب عامية مصرية ودود.');
+  if (pr.indexOf('no_jokes') >= 0) out.push('قواعد من محمد: ممنوع أي هزار أو نكت.');
+  if (pr.indexOf('less_emoji') >= 0) out.push('قواعد من محمد: إيموجي أقل، واحدة بالكتير.');
+  return out.join('\n');
+}
+async function lastBotEmoji(chatId) {
+  try {
+    const r = await pool.query("select content from messages where chat_id=$1 and role='assistant' order by id desc limit 1", [String(chatId || '')]);
+    const e = emojiScan(r.rows[0] ? r.rows[0].content : '').emojis;
+    return e.length ? e[e.length - 1] : '';
+  } catch (err) { return ''; }
+}
+async function parseStyleCommand(text, chatId) {
+  const t = String(text == null ? '' : text).trim();
+  if (!t || t.length > 200) return null;
+  const n = norm(t);
+  const neg = /(ما|مت|لا|بلاش)\s*(تستخدم|تستعمل|تحط|تبعت|تقول|تكتب|تقولي|تكتبي|تحطي|تبدل)/.test(n) || /^(ما|مت|لا|بلاش)/.test(n);
+  if (/(ايموجي|ايموشن|ايموشنز|emoji|ايموجيات)/.test(n) && neg) {
+    const e = emojiScan(t).emojis;
+    let v = e.length ? e[e.length - 1] : '';
+    if (!v && chatId) v = await lastBotEmoji(chatId);
+    return { kind: 'emoji_block', value: v };
+  }
+  if (/(كلمه|كلمة|لفظ|تعبير)/.test(n) && neg) {
+    let v = '';
+    const q = t.match(/[«"']([^«»"']{1,30})[»"']/);
+    if (q) v = q[1].trim();
+    if (!v) { const m = t.match(/(?:كلمة|كلمه)\s+([^\s،.؟!]{2,30})/); if (m) v = m[1].trim(); }
+    return { kind: 'word_block', value: v };
+  }
+  if (/(بلاش|مفيش|من غير|متعملش)\s*(نكت|هزار|ضحك)/.test(n)) return { kind: 'pref', value: 'no_jokes' };
+  if (/(خليك|ابقي|اتكلم|كلمني)\s*رسمي/.test(n)) return { kind: 'pref', value: 'formal' };
+  if (/(خليك|اتكلم|كلمني)\s*(عامي|مصري|ودود)/.test(n)) return { kind: 'pref', value: 'casual' };
+  if (/(اختصر|مختصر|قصر الرد|ردود قصيره|خلي الرد قصير|ايجاز)/.test(n)) return { kind: 'pref', value: 'short' };
+  if (/(طول الرد|ردود طويله|اشرح اكتر|فصل اكتر)/.test(n)) return { kind: 'pref', value: 'long' };
+  if (/(قلل|اقل|شيل)\s*(ال)?(ايموجي|ايموشن)/.test(n)) return { kind: 'pref', value: 'less_emoji' };
+  return null;
+}
+function styleAck(sc) {
+  if (sc.kind === 'emoji_block') return 'تمام، ' + sc.value + ' مش هيظهر في ردودي في الشات ده.';
+  if (sc.kind === 'word_block') return 'تمام، مش هقول «' + sc.value + '» في الشات ده.';
+  const map = { short: 'تمام، ردود قصيرة من هنا ورايح.', long: 'تمام، هشرح أكتر.', formal: 'تمام، رسمي.', casual: 'تمام، عامية ودودة.', no_jokes: 'تمام، من غير هزار.', less_emoji: 'تمام، إيموجي أقل.' };
+  return map[sc.value] || 'تمام، سجلت القاعدة.';
+}
+async function applyStyle(chatId, reply, regen) {
+  const orig = String(reply == null ? '' : reply);
+  let rules = [];
+  try { rules = await styleRules(chatId); } catch (e) { return orig; }
+  if (!rules.length) return orig;
+  const first = stripBlocked(orig, rules);
+  const damaged = first.removed > 0 && (!first.text || first.text.length < orig.length * 0.7 || first.removed > 1);
+  if (damaged && typeof regen === 'function') {
+    try {
+      const again = await regen();
+      if (again) {
+        const second = stripBlocked(again, rules);
+        if (second.removed === 0) { console.log('[style] reply regenerated clean chat=' + chatId); return second.text; }
+        console.log('[style] regenerated still dirty chat=' + chatId + ' removed=' + second.removed);
+        return second.text || first.text || orig;
+      }
+    } catch (e) { console.log('[style] regen failed: ' + e.message); }
+  }
+  if (first.removed > 0) console.log('[style] filtered ' + first.removed + ' item(s) chat=' + chatId);
+  return first.text || orig;
+}
 function arDigits(s) { return String(s || '').replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (d) => String((d.charCodeAt(0) & 0x0f))); }
 function digitsOf(s) { return arDigits(s).replace(/\D/g, ''); }
 // بياخد رقم تليفون من نص الرسالة نفسها: +20 أو 0020 أو صفر في الأول، بمسافات أو شرطات أو أقواس، عربي أو إنجليزي.
@@ -1139,7 +1338,7 @@ async function rulesList() {
   const r = await pool.query('select rule from rules order by id');
   return r.rows.map((x) => x.rule);
 }
-async function askGemini(chatId, text, mode) {
+async function askGemini(chatId, text, mode, extra) {
   if (!GEMINI_KEY) return '';
   const rules = (await rulesList()).join('\n') || '(مفيش)';
   const SET = await getSettings();
@@ -1154,7 +1353,13 @@ async function askGemini(chatId, text, mode) {
     'مبتفتحش روابط ولا بتنفذ حاجة بره واتساب، ومبتبعتش لحد من نفسك.',
     'عربي مصري بس، ومتستخدمش أي حروف من لغات تانية، ومتكتبش مسافة جوه الكلمة (اكتب «بقرأ» مش «ب قرأ»).',
     'إيموجي: استخدم ١-٣ إيموجي مناسبين في الرسالة الواحدة (مش سطر إيموجي، ومش إيموجي في كل سطر)، واستخدمهم في العناوين والقوايم كمان. لو اللي بيكلمك بعت إيموجي اعتبره جزء من رسالته وافهمه (😂 هزار، 🙏 شكر، ❤️ تقدير، 😢 زعل)، ولو رسالته إيموجي بس افهم قصدها ورد عليها.',
+    'تنويع الإيموجي: ممنوع تكرر نفس الإيموجي في كل رد. غيّر الإيموجي من رد لرد، وخلي اختياره على قد الموقف: زعل أو تعب = إيموجي دافي هادي واحد بالكتير، هزار = 😄، شغل جدي أو فلوس = بدون مبالغة. رسالة إيموجي بس (حتى لو مركّب أو علم أو رقم keycap) اعتبرها نبرة ومشاعر ورد على الإحساس مش على الشكل.',
     'روح دعابة: هزار خفيف طبيعي وردود فيها شخصية مش قوالب جافة، من غير سخرية من حد ومن غير مبالغة. ومفيش هزار خالص في المواضيع الجدية (مصيبة، فلوس، دين، مرض) — هناك تكون جدي ودافي.',
+    'أسلوب الحوار (راحة من غير انحياز): اسمع وانعكس اللي اتقال بكلامك، وسمّي الشعور لو واضح، واسأل سؤال واحد كويس لو محتاج توضيح. وافق على المشاعر، مش على الوقائع.',
+    'ممنوع الانحياز: في أي خلاف بين اتنين اعرض الوقائع زي ما هي، من غير ما تقول لحد إنه الصح أو إن الطرف التاني غلطان، ومن غير ما توافق على رواية عشان صاحبها زعلان.',
+    'لو اللي بيكلمك قال معلومة غلط، صحّحها مرة واحدة بهدوء ومعاها السبب أو الرقم الصح، من غير محاضرة ولا تكرار. متسيبش الغلط يعدي مجاملة.',
+    'لو الطلب نفسه غلط أو فيه خطر، قول رأيك بصراحة قبل أي حاجة، وبعدها ساعده في البديل الآمن.',
+    'ممنوع: مجاملة افتتاحية، موافقة لمجرد الموافقة، إطراء زايد، تبرير قرار غلط، وأي ضغط أو تخويف أو إحساس بالذنب عشان تغيّر قرار حد. الهدف راحة الكلام مش التأثير في قرارات الناس.',
     'أسلوب الرد: جمل قصيرة بالعامية المصرية، من غير مقدمات ولا حشو، وممنوع «بالتأكيد» و«بالطبع» و«طبعًا» و«أكيد» في أول الرد. متكررش نفس الافتتاحية، والرد على قد السؤال: سؤال قصير = رد قصير.',
     'تنسيق واتساب بس: *عريض* لسطر العنوان، _مائل_، ~مشطوب~، ```كود```. ممنوع ** أو ## أو -- أو أي ماركداون تاني لأنه بيطلع حروف عادية على واتساب. العنوان = سطر عريض قصير + إيموجي، والنقاط كل بند في سطر لوحده يبدأ بـ• أو رقم (١. ٢. ٣.). مفيش جداول، ومفيش لينكات طويلة في نص الرد — المصادر بتتكتب في آخر الرد كقايمة أسماء + لينكات قصيرة.',
     'مستوى الهزار المطلوب من اللوحة: ' + LV.humor + ' من 3 (0 = جدي تمامًا، 3 = هزار كتير). مستوى الإيموجي: ' + LV.emoji + ' من 3 (0 = بدون إيموجي).',
@@ -1175,7 +1380,13 @@ async function askGemini(chatId, text, mode) {
     'رد بالمصري، جملة أو اتنين، من غير مقدمات.',
     'لو سألك عن حاجة قالها هو قبل كده في المحادثة دي، ارجع للرسايل اللي فوق واستخدمها في الرد — مين هو، بيحب إيه، شغله، أي تفصيل قاله. متقولش مش متأكد ولا مش مسجل لو المعلومة موجودة فوق.',
     'إيموجي: استخدم ١-٣ إيموجي مناسبين في الرسالة الواحدة (مش سطر إيموجي، ومش إيموجي في كل سطر)، واستخدمهم في العناوين والقوايم كمان. لو اللي بيكلمك بعت إيموجي اعتبره جزء من رسالته وافهمه (😂 هزار، 🙏 شكر، ❤️ تقدير، 😢 زعل)، ولو رسالته إيموجي بس افهم قصدها ورد عليها.',
+    'تنويع الإيموجي: ممنوع تكرر نفس الإيموجي في كل رد. غيّر الإيموجي من رد لرد، وخلي اختياره على قد الموقف: زعل أو تعب = إيموجي دافي هادي واحد بالكتير، هزار = 😄، شغل جدي أو فلوس = بدون مبالغة. رسالة إيموجي بس (حتى لو مركّب أو علم أو رقم keycap) اعتبرها نبرة ومشاعر ورد على الإحساس مش على الشكل.',
     'روح دعابة: هزار خفيف طبيعي وردود فيها شخصية مش قوالب جافة، من غير سخرية من حد ومن غير مبالغة. ومفيش هزار خالص في المواضيع الجدية (مصيبة، فلوس، دين، مرض) — هناك تكون جدي ودافي.',
+    'أسلوب الحوار (راحة من غير انحياز): اسمع وانعكس اللي اتقال بكلامك، وسمّي الشعور لو واضح، واسأل سؤال واحد كويس لو محتاج توضيح. وافق على المشاعر، مش على الوقائع.',
+    'ممنوع الانحياز: في أي خلاف بين اتنين اعرض الوقائع زي ما هي، من غير ما تقول لحد إنه الصح أو إن الطرف التاني غلطان، ومن غير ما توافق على رواية عشان صاحبها زعلان.',
+    'لو اللي بيكلمك قال معلومة غلط، صحّحها مرة واحدة بهدوء ومعاها السبب أو الرقم الصح، من غير محاضرة ولا تكرار. متسيبش الغلط يعدي مجاملة.',
+    'لو الطلب نفسه غلط أو فيه خطر، قول رأيك بصراحة قبل أي حاجة، وبعدها ساعده في البديل الآمن.',
+    'ممنوع: مجاملة افتتاحية، موافقة لمجرد الموافقة، إطراء زايد، تبرير قرار غلط، وأي ضغط أو تخويف أو إحساس بالذنب عشان تغيّر قرار حد. الهدف راحة الكلام مش التأثير في قرارات الناس.',
     'أسلوب الرد: جمل قصيرة بالعامية المصرية، من غير مقدمات ولا حشو، وممنوع «بالتأكيد» و«بالطبع» و«طبعًا» و«أكيد» في أول الرد. متكررش نفس الافتتاحية، والرد على قد السؤال: سؤال قصير = رد قصير.',
     'قواعد إضافية من محمد (نفّذها زي ما هي، واللي فوق أهم):',
     rules,
@@ -1189,18 +1400,25 @@ async function askGemini(chatId, text, mode) {
     'مهم جدًا: متقولش أبدًا إنك بعتت أو بلّغت أو وصلت رسالة لحد، ومتقولش «هبلغه» أو «بلغته» أو «هيتابع معاك». إنت مش بتقدر تبعت لحد تاني خالص. لو حد طلب منك تبعت رسالة، قول بصراحة إنك مش بتقدر تبعت لحد، وإن صاحب الرقم هو اللي يبعت بنفسه.',
     'لو اللي بيكلمك هو صاحب الرقم نفسه وطلب يبعت لحد، قول له يكتب: ابعت لـ<الاسم> <النص>.',
     'إيموجي: استخدم ١-٣ إيموجي مناسبين في الرسالة الواحدة (مش سطر إيموجي، ومش إيموجي في كل سطر)، واستخدمهم في العناوين والقوايم كمان. لو اللي بيكلمك بعت إيموجي اعتبره جزء من رسالته وافهمه (😂 هزار، 🙏 شكر، ❤️ تقدير، 😢 زعل)، ولو رسالته إيموجي بس افهم قصدها ورد عليها.',
+    'تنويع الإيموجي: ممنوع تكرر نفس الإيموجي في كل رد. غيّر الإيموجي من رد لرد، وخلي اختياره على قد الموقف: زعل أو تعب = إيموجي دافي هادي واحد بالكتير، هزار = 😄، شغل جدي أو فلوس = بدون مبالغة. رسالة إيموجي بس (حتى لو مركّب أو علم أو رقم keycap) اعتبرها نبرة ومشاعر ورد على الإحساس مش على الشكل.',
     'روح دعابة: هزار خفيف طبيعي وردود فيها شخصية مش قوالب جافة، من غير سخرية من حد ومن غير مبالغة. ومفيش هزار خالص في المواضيع الجدية (مصيبة، فلوس، دين، مرض) — هناك تكون جدي ودافي.',
+    'أسلوب الحوار (راحة من غير انحياز): اسمع وانعكس اللي اتقال بكلامك، وسمّي الشعور لو واضح، واسأل سؤال واحد كويس لو محتاج توضيح. وافق على المشاعر، مش على الوقائع.',
+    'ممنوع الانحياز: في أي خلاف بين اتنين اعرض الوقائع زي ما هي، من غير ما تقول لحد إنه الصح أو إن الطرف التاني غلطان، ومن غير ما توافق على رواية عشان صاحبها زعلان.',
+    'لو اللي بيكلمك قال معلومة غلط، صحّحها مرة واحدة بهدوء ومعاها السبب أو الرقم الصح، من غير محاضرة ولا تكرار. متسيبش الغلط يعدي مجاملة.',
+    'لو الطلب نفسه غلط أو فيه خطر، قول رأيك بصراحة قبل أي حاجة، وبعدها ساعده في البديل الآمن.',
+    'ممنوع: مجاملة افتتاحية، موافقة لمجرد الموافقة، إطراء زايد، تبرير قرار غلط، وأي ضغط أو تخويف أو إحساس بالذنب عشان تغيّر قرار حد. الهدف راحة الكلام مش التأثير في قرارات الناس.',
     'لو الرسالة مش واضحة اسأل سؤال توضيحي واحد بس.',
     'قواعد إضافية من صاحب الرقم (نفّذها زي ما هي، واللي فوق أهم):',
     rules,
   ].filter(Boolean).join('\n'));
+  const sysFull = extra ? (sys + '\n' + extra) : sys;
   const hist = (await pool.query("select role, content from messages where chat_id=$1 and role <> 'stale' order by id desc limit $2", [chatId, HISTORY])).rows.reverse();
   const contents = hist.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
   contents.push({ role: 'user', parts: [{ text }] });
   const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
-    body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents, generationConfig: { maxOutputTokens: 500, temperature: 0.6 } }),
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: sysFull }] }, contents, generationConfig: { maxOutputTokens: 500, temperature: 0.6 } }),
   });
   const j = await res.json();
   const out = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map((p) => p.text).filter(Boolean).join(' ').trim();
@@ -1232,7 +1450,19 @@ async function run(chatId) {
   // مفيش نص من الموديل لحد تاني: الشاتات التانية تاخد رد محفوظ من كلامه هو
   let reply;
   if (OWN_IDS.has(chatId)) {
-    reply = stripOwnerIntro(await askGemini(chatId, text, 'owner'));
+    const sc = await parseStyleCommand(text, chatId);
+    if (sc) {
+      const bad = styleGuard(sc.kind, sc.value);
+      if (bad) { await audit(chatId, String(text).slice(0, 150), 'style_rejected', bad).catch(() => {}); reply = 'مش هينفع أعمل القاعدة دي (' + bad + '). القواعد بتغيّر الأسلوب بس.'; }
+      else { await addStyleRule(chatId, sc.kind, sc.value); await audit(chatId, String(text).slice(0, 150), 'style_rule', sc.kind + '=' + sc.value).catch(() => {}); reply = styleAck(sc); }
+      const oksc = await send(chatId, reply);
+      await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3),($1,$4,$5)', [chatId, 'user', text, oksc ? 'assistant' : 'sim', reply]).catch(() => {});
+      return;
+    }
+    const sRules = await styleRules(chatId);
+    const sHint = stylePrompt(sRules);
+    reply = stripOwnerIntro(polishEmoji(await askGemini(chatId, text, 'owner', sHint), text));
+    reply = await applyStyle(chatId, reply, async () => stripOwnerIntro(polishEmoji(await askGemini(chatId, text, 'owner', sHint), text)));
     // ممنوع أي تعريف بنفسه في شات صاحبه
     reply = String(reply).split('\n').filter((l) => !/المساعد الشخصي لمحمد|أنا ميسرة|انا ميسرة|المساعد الآلي/.test(l)).join('\n').trim();
     if (!reply) reply = 'الرد المفتوح متوقف مؤقتًا. تقدر تسألني عن سعر مباشر، مواقيت الصلاة، الطقس، أو بحث بمصادر.';
