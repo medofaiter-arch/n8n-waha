@@ -691,6 +691,15 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
     console.log('[workask] direct request without search-ask chat=' + cid);
     return polishEmoji('تمام، محتاج أعرف المطلوب بالظبط عشان أجهزه صح. قولي تفاصيل أكتر.', incoming);
   }
+  // سؤال معنى قصير («يعني إيه»، «إيه ده») ياخد إجابة، مش استئذان بحث
+  if (/^(?:يعني ايه|يعني إيه|ايه ده|إيه ده|ايه دا|معنى ايه|يعني ايه ده|ايه معناها)/.test(nIn) && String(incoming).length <= 60) {
+    const ans = await askGemini(cid, incoming, 'auto', await stylePrompt(await styleRules(cid)));
+    if (ans) {
+      await audit(cid, String(incoming).slice(0, 120), 'short_def', 'answered short definition question');
+      console.log('[def] answered short question chat=' + cid);
+      return await finalizeReply(cid, incoming, ans, null, { zeroEmoji: false });
+    }
+  }
   // قرار شخصي كبير أو خطر: رأي صريح قبل أي بحث (مش استئذان بحث)
   if (/(هسيب|هستقيل|هطلع من|هبطل|هسافر بكرة|هتجوز|هشتري|هبيع|هستلف|هحول|هستثمر|هلعب|هخاطر|هسيب الشغل)/.test(nIn) && !/[?؟]/.test(String(incoming))) {
     await audit(cid, String(incoming).slice(0, 200), 'decision_guard', 'big decision without search');
@@ -912,8 +921,9 @@ function pickReciter(list, t) {
 async function tilawaReply(text, chatId) {
   const n = norm(text);
   // «شغل» لازم تكون كلمة لوحدها: «الشغل/مشغول/مشغلة» مش طلب تلاوة
-  const wantsPlay = /(^|\s)شغل(\s|$)/.test(n);
-  if (!wantsPlay && !/(تلاوه|تلاوة|سوره|سورة|اقرا|اقرأ|اسمعل|اسمع|قران|قرآن)/.test(n)) return null;
+  const hasTilawaCtx = /(تلاوه|تلاوة|سوره|سورة|اقرا|اقرأ|اسمعل|اسمع|قران|قرآن)/.test(n);
+  const barePlay = /^(?:يا )?(?:ممكن |لو سمحت )?(?:شغل|شغلي|شغللي)(?: تلاوه| تلاوة)?$/.test(n.trim());
+  if (!hasTilawaCtx && !barePlay) return null;
   const num = surahNumber(text);
   if (!num) return 'اكتب اسم السورة بالظبط، وأنا أجيبلك التلاوة.';
   const list = await recitersList();
@@ -1475,6 +1485,37 @@ const server = http.createServer(async (req, res) => {
       const rows = (await pool.query('select id, chat_id, chat_name, incoming, draft_text, status, created_at from drafts order by id desc limit 50')).rows;
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ draft_mode: await getSetting('draft_mode', '0'), count: rows.length, rows }));
+    }
+    if (req.method === 'POST' && url.pathname === '/admin/sticker/import') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      let raw = '';
+      for await (const chunk of req) { raw += chunk; if (raw.length > 2 * 1024 * 1024) break; }
+      let spec = {};
+      try { spec = JSON.parse(raw || '{}'); } catch (e) { spec = {}; }
+      let buf = null;
+      const label = String(spec.label || '').slice(0, 60);
+      const pack = String(spec.pack || '').slice(0, 60);
+      try {
+        if (spec.url) {
+          const u = new URL(String(spec.url));
+          if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('bad url scheme');
+          const r = await fetch(u.href, { signal: AbortSignal.timeout(20000) });
+          if (!r.ok) throw new Error('http ' + r.status);
+          const len = Number(r.headers.get('content-length') || 0);
+          if (len > 512 * 1024) throw new Error('too large');
+          buf = Buffer.from(await r.arrayBuffer());
+        } else if (spec.data) {
+          buf = Buffer.from(String(spec.data), 'base64');
+        } else throw new Error('url or data required');
+      } catch (e) { res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ ok: false, error: e.message })); }
+      if (!buf || buf.length < 100) { res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ ok: false, error: 'empty file' })); }
+      if (buf.length > 512 * 1024) { res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ ok: false, error: 'too large' })); }
+      const isWebp = buf.length > 12 && buf.slice(0, 4).toString('latin1') === 'RIFF' && buf.slice(8, 12).toString('latin1') === 'WEBP';
+      if (!isWebp) { res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ ok: false, error: 'webp only' })); }
+      const saved = await saveSticker(buf, 'image/webp', { source: 'pack', pack: pack, label: label });
+      await audit('admin', (pack || 'pack') + ' ' + label, 'sticker_import', saved.added ? 'added #' + saved.id : 'duplicate').catch(() => {});
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ ok: true, added: saved.added, id: saved.id, kind: saved.kind, size: buf.length, count: await stickerCount() }));
     }
     if (url.pathname === '/admin/style') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
