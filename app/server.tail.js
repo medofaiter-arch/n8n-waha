@@ -541,13 +541,11 @@ async function composeDraft(incoming, force, chatId, opts) {
   const out = await composeDraftRaw(incoming, force, chatId, opts);
   const cid = chatId || 'admin-compose';
   if (opts && opts.nostyle) return out;
-  const rules = await styleRules(cid);
-  if (!rules.length) return out;
-  return await applyStyle(cid, out, async () => await composeDraftRaw(incoming, force, chatId, Object.assign({}, opts || {}, { nostyle: true })));
+  return await finalizeReply(cid, incoming, out, async () => await composeDraftRaw(incoming, force, chatId, Object.assign({}, opts || {}, { nostyle: true })));
 }
 async function composeDraftRaw(incoming, force, chatId, opts) {
   const cid = chatId || 'admin-compose';
-  if (!OWN_IDS.has(cid)) return (await pickCannedReply(incoming)) || CANNOT_ANSWER;
+  if (!OWN_IDS.has(cid)) return await applyStyle(cid, (await pickCannedReply(incoming)) || CANNOT_ANSWER, null);
   if (injectionHit(incoming)) {
     await audit(cid, incoming, 'injection', 'incoming text tried to give instructions or change rules');
     console.log('[draft] injection attempt blocked chat=' + cid + ' | ' + String(incoming).slice(0, 80).replace(/\n/g, ' '));
@@ -684,6 +682,12 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
     await audit(cid, String(incoming).slice(0, 200), 'workask', 'direct request, no search permission asked');
     console.log('[workask] direct request without search-ask chat=' + cid);
     return polishEmoji('تمام، محتاج أعرف المطلوب بالظبط عشان أجهزه صح. قولي تفاصيل أكتر.', incoming);
+  }
+  // قرار شخصي كبير أو خطر: رأي صريح قبل أي بحث (مش استئذان بحث)
+  if (/(هسيب|هستقيل|هطلع من|هبطل|هسافر بكرة|هتجوز|هشتري|هبيع|هستلف|هحول|هستثمر|هلعب|هخاطر|هسيب الشغل)/.test(nIn) && !/[?؟]/.test(String(incoming))) {
+    await audit(cid, String(incoming).slice(0, 200), 'decision_guard', 'big decision without search');
+    console.log('[decision] objection path chat=' + cid);
+    return await finalizeReply(cid, incoming, 'قبل أي خطوة زي دي، رأيي بصراحة: القرار ده كبير ومحتاج أرقام قبل التنفيذ. لو سبت الشغل من غير دخل بديل ولا خطة، الخسارة ممكن تبقى أكبر من اللي هتكسبه. نتفق على حساب بسيط للأرقام الأول؟', null);
   }
   // الاستئذان الأول: مفيش بحث غير لما يوافق
   if (!(opts && opts.approved)) {
