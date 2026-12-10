@@ -56,7 +56,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v41-factstime';
+const BUILD = 'v42-autoreply';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -84,6 +84,7 @@ async function init() {
   await pool.query("create index if not exists audit_log_created_idx on audit_log (created_at desc)");
   await pool.query("insert into app_settings (key, value) values ('paused','0') on conflict (key) do nothing");
   await pool.query("insert into app_settings (key, value) values ('mode','collect') on conflict (key) do nothing");
+  await pool.query("insert into app_settings (key, value) values ('autoreply','0') on conflict (key) do nothing");
   console.log('[db] tables ready');
   await prune();
   setInterval(() => { prune().catch((e) => console.error('[prune]', e.message)); }, 24 * 60 * 60 * 1000).unref();
@@ -526,6 +527,9 @@ function parseCommand(text) {
   if (schM) return { kind: 'schedule', name: schM[1].trim(), when: schM[2] || '', clock: schM[3], arg: schM[4].trim() };
   const gAll = /^(?:رد علي|رد في|شغل|فعّل|غطي)\s*(?:ال)?(?:مجموعات|جروبات|جروپات)$/.test(nt) || /^(?:رد علي المجموعات|كل المجموعات)$/.test(nt);
   if (gAll) return { kind: 'group_on', arg: 'all' };
+  if (/^(?:فعّل|فعل|شغل|شغّل|ابدأ)\s+(?:ال)?(?:رد\s+)?(?:تلقائي|تلقائى|آلي|الي|بعد\s+الغياب)$/.test(nt)) return { kind: 'auto_on' };
+  if (/^(?:اقفل|قفل|وقف|بطّل|بطل|الغي)\s+(?:ال)?(?:رد\s+)?(?:تلقائي|تلقائى|آلي|الي|بعد\s+الغياب)$/.test(nt)) return { kind: 'auto_off' };
+  if (/^(?:اقفله|قفله|وقفه|بطله|الغيه)$/.test(nt)) return { kind: 'auto_off' };
   const gOff = /^(?:اقفل|قفل|وقف|بطّل|بطل)\s*(?:ال)?(?:مجموعات|جروبات)$/.test(nt);
   if (gOff) return { kind: 'group_off' };
   const gOn = t2.match(/^(?:خش|ادخل|دخل|شغل|فعّل|غطي)\s+(?:علي|في|ع)\s*(?:ال)?(?:مجموعه|مجموعة|جروب)\s+([\s\S]+)$/);
@@ -592,6 +596,16 @@ async function rulesCommand(cmd, chatId) {
     return rs.length ? 'القواعد الحالية:\n' + rs.map((x, i) => (i + 1) + '. ' + x).join('\n') : 'مفيش قواعد مسجلة لحد دلوقتي.';
   }
   if (cmd.kind === 'clear') { await pool.query('delete from rules'); return 'مسحت كل القواعد.'; }
+  if (cmd.kind === 'auto_on') {
+    await setSetting('autoreply', '1');
+    console.log('[auto] autoreply ON by his command');
+    return 'تمام، فعّلت الرد التلقائي. هيشتغل بس لما تكون غايب فعلاً: 8 دقايق مفيش منك رسالة، ومفيش إشارة إنك فاتح واتساب. لو انت موجود مش هيبعت حاجة. تقفله بـ«اقفله».';
+  }
+  if (cmd.kind === 'auto_off') {
+    await setSetting('autoreply', '0');
+    console.log('[auto] autoreply OFF by his command');
+    return 'تمام، قفلت الرد التلقائي. مفيش أي حاجة هتطلع من غير «أيوه» منك.';
+  }
   if (cmd.kind === 'busy_on') {
     // «شغّل الخدمة» = الرد الجاهز بس (التعريف)، وبس لما يكون غايب. مفيش ردود مركّبة.
     await setSetting('cover', '1');
@@ -602,6 +616,7 @@ async function rulesCommand(cmd, chatId) {
   }
   if (cmd.kind === 'busy_off') {
     await setSetting('cover', '0');
+    await setSetting('autoreply', '0');
     const n = pendingChats.size;
     pendingChats.clear();
     console.log('[cover] off, cleared ' + n + ' pending');
@@ -703,6 +718,8 @@ let activityAt = Date.now();
 const pendingChats = new Map();
 async function coverOn() { return (await getSetting('cover', '0')) === '1'; }
 // أي وضع غير «الرد المباشر» بيجمع الرسايل. collect/draft/smart كلهم بيجمعوا.
+// الرد التلقائي مقفول افتراضيًا، وبيتفتح بأمر صريح منه بس.
+async function autoOn() { return (await getSetting('autoreply', '0')) === '1'; }
 async function collectModeOn() { return ['collect', 'draft', 'smart'].includes(await getSetting('mode', 'collect')); }
 
 // بعض الردود بتطلع فيها حروف عبرية شكلها زي العربي (ד بدل د) — بنصلحها قبل الإرسال
@@ -778,7 +795,7 @@ async function scheduledTick() {
 
 async function coverTick() {
   try {
-    if (!(await coverOn()) && !(await collectModeOn())) return;
+    if (!(await autoOn()) && !(await coverOn()) && !(await collectModeOn())) return;
     if (pendingChats.size === 0) return;
     if (Date.now() - activityAt < WINDOW_MS) return;
     for (const [chatId, job] of [...pendingChats.entries()]) {
@@ -792,7 +809,14 @@ async function coverTick() {
 
 async function handlePending(chatId, job) {
   // وضع «الجمع بس» بيجمع حتى لو الردود مقفولة: صفر إرسال لحد، والمحتوى بيتسجل.
-  if (!(await coverOn()) && !(await collectModeOn())) { console.log('[cover] off, dropping ' + chatId); return; }
+  const mode0 = await getSetting('mode', 'collect');
+  if (!(await autoOn()) && mode0 !== 'collect') {
+    // مفيش رد تلقائي من غير أمره
+    await collectOnly(chatId, job, (job.texts || []).filter(Boolean).join('\n'));
+    console.log('[auto] autoreply off, collected only ' + chatId);
+    return;
+  }
+  if (!(await coverOn()) && !(await autoOn()) && !(await collectModeOn())) { console.log('[cover] off, dropping ' + chatId); return; }
   const r = await pool.query('select last_me_at from chat_activity where chat_id=$1', [chatId]);
   const lastMe = r.rows.length && r.rows[0].last_me_at ? new Date(r.rows[0].last_me_at).getTime() : 0;
   if (lastMe > job.incomingAt) { console.log('[cover] he answered himself, staying silent ' + chatId); return; }
@@ -1123,7 +1147,7 @@ async function handleMessage(p) {
   const isMedia = !text && ['image', 'video', 'ptt', 'audio', 'document', 'sticker', 'location', 'vcard'].includes(kind);
   if (!text && !isMedia) return;
   if (ALLOW_CHATS.length && !ALLOW_CHATS.includes(chatId)) { console.log('[skip] chat not in allow list: ' + chatId); return; }
-  if ((await coverOn()) || (await collectModeOn())) {
+  if ((await autoOn()) || (await coverOn()) || (await collectModeOn())) {
     if (text) await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [chatId, 'user', text]);
     queueIncoming(chatId, text, kind, pushName);
     return;
@@ -1336,6 +1360,15 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ session: st.status, body: st.body }));
     }
+    if (url.pathname === '/admin/autoreply') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      if (req.method === 'POST') {
+        const v = url.searchParams.get('on');
+        if (v !== null) await setSetting('autoreply', v === '1' ? '1' : '0');
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ autoreply: await getSetting('autoreply', '0'), cover: await getSetting('cover', '0'), mode: await getSetting('mode', 'collect'), quiet_s: Math.round((Date.now() - activityAt) / 1000), window_s: Math.round(WINDOW_MS / 1000) }));
+    }
     if (url.pathname === '/admin/compose') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       // اختبار التأليف من الحقائق بس. مفيش أي إرسال هنا.
@@ -1422,6 +1455,21 @@ const server = http.createServer(async (req, res) => {
       try { body = JSON.parse(raw); } catch (e) { return; }
       const p = body.payload || {};
       console.log('[hook] event=' + (body.event || '?') + ' from=' + (p.from || '?') + ' fromMe=' + (p.fromMe === true) + ' source=' + (p.source || '-') + ' type=' + (p.type || '-'));
+      // إشارات وجود حقيقية: قراءة رسالة أو presence/typing منه = هو موجود دلوقتي
+      if (String(body.event || '') === 'message.ack') {
+        const ack = Number(p.ack || 0);
+        if (ack >= 3) { activityAt = Date.now(); console.log('[presence] read receipt ack=' + ack + ' chat=' + (p.from || p.to || '?') + ' -> he is present'); }
+        return;
+      }
+      if (String(body.event || '').indexOf('presence') >= 0) {
+        const pr = p.presence || p.presences || {};
+        const vals = Object.values(pr || {}).map((x) => (x && (x.lastKnownPresence || x.last_known_presence)) || '');
+        if (vals.some((v) => v === 'available' || v === 'composing' || v === 'online')) {
+          activityAt = Date.now();
+          console.log('[presence] presence signal ' + vals.join(',') + ' -> he is present');
+        }
+        return;
+      }
       if (!p.from || !p.id) return;
       handleMessage(p).catch((e) => console.error('[webhook]', e.message));
       return;
