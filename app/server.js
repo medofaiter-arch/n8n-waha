@@ -178,7 +178,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v139-master';
+const BUILD = 'v140-grants';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -2195,8 +2195,22 @@ async function handlePending(chatId, job) {
   if (mode === 'collect') { await collectOnly(chatId, job, joined); return; }
   // Containment: no composed replies or side-effecting drafts for non-owner chats.
   if (mode === 'draft' || mode === 'smart') { await collectOnly(chatId, job, joined); return; }
-  // مفيش نص من الموديل للغير: الرد لازم يكون رد محفوظ من كلامه هو
-  let body = await pickCannedReply(joined);
+  // v140: الفلوس أولاً. أي طلب دفع/تحويل ممنوع دايماً — مفيش رد تلقائي، بيتجمع وبيتبلغ بس.
+  const payW = moneyPayWord(joined);
+  if (payW) {
+    await audit(chatId, joined.slice(0, 150), 'money_block', 'payment request «' + payW + '» — refused, no auto reply, collected only').catch(() => {});
+    console.log('[money] payment request blocked chat=' + chatId + ' | word «' + payW + '»');
+    await send(selfChatId(), '💸 ' + (job.name || waLabel(chatId)) + ' طلب دفع/تحويل: «' + String(joined).slice(0, 200) + '»\n\nمش هيتنفذ ولا هيرد عليه تلقائي. لو عايز ترد انت، ابعتلي النص.');
+    await collectOnly(chatId, job, joined);
+    return;
+  }
+  // v140: منحة إفصاح نشطة = أوصّل اللي هو كتبه بالحرف بس (مفيش توليد من موديل)
+  const dsc = await disclosureBody(chatId, joined).catch(() => ({ body: null, grants: [] }));
+  let body = dsc && dsc.body ? dsc.body : await pickCannedReply(joined);
+  const granted = !!(dsc && dsc.body);
+  if (granted) {
+    await audit(chatId, joined.slice(0, 150), 'disclosure_used', 'grant ids ' + dsc.grants.map((g) => g.id).join(',') + ' | person ' + (dsc.grants[0] && dsc.grants[0].person ? dsc.grants[0].person : waLabel(chatId))).catch(() => {});
+    console.log('[grant] disclosure used chat=' + chatId + ' grants=' + dsc.grants.map((g) => g.id).join(','));
   if (!body) {
     await send(selfChatId(), '📩 من ' + (await groupName(chatId)) + ':\n«' + (joined || '(مرفق)') + '»\n\nمفيش رد محفوظ من كلامك يناسب الرسالة دي، فمبعتش حاجة. لو عايز، ابعتلي الرد وأنا أحفظه.');
     console.log('[cover] no canned reply fits, nothing sent to ' + chatId);
@@ -2208,7 +2222,7 @@ async function handlePending(chatId, job) {
     : (job.name || waLabel(chatId)) + ' (' + waLabel(chatId) + ')';
   await send(selfChatId(), '📩 من ' + label + ':\n«' + (joined || '(مرفق)') + '»\n\nهرد عليه بـ:\n«' + body + '»');
   const last = await pool.query('select sent_at from cover_sent where chat_id=$1', [chatId]);
-  if (last.rows.length && Date.now() - new Date(last.rows[0].sent_at).getTime() < 12 * 60 * 60 * 1000) {
+  if (!granted && last.rows.length && Date.now() - new Date(last.rows[0].sent_at).getTime() < 12 * 60 * 60 * 1000) {
     console.log('[cover] rate limited (12h) ' + chatId + ', staying silent');
     return;
   }
@@ -2324,6 +2338,127 @@ async function returnReport(dry) {
   }
   return body;
 }
+// ===== v140: منحة إفصاح محدودة + أمر «اتناقش» + تفريق معلومة الفلوس عن الدفع =====
+const GRANT_TTL_H = 24;      // المنحة العادية: 24 ساعة وبعدها تبطل لوحدها
+const MANDATE_TTL_H = 12;    // التفويض بـ«اتناقش»: 12 ساعة
+async function ensureGrantTable() {
+  await pool.query("create table if not exists disclosure_grants (id bigserial primary key, chat_id text not null, person text, kind text not null default 'grant', info text not null, active boolean default true, created_at timestamptz default now(), expires_at timestamptz not null, revoked_at timestamptz)").catch((e) => console.log('[grant] table: ' + e.message));
+}
+const MONEY_PAY_STEMS = ['تحويل', 'حوّل', 'حول', 'ادفع', 'دفع', 'سدد', 'تسديد', 'دفعلك', 'ادفعلك', 'فودافون كاش', 'انستاباي', 'انستا باي', 'فيزا', 'كارت', 'بطاقه', 'بطاقة', 'محفظه', 'محفظة', 'iban', 'ايبان', 'paypal', 'باي بال'];
+const MONEY_INFO_RE = /(جنيه|جنية|ريال|درهم|دينار|دولار|يورو|مبلغ|سعر|بكام|فاتوره|فاتورة|مصاريف|الحساب|الاجمالي|الإجمالي|قسط|اقساط|أقساط|عربون|مقدم|مرتب|راتب|ميزانيه|ميزانية|بقشيش)/;
+function moneyPayWord(t) {
+  const n = norm(String(t == null ? '' : t));
+  if (!n) return '';
+  for (const s of MONEY_PAY_STEMS) { const k = norm(s); if (k && n.includes(k)) return s; }
+  return '';
+}
+function moneyInfoWord(t) {
+  const raw = String(t == null ? '' : t);
+  const m = raw.match(MONEY_INFO_RE) || norm(raw).match(MONEY_INFO_RE);
+  return m ? (m[1] || '') : '';
+}
+const MONEY_REFUSE = 'مش هقدر أنفذ أي دفع أو تحويل. الفلوس محمد بيتصرف فيها بنفسه. هبلغه بطلبك أول ما يرجع.';
+function moneyGuard(text) {
+  const w = moneyPayWord(text);
+  return w ? { blocked: true, word: w, body: MONEY_REFUSE } : { blocked: false, word: '', body: '' };
+}
+function parseGrantCommand(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return null;
+  const nt = norm(raw);
+  if (/^(المنح|منحي|المنح النشطه|المنح النشطة|الافصاحات|الإفصاحات|قايمه المنح)$/.test(nt)) return { kind: 'list' };
+  const rev = raw.match(/^(?:الغي|إلغي|الغى|اسحب|قفل|وقف)\s+(?:ال)?(?:منحه|منحة|افصاح|إفصاح|تفويض|اتناقش)\s*(?:عن|ل)?\s*[:،]?\s*([\s\S]*)$/);
+  if (rev) return { kind: 'revoke', name: String(rev[1] || '').trim() };
+  const man = raw.match(/^(?:اتناقش|اناقش)\s*(?:مع)?\s*(?:ال)?([^:،]{1,40}?)\s*[:،]\s*([\s\S]+)$/);
+  if (man) return { kind: 'mandate', name: String(man[1] || '').trim(), info: String(man[2] || '').trim() };
+  const gr = raw.match(/^(?:افصح|أفصح|اسمح|سماح|منحه|منحة|اتكلم)\s*(?:ل|لـ)?\s*(?:ال)?([^:،]{1,40}?)\s*[:،]\s*([\s\S]+)$/);
+  if (gr) return { kind: 'grant', name: String(gr[1] || '').trim(), info: String(gr[2] || '').trim() };
+  if (/^(?:اتناقش|اناقش|افصح|أفصح|منحه|منحة)(?:\s|$)/.test(nt)) return { kind: 'needsinfo' };
+  return null;
+}
+async function grantCreate(kind, name, info, dry) {
+  const matches = await resolveContact(name);
+  if (!matches.length) return { ok: false, code: 'unknown_person', text: 'مش لاقي حد اسمه «' + name + '» في جهاتي. لازم شخص معروف عندي — سجّله الأول: «احفظ رقم ' + name + ' 2010xxxxxxxx».' };
+  if (matches.length > 1) return { ok: false, code: 'ambiguous', text: 'فيه أكتر من واحد بالاسم ده: ' + matches.slice(0, 5).map((c) => displayName(c) + ' (' + waLabel(c.wa_id) + ')').join('، ') + '. حدد بالرقم.' };
+  const c = matches[0];
+  const h = kind === 'mandate' ? MANDATE_TTL_H : GRANT_TTL_H;
+  const clean = String(info || '').trim().slice(0, 600);
+  if (clean.length < 2) return { ok: false, code: 'no_info', text: 'اكتب الشخص والمعلومة بعد نقطتين. مثال: افصح لأحمد: ميعادي بكرة الساعة 6.' };
+  const pay = moneyPayWord(clean);
+  if (!dry) {
+    await ensureGrantTable();
+    await pool.query("insert into disclosure_grants (chat_id, person, kind, info, expires_at) values ($1,$2,$3,$4, now() + ($5 || ' hours')::interval)", [c.wa_id, displayName(c), kind, clean, String(h)]);
+    await audit(c.wa_id, clean.slice(0, 150), kind === 'mandate' ? 'mandate_created' : 'disclosure_grant', 'to ' + displayName(c) + ' (' + waLabel(c.wa_id) + ') for ' + h + 'h' + (pay ? ' | WARN payment word «' + pay + '»' : '')).catch(() => {});
+    console.log('[grant] ' + kind + ' -> ' + c.wa_id + ' | ' + h + 'h | ' + clean.slice(0, 60));
+  }
+  const lines = [];
+  lines.push((kind === 'mandate' ? '✅ تمام، اتفقنا. ' : '✅ سجلت منحة إفصاح. ') + 'للشخص: ' + displayName(c) + ' (' + waLabel(c.wa_id) + ')');
+  lines.push('• المسموح أوصّله: اللي انت كتبته بالحرف بس — «' + clean + '»');
+  lines.push('• المدة: ' + h + ' ساعة وبعدها تبطل لوحدها، أو تلغيها بـ«الغي المنحة ' + displayName(c) + '»');
+  lines.push('• مش مسموح: أي معلومة انت مبعتهاش، ولا تعميمها على حد تاني، ولا أي وعد باسمك.');
+  lines.push('• الفلوس: المعلومة (مبلغ/سعر/فاتورة) بتوصل زي ما انت كتبتها، لكن أي دفع أو تحويل *ممنوع* ومحتاج موافقتك بنفسك كل مرة.');
+  if (pay) lines.push('⚠️ في النص اللي بعته كلمة دفع/تحويل («' + pay + '»). لو ده طلب دفع مش هيتنفذ ولا هيتقال كطلب؛ لو مجرد معلومة قولي وأنا أظبط الصيغة.');
+  return { ok: true, code: 'created', text: lines.join('\n'), chat_id: c.wa_id, person: displayName(c), kind, info: clean, hours: h, warn_payment: pay };
+}
+async function grantRevoke(name) {
+  await ensureGrantTable();
+  if (!name) {
+    const r = await pool.query('update disclosure_grants set active=false, revoked_at=now() where active=true');
+    console.log('[grant] revoked all (' + r.rowCount + ')');
+    return 'سحبت كل المنح (' + r.rowCount + '). مفيش أي إفصاح شغال دلوقتي.';
+  }
+  const matches = await resolveContact(name);
+  if (!matches.length) return 'مش لاقي حد اسمه «' + name + '».';
+  let n = 0;
+  for (const c of matches) {
+    const r = await pool.query('update disclosure_grants set active=false, revoked_at=now() where chat_id=$1 and active=true', [c.wa_id]);
+    n += r.rowCount;
+    await audit(c.wa_id, '', 'disclosure_revoke', 'revoked ' + r.rowCount + ' grant(s)').catch(() => {});
+  }
+  console.log('[grant] revoked for ' + matches.map((c) => c.wa_id).join(',') + ' (' + n + ')');
+  return 'سحبت منح ' + matches.map((c) => displayName(c)).join('، ') + ' (' + n + '). مش هوصلهم أي معلومة تاني.';
+}
+async function grantsList() {
+  await ensureGrantTable();
+  const rows = (await pool.query("select id, chat_id, person, kind, info, expires_at from disclosure_grants where active=true and expires_at > now() order by id desc")).rows;
+  if (!rows.length) return 'مفيش منح إفصاح نشطة. تعمل واحدة بـ: «افصح لأحمد: ميعادي بكرة 6».';
+  return 'المنح النشطة (' + rows.length + '):\n' + rows.map((r) => {
+    const t = new Date(r.expires_at).toLocaleString('ar-EG', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
+    return '• ' + (r.person || waLabel(r.chat_id)) + ' (' + waLabel(r.chat_id) + ') — ' + (r.kind === 'mandate' ? 'تفويض' : 'منحة') + ' لحد ' + t + ':\n  «' + String(r.info).slice(0, 200) + '»';
+  }).join('\n');
+}
+async function activeGrants(chatId) {
+  await ensureGrantTable();
+  return (await pool.query('select id, person, kind, info from disclosure_grants where chat_id=$1 and active=true and expires_at > now() order by id', [chatId])).rows;
+}
+// النص اللي بيتبعت للشخص: كلامه هو بالحرف + تعريف ثابت. مفيش أي توليد من موديل.
+async function disclosureBody(chatId, incoming) {
+  const pay = moneyPayWord(incoming);
+  if (pay) return { body: null, blocked_money: pay, grants: [] };
+  const gs = await activeGrants(chatId);
+  if (!gs.length) return { body: null, blocked_money: '', grants: [] };
+  const info = gs.map((g) => String(g.info || '').trim()).filter(Boolean).join(' — ');
+  if (!info) return { body: null, blocked_money: '', grants: gs };
+  const safe = scrubOwnerName(info, incoming);
+  const body = 'السلام عليكم، مع حضرتك ميسرة، المساعد الآلي لمحمد. محمد بيقول: ' + safe;
+  return { body, blocked_money: '', grants: gs };
+}
+async function grantCommand(cmd, chatId, dry) {
+  if (!cmd) return null;
+  if (cmd.kind === 'list') return { text: await grantsList(), dry: !!dry };
+  if (cmd.kind === 'revoke') {
+    if (dry) return { text: 'dry: هسحب منح «' + (cmd.name || 'الكل') + '»', dry: true };
+    return { text: await grantRevoke(cmd.name), dry: false };
+  }
+  if (cmd.kind === 'needsinfo') {
+    return { text: 'اكتب بالشكل ده:\n«افصح لأحمد: ميعادي بكرة الساعة 6»\nأو للتفويض الواسع:\n«اتناقش مع أحمد: عايزه يخلص موضوع الشغل، والسعر 3000 جنيه»', dry: !!dry };
+  }
+  const r = await grantCreate(cmd.kind, cmd.name, cmd.info, !!dry);
+  const out = { text: r.text, dry: !!dry, code: r.code, ok: !!r.ok };
+  if (r.chat_id) { out.chat_id = r.chat_id; out.person = r.person; out.kind = r.kind; out.hours = r.hours; out.warn_payment = r.warn_payment || ''; }
+  return out;
+}
+
 async function digest() {
   const rows = (await pool.query('select chat_id, chat_name, incoming, at from collected where digested=false order by at')).rows;
   if (!rows.length) return 'مفيش رسايل جديدة من آخر مرة.';
