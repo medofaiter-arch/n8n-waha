@@ -53,7 +53,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v23-hardblock';
+const BUILD = 'v24-canned';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -69,6 +69,8 @@ async function init() {
   await pool.query('create table if not exists cover_intro (chat_id text primary key, sent_at timestamptz default now())');
   await pool.query('create table if not exists chat_activity (chat_id text primary key, last_me_at timestamptz, updated_at timestamptz default now())');
   await pool.query('create table if not exists pending_sends (chat_id text primary key, stage text not null, wa_id text, name text, draft text not null, candidates jsonb, created_at timestamptz default now())');
+  await pool.query('create table if not exists canned_replies (id bigserial primary key, label text unique, text text not null, is_default boolean default false, created_at timestamptz default now())');
+  await pool.query('create table if not exists scheduled_sends (id bigserial primary key, chat_id text not null, text text not null, send_at timestamptz not null, status text default \'pending\', created_at timestamptz default now())');
   await pool.query('create table if not exists outbox_sim (id bigserial primary key, chat_id text, text text, blocked boolean default false, reason text, created_at timestamptz default now())');
   await pool.query('create table if not exists wa_groups (group_id text primary key, name text, size int, opted_in int default 0, first_seen timestamptz default now(), updated_at timestamptz default now())');
   await pool.query("insert into app_settings (key, value) values ('paused','0') on conflict (key) do nothing");
@@ -311,7 +313,13 @@ async function run(chatId) {
   if (!text) return;
   timers.delete(chatId);
   if ((await getSetting('paused', '0')) === '1') { console.log('[run] paused, skipping'); return; }
-  const reply = await askGemini(chatId, text);
+  // مفيش نص من الموديل لحد تاني: الشاتات التانية تاخد رد محفوظ من كلامه هو
+  let reply;
+  if (OWN_IDS.has(chatId)) reply = await askGemini(chatId, text);
+  else {
+    reply = await pickCannedReply(text);
+    if (!reply) { console.log('[run] no canned reply for ' + chatId + ', nothing sent'); return; }
+  }
   const ok = await send(chatId, reply);
   await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3),($1,$4,$5)', [chatId, 'user', text, ok ? 'assistant' : 'sim', reply]);
   console.log('[run] replied to ' + chatId);
@@ -328,6 +336,8 @@ function parseCommand(text) {
   if (/^(الحاله|حالتك|status)$/.test(nt)) return { kind: 'status' };
 
   const t2 = t.replace(/^(?:بص|طيب|تمام|ممكن|لو سمحت|بليز|please|يا سيدي|يا باشا)[\s،,]+/i, '').trim();
+  const schM = t2.match(/^(?:[اأإ]?بعت|[اأإ]?رسل)\s+ل\s*(?:ـ)?\s*(.+?)\s+(?:(بكرة|النهارده|النهاردة)\s+)?الساعه\s+([0-9٠-٩]{1,2}(?::[0-9٠-٩]{2})?)\s+([\s\S]+)$/);
+  if (schM) return { kind: 'schedule', name: schM[1].trim(), when: schM[2] || '', clock: schM[3], arg: schM[4].trim() };
   const gAll = /^(?:رد علي|رد في|شغل|فعّل|غطي)\s*(?:ال)?(?:مجموعات|جروبات|جروپات)$/.test(nt) || /^(?:رد علي المجموعات|كل المجموعات)$/.test(nt);
   if (gAll) return { kind: 'group_on', arg: 'all' };
   const gOff = /^(?:اقفل|قفل|وقف|بطّل|بطل)\s*(?:ال)?(?:مجموعات|جروبات)$/.test(nt);
@@ -412,6 +422,16 @@ async function rulesCommand(cmd, chatId) {
   if (cmd.kind === 'status') {
     const b = await coverOn();
     return b ? 'الخدمة شغالة. أي رسالة جاية هبعتلك هنا اللي كتبها والرد، وبعدها هبعته له.' : 'الخدمة مقفولة. مش برد عنك على حد. تشغلها بـ«شغل الخدمة».';
+  }
+  if (cmd.kind === 'schedule') {
+    const matches = await resolveContact(cmd.name);
+    if (!matches.length) return 'مش لاقي حد اسمه «' + cmd.name + '» في الجهات اللي عندي.';
+    if (matches.length > 1) return 'فيه أكتر من واحد بالاسم ده: ' + matches.slice(0, 5).map((c) => displayName(c) + ' (' + waLabel(c.wa_id) + ')').join('، ') + '. حدد بالرقم.';
+    const at = parseClock(cmd.clock, cmd.when);
+    if (!at) return 'مش فاهم الوقت. اكتب مثلًا: ابعت لمحمد الساعة 6 النص.';
+    const c = matches[0];
+    await pool.query("insert into scheduled_sends (chat_id, text, send_at) values ($1,$2,$3)", [c.wa_id, cmd.arg, at]);
+    return 'تمام، هبعت لـ ' + displayName(c) + ' (' + waLabel(c.wa_id) + ') الساعة ' + cmd.clock + ' النص ده بالحرف:\n«' + cmd.arg + '»';
   }
   if (cmd.kind === 'group_list') {
     const gs = await allGroups();
@@ -550,6 +570,17 @@ function queueIncoming(chatId, text, kind, name) {
   console.log('[cover] queued ' + chatId + ' (' + texts.length + ' msgs) | quiet ' + Math.round((Date.now() - activityAt) / 1000) + 's of ' + Math.round(WINDOW_MS / 1000) + 's');
 }
 
+async function scheduledTick() {
+  const rows = (await pool.query("select id, chat_id, text from scheduled_sends where status='pending' and send_at <= now() order by send_at")).rows;
+  for (const r of rows) {
+    let ok = false, why = '';
+    try { ok = await send(r.chat_id, r.text); } catch (e) { why = e.message; }
+    const status = ok ? 'sent' : (why ? 'failed' : 'blocked');
+    await pool.query('update scheduled_sends set status=$2 where id=$1', [r.id, status]);
+    console.log('[sched] ' + r.chat_id + ' -> ' + status + (why ? ' (' + why.slice(0, 80) + ')' : ''));
+  }
+}
+
 async function coverTick() {
   try {
     if (!(await coverOn())) return;
@@ -571,9 +602,13 @@ async function handlePending(chatId, job) {
   if (lastMe > job.incomingAt) { console.log('[cover] he answered himself, staying silent ' + chatId); return; }
   const burst = (job.texts || []).filter(Boolean);
   const joined = burst.join('\n');
-  let body;
-  if (!joined) body = 'معلش، مش بقدر أفتح المرفقات أو الستيكرز، فمش هقدر أرد على المحتوى ده.';
-  else body = await askGemini(chatId, joined, true);
+  // مفيش نص من الموديل للغير: الرد لازم يكون رد محفوظ من كلامه هو
+  let body = await pickCannedReply(joined);
+  if (!body) {
+    await send(selfChatId(), '📩 من ' + (await groupName(chatId)) + ':\n«' + (joined || '(مرفق)') + '»\n\nمفيش رد محفوظ من كلامك يناسب الرسالة دي، فمبعتش حاجة. لو عايز، ابعتلي الرد وأنا أحفظه.');
+    console.log('[cover] no canned reply fits, nothing sent to ' + chatId);
+    return;
+  }
   const isGroup = String(chatId).endsWith('@g.us');
   const label = isGroup
     ? 'مجموعة «' + (await groupName(chatId)) + '»'
@@ -598,6 +633,30 @@ async function cmdSay(chatId, text) {
   console.log('[self] reply: ' + String(text).slice(0, 120).replace(/\n/g, ' | '));
 }
 
+function parseClock(clock, dayWord) {
+  const digits = String(clock).replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+  const m = digits.match(/^(\d{1,2})(?::(\d{2}))?$/);
+  if (!m) return null;
+  let h = Number(m[1]);
+  const mi = Number(m[2] || 0);
+  if (h < 0 || h > 23 || mi < 0 || mi > 59) return null;
+  // توقيت القاهرة
+  const now = new Date();
+  const cairoNow = new Date(now.toLocaleString('en-US', { timeZone: 'Africa/Cairo' }));
+  const target = new Date(cairoNow);
+  target.setHours(h, mi, 0, 0);
+  if (dayWord === 'بكرة') target.setDate(target.getDate() + 1);
+  else if (target.getTime() <= cairoNow.getTime()) target.setDate(target.getDate() + 1);
+  const offsetMs = target.getTime() - cairoNow.getTime();
+  return new Date(now.getTime() + offsetMs);
+}
+async function cannedList() { return (await pool.query('select id, label, text, is_default from canned_replies order by id')).rows; }
+async function pickCannedReply(text) {
+  const list = await cannedList();
+  if (!list.length) return null;
+  const def = list.find((c) => c.is_default);
+  return def ? def.text : list[0].text;
+}
 async function handleGroupMessage(p, chatId, text, fromMe) {
   const d = p._data || {};
   const gname = String(d.subject || d.groupName || (p.group && p.group.subject) || '');
@@ -832,6 +891,32 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify(info));
     }
+    if (url.pathname === '/admin/canned') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      if (req.method === 'POST') {
+        let raw = '';
+        for await (const chunk of req) raw += chunk;
+        let spec = {};
+        try { spec = JSON.parse(raw || '{}'); } catch (e) {}
+        if (spec.delete) await pool.query('delete from canned_replies where id=$1', [Number(spec.delete)]);
+        if (spec.label && spec.text) {
+          await pool.query("insert into canned_replies (label, text) values ($1,$2) on conflict (label) do update set text=excluded.text", [spec.label, spec.text]);
+        }
+        if (spec.make_default) {
+          await pool.query('update canned_replies set is_default=false');
+          await pool.query('update canned_replies set is_default=true where label=$1', [spec.make_default]);
+        }
+      }
+      const rows = (await pool.query('select id, label, text, is_default from canned_replies order by id')).rows;
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ count: rows.length, default_label: (rows.find((r) => r.is_default) || {}).label || null, rows }));
+    }
+    if (url.pathname === '/admin/scheduled') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const rows = (await pool.query('select id, chat_id, text, send_at, status, created_at from scheduled_sends order by id desc limit 50')).rows;
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ count: rows.length, rows }));
+    }
     if (req.method === 'POST' && url.pathname === '/admin/testsend') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       let raw = '';
@@ -939,6 +1024,7 @@ init()
     console.log('[app] retention: ' + RETENTION_DAYS + ' days');
     getSetting('cover', '0').then((b) => console.log('[app] cover mode: ' + b + ' | activity window ' + Math.round(WINDOW_MS / 1000) + 's')).catch(() => {});
     setInterval(() => { coverTick(); }, 30000);
+    setInterval(() => { scheduledTick().catch((e) => console.error('[sched]', e.message)); }, 30000);
     // Render بيوقف الخدمة بعد 15 دقيقة من غير ترافيك داخل، وكرون GitHub مش مضمون.
     // بنضرب healthz بنفسنا كل 10 دقايق عشان الخدمة تفضل صاحية (750 ساعة في الشهر = خدمة واحدة شغالة).
     const SELF_URL = process.env.SELF_URL || 'https://raqeem-wa.onrender.com/healthz';
