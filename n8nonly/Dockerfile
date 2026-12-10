@@ -1,7 +1,7 @@
 FROM node:22-slim
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates procps \
+ && apt-get install -y --no-install-recommends build-essential python3 ca-certificates procps \
  && rm -rf /var/lib/apt/lists/*
 
 RUN npm install -g n8n@latest --no-audit --no-fund
