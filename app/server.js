@@ -186,7 +186,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v162-presend';
+const BUILD = 'v163-onchat-fast';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -959,7 +959,7 @@ async function sendInChat(chatId, text) {
   if (OWN_IDS.has(String(chatId))) return send(chatId, text);
   const on = await isChatOn(chatId);
   if (!on) { console.log('[switch] blocked send to off chat: ' + chatId); await audit(chatId, text, 'blocked', 'chat switch is off').catch(() => {}); return false; }
-  return send(chatId, text, { approved: true });
+  return send(chatId, text, { approved: true, fast: true });
 }
 function stripCallWord(t) {
   const s = String(t == null ? '' : t).trim();
@@ -1083,8 +1083,10 @@ async function send(chatId, text, opts) {
   if (!(await rateOk())) { await recordOutbox(chatId, text, true, 'rate cap'); await audit(chatId, text, 'blocked', 'rate cap'); return false; }
   text = await emojiFix(chatId, text);
   if (S2.prefix_on === '1' && S2.prefix_text && !String(text).startsWith(S2.prefix_text)) text = S2.prefix_text + '\n' + text;
-  if (S2.typing === '1') await typingOn(chatId);
-  await humanDelay(text);
+  if (!(opts && opts.fast)) {
+    if (S2.typing === '1') await typingOn(chatId);
+    await humanDelay(text);
+  }
   const r = await fetch(WAHA + '/api/sendText', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY },
