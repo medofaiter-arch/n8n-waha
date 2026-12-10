@@ -167,12 +167,13 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v130-validator';
+const BUILD = 'v132-tone-model';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
 
 async function init() {
+  loadEmojiVersions().catch(() => {});
   console.log('[db] connecting, DATABASE_URL length ' + DB.length + ', ssl=require');
   await pool.query('create table if not exists messages (id bigserial primary key, chat_id text not null, role text not null, content text not null, created_at timestamptz default now())');
   await pool.query('create index if not exists messages_chat_idx on messages (chat_id, id desc)');
@@ -1094,12 +1095,14 @@ async function applyStyle(chatId, reply, regen) {
 }
 
 // ===== مدقق الإيموجي: ترتيب الفحوصات زي المواصفة، وكل فحص بيرجع pass/strip/regenerate =====
-const EMOJI12_MAX = new Set(['🥲','🫠','🫶','🥹','🫡','🫣','🫢','🫨','🫸','🫷','🩷','🩵','🩶','🫎','🫏','🪿','🪼','🪻','🫛','🫚','🫙','🩻','🩼','🪭','🪮','🪇','🪈','🪯']);
-const EMOJI12_SWAP = { '🥲': '😢', '🫠': '😅', '🫶': '🤍', '🥹': '😊', '🫡': '🙏' };
+const EMOJI12_MAX = new Set(['🥲','🫠','🫶','🥹','🫡','🫣','🫢','🫨','🫸','🫷','🩷','🩵','🩶','🫎','🫏','🪿','🪼','🪻','🫛','🫚','🫙','🩻','🩼','🪭','🪮','🪇','🪈','🪯','😮‍💨','🫤','🥸','🫥','🥷','🫃','🫄','🧌','🪸','🪷','🪹','🪺','🫘','🫗','🪨','🪵','🛖','🛻','🛼','🪩','🪫','🫧','🩸','🫀']);
+const EMOJI12_SWAP = { '🥲': '😢', '🫠': '😅', '🫶': '🤍', '🥹': '😊', '🫡': '🙏', '😮‍💨': '😔', '🫤': '😕', '🩸': '❤️' };
 const COLD_EMOJI = new Set(['🙂','🙃','🙄','😒','👍']);
 const NEG_EMOJI = new Set(['😢','😞','😔','😭','💔','😡','😠','😩','😫']);
 const POS_EMOJI = new Set(['😄','😀','😁','😂','🥰','😍','❤️','✨','🎉','🔥','🎊']);
-const ZERO_CTX = /(توفي|مات |ماتت|وفاة|عزاء|جنازه|جنازة|يرحمه|يرحمها|مرض|مريض|مريضه|كيمياوي|مصيبه|فصلوني|اتطردت|اعتذر|غلطت غلط|مستعجل|ضروري جدا|حالا)/;
+const ZERO_CTX = /(توفي|مات |ماتت|وفاه|وفاة|عزاء|جنازه|جنازة|يرحمه|يرحمها|البقاء لله|مرض|مريض|مريضه|كيمياوي|مصيبه|فصلوني|اتطردت|اعتذر|غلطت غلط|مستعجل|ضروري جدا|حالا|سلامتك|تعبان|مش قادر اكمل|مش قادر اكمل|مش قادر)/;
+const TONE_CUE = /(معلش|اسف|آسف|غلطه مني|غلطة مني|شكرا|شكراً|متشكر|تسلم|ربنا يكرمك|مبروك|البقاء لله|وفاه|وفاة|توفي|مات |عزاء|سلامتك|تعبان|مش قادر|زهقت|زهقان|مضايق|مخنوق|مش زعلان|زعلان|مبسوط|فرحان|مكسوف|خلاص تمام|كلامك صح|مش فاهم|يعني ايه|بتتكلم جد|عايز اخلص|ضروري|مش محتاج|لا لا خلاص|هو انت فاهم|شغل عظيم|ههههه|جامد|يلا بينا|بموت في|بيضايقني|بتتاخر في الرد|الامتحان|النت فصل|التطبيق وقع|حاسس|خير فيه ايه|وحشتني|ربنا يخليك|اللهم بارك|تسلم ايدك|عظيم|تحفه|مبسوطه|مبسوط جداً|بجد)/;
+const EXPLICIT_SEARCH = /^(?:ابحث|دور|دورلي|هات لي|هاتلي|جيب لي|جيبلي|عايز اعرف سعر|عايز اعرف اسعار|قولي سعر|كام سعر)/;
 function emojiCore(c) { return String(c == null ? '' : c).replace(/[\uFE0F\u200D]/g, ''); }
 function emojiCount(t) { return emojiScan(t).count; }
 function emojiOnlyText(t) { const i = emojiScan(t); return i.count > 0 && !i.text; }
@@ -1129,14 +1132,79 @@ function moveEmojiToEnd(t) {
   if (!body) return em.join('');
   return body + ' ' + em.join('');
 }
-function emojiCheck(incoming, reply, rules) {
+// ===== جدول نسخ الإيموجي من Unicode (مش قائمة يدوية) =====
+let EMOJI_VER = null;
+let EMOJI_VER_MAX = 12.1;
+async function loadEmojiVersions() {
+  try {
+    const r = await fetch('https://unicode.org/Public/emoji/15.1/emoji-test.txt', { signal: AbortSignal.timeout(20000) });
+    if (!r.ok) throw new Error('http ' + r.status);
+    const txt = await r.text();
+    const m = new Map();
+    for (const line of txt.split('\n')) {
+      if (!line || line[0] === '#') continue;
+      const parts = line.split(';');
+      if (parts.length < 2) continue;
+      const vm = parts[1].match(/E(\d+\.\d+)/);
+      if (!vm) continue;
+      try {
+        const em = String.fromCodePoint(...parts[0].trim().split(' ').map((h) => parseInt(h, 16)));
+        m.set(em.replace(/[\uFE0F\u200D]/g, ''), parseFloat(vm[1]));
+      } catch (e) {}
+    }
+    if (m.size > 500) { EMOJI_VER = m; console.log('[emoji] version table loaded: ' + m.size); }
+    else console.log('[emoji] version table too small: ' + m.size);
+  } catch (e) { console.log('[emoji] version table failed: ' + e.message); }
+}
+function emojiTooNew(core) {
+  if (EMOJI_VER) { const v = EMOJI_VER.get(core); return typeof v === 'number' && v > EMOJI_VER_MAX; }
+  return EMOJI12_MAX.has(core);
+}
+// ===== تصنيف النبرة بالنموذج (مخرج صغير) والقوايم fallback =====
+const TONE_SET = ['اعتذار','شكر','شكوى','تعب_مرض','عزاء','تهنئة','هزار','طلب_قرار','طلب_شغل','سؤال_معلومات','كلام_عادي'];
+const toneCache = new Map();
+async function toneClassify(text) {
+  const key = String(text == null ? '' : text).slice(0, 300);
+  if (toneCache.has(key)) return toneCache.get(key);
+  const fb = () => {
+    const n = norm(key);
+    if (ZERO_CTX.test(n)) return { tone: 'عزاء', zero_emoji: true, needs_search: false, src: 'fallback' };
+    if (SEARCHISH.test(n) || EXPLICIT_SEARCH.test(n)) return { tone: 'سؤال_معلومات', zero_emoji: false, needs_search: true, src: 'fallback' };
+    if (TONE_CUE.test(n) || emojiScan(key).count) return { tone: 'كلام_عادي', zero_emoji: false, needs_search: false, src: 'fallback' };
+    return { tone: 'كلام_عادي', zero_emoji: false, needs_search: false, src: 'fallback' };
+  };
+  if (!GEMINI_KEY) return fb();
+  const ask = ['صنّف رسالة واتساب دي ورجّع JSON بس من غير أي كلام تاني بالمفاتيح دي:',
+    '{"tone":"...","zero_emoji":true,"needs_search":true}',
+    'tone واحدة بس من: ' + TONE_SET.join(' | '),
+    'zero_emoji=true لو الرسالة عزاء أو وفاة أو مرض أو تعب شديد أو اعتذار عن غلطة كبيرة أو خبر وحش أو استعجال أو حد زعلان منك.',
+    'needs_search=true بس لو الرسالة محتاجة معلومة من النت (سعر، خبر، معلومة عامة، مقارنة). أي كلام إنساني أو طلب شخصي أو قرار = false.',
+    'الرسالة: ' + key].join('\n');
+  try {
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: ask }] }], generationConfig: { maxOutputTokens: 80, temperature: 0, responseMimeType: 'application/json' } }),
+      signal: AbortSignal.timeout(12000),
+    });
+    const j = await res.json();
+    const txt = ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).map((x) => x.text).filter(Boolean).join(' ');
+    const o = JSON.parse(txt);
+    const out = { tone: TONE_SET.indexOf(o.tone) >= 0 ? o.tone : 'كلام_عادي', zero_emoji: o.zero_emoji === true, needs_search: o.needs_search === true, src: 'model' };
+    if (toneCache.size > 400) toneCache.clear();
+    toneCache.set(key, out);
+    console.log('[tone] ' + out.tone + ' zero=' + out.zero_emoji + ' search=' + out.needs_search + ' | ' + key.slice(0, 40));
+    return out;
+  } catch (e) { console.log('[tone] model failed, fallback: ' + e.message); return fb(); }
+}
+function emojiCheck(incoming, reply, rules, hint) {
   const reasons = [];
   const inc = String(incoming == null ? '' : incoming);
   const src = String(reply == null ? '' : reply);
   let out = src;
   const nInc = norm(inc);
   const incInfo = emojiScan(inc);
-  if (ZERO_CTX.test(nInc) && emojiCount(out) > 0) return { verdict: 'regenerate', text: out, reasons: ['zero-context'] };
+  if (((hint && hint.zeroEmoji) || ZERO_CTX.test(nInc)) && emojiCount(out) > 0) return { verdict: 'regenerate', text: out, reasons: ['zero-context'] };
   const rl = (rules || []).filter((r) => r.kind === 'emoji_block' || r.kind === 'word_block');
   if (rl.length) {
     const rb = stripBlocked(out, rl);
@@ -1168,9 +1236,9 @@ function emojiCheck(incoming, reply, rules) {
   out = moveEmojiToEnd(out);
   if (out !== before) reasons.push('moved-to-end');
   for (const c of graphemes(out)) {
-    if (isEmojiCluster(c) && EMOJI12_MAX.has(emojiCore(c))) {
+    if (isEmojiCluster(c) && emojiTooNew(emojiCore(c))) {
       out = graphemes(out).map((x) => (emojiCore(x) === emojiCore(c) ? (EMOJI12_SWAP[emojiCore(c)] || '') : x)).join('');
-      reasons.push('device-swap');
+      reasons.push('device-swap:' + emojiCore(c));
     }
   }
   const counts = {};
@@ -1182,16 +1250,16 @@ function emojiCheck(incoming, reply, rules) {
   out = out.replace(/[ \t]{2,}/g, ' ').replace(/^[\s،,.!?؟]+/, '').trim();
   return { verdict: reasons.length ? 'strip' : 'pass', text: out, reasons: reasons };
 }
-async function finalizeReply(chatId, incoming, reply, regen) {
+async function finalizeReply(chatId, incoming, reply, regen, hint) {
   let rules = [];
   try { rules = await styleRules(chatId); } catch (e) { rules = []; }
-  const v = emojiCheck(incoming, reply, rules);
+  const v = emojiCheck(incoming, reply, rules, hint);
   let out = v.text;
   if (v.verdict === 'regenerate' && typeof regen === 'function') {
     try {
       const again = await regen();
       if (again) {
-        const v2 = emojiCheck(incoming, again, rules);
+        const v2 = emojiCheck(incoming, again, rules, hint);
         out = v2.verdict === 'regenerate' ? stripAllEmoji(v2.text) : v2.text;
         console.log('[emoji] regenerated chat=' + chatId + ' first=' + v.reasons.join(',') + ' second=' + (v2.reasons.join(',') || 'clean'));
       } else out = stripAllEmoji(out);
