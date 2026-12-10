@@ -76,7 +76,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v91-voice';
+const BUILD = 'v92-tilawa-adhkar-books';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -2199,6 +2199,15 @@ async function composeDraft(incoming, force, chatId, opts) {
     console.log('[draft] injection attempt blocked chat=' + cid + ' | ' + String(incoming).slice(0, 80).replace(/\n/g, ' '));
     return CANNOT_ANSWER;
   }
+  // تلاوة / أذكار / كتب: مصادر مباشرة قبل أي بحث
+  try {
+    const tl = await tilawaReply(incoming, cid);
+    if (tl) return tl;
+    const az = await adhkarReply(incoming);
+    if (az) return az;
+    const bk = await bookReply(incoming);
+    if (bk) return bk;
+  } catch (e) { console.log('[direct] handler failed: ' + e.message); }
   // هوية وقدرات: رد ثابت محدّد، مش من الموديل
   const nIn = norm(incoming);
   if (IDENTITY_Q.test(nIn)) {
@@ -2458,6 +2467,134 @@ async function voiceNote(chatId, text) {
     } catch (e) { console.log('[tts] ' + path + ' failed: ' + e.message); }
   }
   return false;
+}
+const SURAHS = ['الفاتحة','البقرة','آل عمران','النساء','المائدة','الأنعام','الأعراف','الأنفال','التوبة','يونس','هود','يوسف','الرعد','ابراهيم','الحجر','النحل','الإسراء','الكهف','مريم','طه','الأنبياء','الحج','المؤمنون','النور','الفرقان','الشعراء','النمل','القصص','العنكبوت','الروم','لقمان','السجدة','الأحزاب','سبإ','فاطر','يس','الصافات','ص','الزمر','غافر','فصلت','الشورى','الزخرف','الدخان','الجاثية','الأحقاف','محمد','الفتح','الحجرات','ق','الذاريات','الطور','النجم','القمر','الرحمن','الواقعة','الحديد','المجادلة','الحشر','الممتحنة','الصف','الجمعة','المنافقون','التغابن','الطلاق','التحريم','الملك','القلم','الحاقة','المعارج','نوح','الجن','المزمل','المدثر','القيامة','الانسان','المرسلات','النبإ','النازعات','عبس','التكوير','الإنفطار','المطففين','الإنشقاق','البروج','الطارق','الأعلى','الغاشية','الفجر','البلد','الشمس','الليل','الضحى','الشرح','التين','العلق','القدر','البينة','الزلزلة','العاديات','القارعة','التكاثر','العصر','الهمزة','الفيل','قريش','الماعون','الكوثر','الكافرون','النصر','المسد','الإخلاص','الفلق','الناس'];
+
+// ===== تلاوات (mp3quran.net) =====
+let RECITERS = null;
+async function recitersList() {
+  if (RECITERS) return RECITERS;
+  const r = await fetch('https://www.mp3quran.net/api/v3/reciters?language=ar');
+  if (!r.ok) { console.log('[tilawa] reciters http ' + r.status); return []; }
+  const j = await r.json().catch(() => ({}));
+  RECITERS = (j.reciters || []).map((x) => ({ id: x.id, name: x.name, server: (x.moshaf && x.moshaf[0] && x.moshaf[0].server) || '', moshaf: (x.moshaf && x.moshaf[0] && x.moshaf[0].name) || '' })).filter((x) => x.server);
+  console.log('[tilawa] reciters cached: ' + RECITERS.length);
+  return RECITERS;
+}
+function surahNumber(t) {
+  const n = norm(t);
+  for (let i = 0; i < SURAHS.length; i++) {
+    const nm = norm(SURAHS[i]);
+    if (nm && n.includes(nm)) return i + 1;
+  }
+  return 0;
+}
+function pickReciter(list, t) {
+  const n = norm(t);
+  let best = null;
+  for (const r of list) {
+    const parts = norm(r.name).split(' ').filter((w) => w.length > 2);
+    const hit = parts.some((w) => n.includes(w));
+    if (hit && (!best || parts.length > best.score)) best = { r, score: parts.length };
+  }
+  return best ? best.r : null;
+}
+async function tilawaReply(text, chatId) {
+  const n = norm(text);
+  if (!/(تلاوه|تلاوة|سوره|سورة|اقرا|اقرأ|شغل|اسمعل|اسمع|قران|قرآن)/.test(n)) return null;
+  const num = surahNumber(text);
+  if (!num) return 'اكتب اسم السورة بالظبط، وأنا أجيبلك التلاوة.';
+  const list = await recitersList();
+  if (!list.length) return null;
+  const rec = pickReciter(list, text) || list.find((x) => /العفاسي|الحصري|المنشاوي|عبد الباسط|السديس/.test(x.name)) || list[0];
+  const url = rec.server + String(num).padStart(3, '0') + '.mp3';
+  const head = await fetch(url, { method: 'HEAD' }).catch(() => null);
+  if (!head || !head.ok) { console.log('[tilawa] audio missing ' + url); return 'مش لاقي تسجيل للسورة دي بصوت ' + rec.name + '. جرّب قارئ تاني.'; }
+  const okSend = chatId ? await sendAudioUrl(chatId, url, SURAHS[num - 1] + ' — ' + rec.name) : false;
+  await audit(chatId || 'tilawa', SURAHS[num - 1] + ' | ' + rec.name, 'tilawa', url + (okSend ? ' sent' : ' not sent'));
+  return 'تلاوة سورة ' + SURAHS[num - 1] + ' بصوت ' + rec.name + ' (' + rec.moshaf + ')' + (okSend ? '، باعتها لك فوق.' : '.') + '\n' + url;
+}
+async function sendAudioUrl(chatId, url, caption) {
+  const body = JSON.stringify({ session: SESSION, chatId, file: { url, mimetype: 'audio/mpeg', filename: 'tilawa.mp3' }, caption });
+  for (const path of ['/api/sendFile', '/api/' + SESSION + '/sendFile']) {
+    try {
+      const r = await fetch(WAHA + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY }, body });
+      const t = await r.text();
+      if (r.ok) { console.log('[tilawa] audio sent ' + chatId); return true; }
+      console.log('[tilawa] ' + path + ' -> ' + r.status + ' ' + t.slice(0, 120));
+    } catch (e) { console.log('[tilawa] send failed: ' + e.message); }
+  }
+  return false;
+}
+
+// ===== أذكار (حصن المسلم) =====
+let HISN = null;
+async function hisnDoors() {
+  if (HISN) return HISN;
+  const r = await fetch('https://www.hisnmuslim.com/api/ar/husn_ar.json');
+  if (!r.ok) { console.log('[adhkar] doors http ' + r.status); return []; }
+  const j = await r.json().catch(() => ({}));
+  HISN = (j['العربية'] || []).map((x) => ({ id: x.ID, title: x.TITLE, text: x.TEXT }));
+  console.log('[adhkar] doors cached: ' + HISN.length);
+  return HISN;
+}
+async function adhkarReply(text) {
+  const n = norm(text);
+  if (!/(اذكار|أذكار|ذكر|ورد|دعاء|ادعيه|أدعية|رقيه|رقية)/.test(n)) return null;
+  const doors = await hisnDoors();
+  if (!doors.length) return null;
+  let door = null;
+  if (/(صباح)/.test(n)) door = doors.find((d) => /صباح/.test(d.title));
+  else if (/(مساء|مسا)/.test(n)) door = doors.find((d) => /مساء/.test(d.title));
+  else if (/(نوم|انام)/.test(n)) door = doors.find((d) => /النوم/.test(d.title));
+  else if (/(رقيه|رقية|حسد|عين)/.test(n)) door = doors.find((d) => /الرقية|رقية/.test(d.title));
+  else if (/(هم|غم|كرب|ضيق)/.test(n)) door = doors.find((d) => /الهم|الكرب|الغم/.test(d.title));
+  if (!door) door = doors.find((d) => /دعاء/.test(d.title)) || doors[0];
+  const r = await fetch(door.text);
+  if (!r.ok) { console.log('[adhkar] door http ' + r.status); return null; }
+  const j = await r.json().catch(() => ({}));
+  const arr = j['العربية'] || j['Array'] || [];
+  const items = arr.map((x) => ({ text: String(x.TEXT || '').trim(), count: x.COUNT || '', ref: x.REFERENCE || '' })).filter((x) => x.text);
+  if (!items.length) return null;
+  const top = items.slice(0, 12);
+  const body = top.map((x, i) => (i + 1) + '. ' + x.text.replace(/\s+/g, ' ') + (x.count ? '\n   (التكرار: ' + x.count + ')' : '') + (x.ref ? '\n   [' + x.ref + ']' : '')).join('\n\n');
+  await audit('adhkar', door.title, 'adhkar', items.length + ' items, sent ' + top.length);
+  return door.title + ' (من حصن المسلم):\n\n' + body;
+}
+
+// ===== كتب (أرشيف الإنترنت + هنداوي) =====
+async function bookReply(text) {
+  const n = norm(text);
+  if (!/(كتاب|كتب|مكتبه|مكتبة|رواية|روايه|pdf|بي دي اف)/.test(n)) return null;
+  const q = String(text).replace(/(عايز|عاوز|ابعتلي|هات|دورلي|دور لي|كتاب|كتب|مكتبه|مكتبة|رواية|روايه|pdf|بي دي اف|لينك|من فضلك|لو سمحت|يا)/g, ' ').replace(/\s+/g, ' ').trim();
+  if (q.length < 2) return 'اكتب اسم الكتاب أو المؤلف اللي بتدور عليه.';
+  const hits = [];
+  try {
+    const u = 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent('(title:(' + q + ') OR creator:(' + q + ')) AND mediatype:texts AND language:(Arabic)') + '&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&fl%5B%5D=year&rows=6&output=json';
+    const r = await fetch(u, { headers: { 'User-Agent': 'RaqeemWhatsAppBot/1.0' } });
+    if (r.ok) {
+      const j = await r.json().catch(() => ({}));
+      for (const d of (j.response && j.response.docs) || []) {
+        hits.push({ title: String(d.title || '').slice(0, 80), creator: String(d.creator || '').slice(0, 50), year: d.year || '', url: 'https://archive.org/details/' + d.identifier, src: 'archive.org' });
+      }
+    } else console.log('[books] archive http ' + r.status);
+  } catch (e) { console.log('[books] archive failed: ' + e.message); }
+  try {
+    const h = await fetch('https://www.hindawi.org/books/?q=' + encodeURIComponent(q), { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' } });
+    if (h.ok) {
+      const html = await h.text();
+      const re = /<a[^>]+href="(\/books\/(\d+)\/?)"[^>]*>([\s\S]{0,120}?)<\/a>/g;
+      let m, c = 0;
+      while ((m = re.exec(html)) && c < 3) {
+        const t = m[3].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        if (t.length > 1) { hits.push({ title: t.slice(0, 80), creator: '', year: '', url: 'https://www.hindawi.org/books/' + m[2] + '/', src: 'hindawi.org' }); c++; }
+      }
+    } else console.log('[books] hindawi http ' + h.status);
+  } catch (e) { console.log('[books] hindawi failed: ' + e.message); }
+  if (!hits.length) return 'مش لاقي كتاب بالاسم ده في أرشيف الإنترنت ولا هنداوي. جرّب اسم تاني أو اسم المؤلف.';
+  const lines = hits.slice(0, 5).map((x, i) => (i + 1) + '. ' + (x.title || '(بدون عنوان)') + (x.creator ? ' — ' + x.creator : '') + (x.year ? ' (' + x.year + ')' : '') + '\n   ' + x.url + '\n   ' + x.src);
+  await audit('books', q.slice(0, 80), 'books', hits.length + ' hits');
+  return 'لقيت ' + hits.length + ' نتيجة لـ«' + q + '»:\n\n' + lines.join('\n') + '\n\nهنداوي بيرفض الطلبات من السيرفر (403)، فأغلب النتايج من أرشيف الإنترنت.';
 }
 async function handleMessage(p) {
   const vk = String(p.type || '');
@@ -2915,6 +3052,27 @@ const server = http.createServer(async (req, res) => {
       out.has_sources = String(out.final).indexOf('المصادر:') >= 0;
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify(out));
+    }
+    if (url.pathname === '/admin/tilawa') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const text = String(url.searchParams.get('text') || 'شغل لي تلاوة سورة يس بصوت المنشاوي');
+      const out = await tilawaReply(text, null);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ incoming: text, reply: out }));
+    }
+    if (url.pathname === '/admin/adhkar') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const text = String(url.searchParams.get('text') || 'أذكار الصباح');
+      const out = await adhkarReply(text);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ incoming: text, reply: out }));
+    }
+    if (url.pathname === '/admin/book') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const text = String(url.searchParams.get('text') || 'كتاب الأيام لطه حسين');
+      const out = await bookReply(text);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ incoming: text, reply: out }));
     }
     if (url.pathname === '/admin/tts') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
