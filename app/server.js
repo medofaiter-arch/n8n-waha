@@ -1,5 +1,6 @@
 'use strict';
 const http = require('http');
+const crypto = require('crypto');
 const { Pool } = require('pg');
 
 const PORT = Number(process.env.PORT || 10000);
@@ -81,7 +82,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v104-vision';
+const BUILD = 'v105-panelogin';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -282,6 +283,42 @@ async function rateOk() {
   } catch (e) { console.log('[rate] check failed: ' + e.message); }
   return true;
 }
+
+// ===== دخول اللوحة بكلمة سر =====
+function sha256(t) { return crypto.createHash('sha256').update(String(t) + '|raqeem-panel|').digest('hex'); }
+function cookiesOf(req) {
+  const out = {};
+  for (const part of String(req.headers.cookie || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) out[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+  }
+  return out;
+}
+async function panelAuthed(req, url) {
+  const k = String(url.searchParams.get('k') || '');
+  if (k && (!ADMIN_TOKEN || k === ADMIN_TOKEN)) return 'key';
+  const tok = cookiesOf(req).pkey || '';
+  if (!tok) return null;
+  const stored = await getSetting('panel_token', '');
+  if (stored && tok === stored) return 'cookie';
+  return null;
+}
+function authPage(mode, err) {
+  const t = mode === 'setup' ? 'اختار كلمة سر للوحة' : 'تسجيل الدخول';
+  const hint = mode === 'setup' ? 'أول مرة: اختار كلمة سر من 6 حروف على الأقل. هتتحفظ مشفرة.' : '';
+  return '<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + t + '</title>'
+    + '<style>body{font-family:system-ui,Tahoma,sans-serif;background:#0f1115;color:#e8eaed;margin:0;display:flex;min-height:100vh;align-items:center;justify-content:center}'
+    + 'form{background:#171a21;border:1px solid #232833;border-radius:14px;padding:22px;width:min(340px,88vw)}h1{font-size:18px;margin:0 0 6px}'
+    + 'p{color:#8b93a1;font-size:12px;margin:0 0 14px}input{width:100%;box-sizing:border-box;background:#0f1115;border:1px solid #2b3240;color:#fff;border-radius:9px;padding:11px;font-size:16px}'
+    + 'button{width:100%;margin-top:12px;background:#2b6cf6;color:#fff;border:0;border-radius:9px;padding:12px;font-size:15px}'
+    + '.e{color:#ff8a8a;font-size:12px;margin-top:10px;min-height:14px}</style></head><body><form onsubmit="return go(event)">'
+    + '<h1>' + t + '</h1><p>' + hint + '</p><input id="p" type="password" autocomplete="current-password" placeholder="كلمة السر" autofocus>'
+    + '<button type="submit">دخول</button><div class="e">' + (err || '') + '</div></form>'
+    + '<script>async function go(e){e.preventDefault();const p=document.getElementById("p").value;'
+    + 'const r=await fetch("/panel/' + (mode === 'setup' ? 'setup' : 'login') + '",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:p})});'
+    + 'if(r.ok){location.href="/panel";}else{document.querySelector(".e").textContent="كلمة السر غلط";}return false;}</script></body></html>';
+}
+
 function panelHtml(st, nums, logs) {
   const esc = (x) => String(x == null ? '' : x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const row = (id, name, count, last, when, blocked) => '<tr><td>' + esc(name || id) + '<div class="m">' + esc(id) + '</div></td><td>' + count + '</td><td class="l">' + esc(String(last || '').slice(0, 60)) + '<div class="m">' + esc(when || '') + '</div></td><td><button onclick="tog(\'' + esc(id) + '\')" class="' + (blocked ? 'off' : 'on') + '">' + (blocked ? 'ممنوع' : 'مسموح') + '</button></td></tr>';
@@ -3338,8 +3375,38 @@ const server = http.createServer(async (req, res) => {
       return res.end(JSON.stringify({ incoming: text, reply: out }));
     }
 
-    if (url.pathname === '/panel') {
-      if (!ok) { res.writeHead(404); return res.end('not found'); }
+    if (url.pathname === '/panel' || url.pathname === '/panel/setup' || url.pathname === '/panel/login') {
+      const ph = await getSetting('panel_hash', '');
+      if (url.pathname === '/panel/setup' || url.pathname === '/panel/login') {
+        let body = '';
+        req.on('data', (c) => { body += c; });
+        req.on('end', async () => {
+          let pw = '';
+          try { pw = String(JSON.parse(body || '{}').password || ''); } catch (e) {}
+          if (pw.length < 6) { res.writeHead(400); return res.end('{"error":"short"}'); }
+          if (url.pathname === '/panel/setup') {
+            const cur = await getSetting('panel_hash', '');
+            if (cur) { res.writeHead(409); return res.end('{"error":"already set"}'); }
+            await setSetting('panel_hash', sha256(pw));
+            const tok = crypto.randomBytes(18).toString('hex');
+            await setSetting('panel_token', tok);
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': 'pkey=' + tok + '; Path=/; Max-Age=2592000; SameSite=Lax' });
+            return res.end('{"ok":true}');
+          }
+          if (sha256(pw) !== ph) { res.writeHead(401); return res.end('{"error":"bad"}'); }
+          const tok = crypto.randomBytes(18).toString('hex');
+          await setSetting('panel_token', tok);
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': 'pkey=' + tok + '; Path=/; Max-Age=2592000; SameSite=Lax' });
+          return res.end('{"ok":true}');
+        });
+        return;
+      }
+      const who = await panelAuthed(req, url);
+      if (!who) {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        return res.end(authPage(ph ? 'login' : 'setup', ''));
+      }
+      const ok = true;
       const st = await getSettings();
       const nums = await numbersList();
       let logs = [];
