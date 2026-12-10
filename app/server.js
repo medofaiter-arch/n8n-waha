@@ -60,7 +60,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v58-pricefallback';
+const BUILD = 'v59-goldfallback';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1301,6 +1301,22 @@ async function cryptoUsd(coinId) {
   return null;
 }
 
+// سعر الأونصة بالدولار: ياهو الأول، وبعده Swissquote
+async function metalUsdOz(metal) {
+  const y = await fetchJson('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(metal) + '?interval=1d&range=1d', 9000);
+  const m = y && y.chart && y.chart.result && y.chart.result[0] && y.chart.result[0].meta;
+  const p = m && Number(m.regularMarketPrice);
+  if (p) return { usd: p, at: m.regularMarketTime ? Number(m.regularMarketTime) * 1000 : Date.now(), via: 'Yahoo Finance (' + metal + ')' };
+  console.log('[price] yahoo miss for ' + metal + ', trying swissquote');
+  const inst = metal === 'SI=F' ? 'XAG/USD' : 'XAU/USD';
+  const s = await fetchJson('https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/' + inst, 9000);
+  const row = Array.isArray(s) ? s.find((x) => x && Array.isArray(x.spreadProfilePrices) && x.spreadProfilePrices.length) : null;
+  const q = row && row.spreadProfilePrices[0];
+  const mid = q ? (Number(q.bid) + Number(q.ask)) / 2 : 0;
+  if (mid) return { usd: mid, at: row.ts ? Number(row.ts) : Date.now(), via: 'Swissquote (' + inst + ')' };
+  return null;
+}
+
 // بيرجع نص الرد لو جاب رقم لحظي، أو null لو الواجهة وقعت (ساعتها نرجع للبحث)
 async function livePrice(text, cid) {
   const n = norm(text);
@@ -1323,20 +1339,19 @@ async function livePrice(text, cid) {
   }
   if (metal) {
     const metalAr = metal === 'SI=F' ? 'الفضة' : 'الذهب';
-    const y = await fetchJson('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(metal) + '?interval=1d&range=1d', 9000);
-    const m = y && y.chart && y.chart.result && y.chart.result[0] && y.chart.result[0].meta;
-    const usdOz = m && Number(m.regularMarketPrice);
-    if (!usdOz) { console.log('[price] yahoo failed for ' + metal); return null; }
+    const mp = await metalUsdOz(metal);
+    if (!mp) { console.log('[price] all metal sources failed for ' + metal); return null; }
+    const usdOz = mp.usd;
     const er = await fetchJson('https://open.er-api.com/v6/latest/USD', 9000);
     const egp = er && er.rates && Number(er.rates.EGP);
-    const when = m.regularMarketTime ? cairoStamp(Number(m.regularMarketTime) * 1000) : now;
+    const when = cairoStamp(mp.at);
     let out = 'سعر ' + metalAr + ' دلوقتي ' + fmtNum(usdOz) + ' دولار للأونصة (سعر COMEX).';
     if (egp) {
       const g24 = usdOz / 31.1035 * egp;
       out += '\nيعني حوالي ' + fmtNum(Math.round(g24)) + ' جنيه للجرام عيار 24 و' + fmtNum(Math.round(g24 * 21 / 24)) + ' جنيه للجرام عيار 21 — تقديري من السعر العالمي، مش سعر السوق المحلي.';
     }
-    out += '\nالمصادر: Yahoo Finance (' + metal + ') آخر سعر ' + when + '، وسعر الدولار من open.er-api.com — وقت القراءة ' + now + ' بتوقيت القاهرة.';
-    await audit(cid, String(text).slice(0, 200), 'live_price', 'yahoo ' + metal);
+    out += '\nالمصادر: ' + mp.via + ' آخر سعر ' + when + '، وسعر الدولار من open.er-api.com — وقت القراءة ' + now + ' بتوقيت القاهرة.';
+    await audit(cid, String(text).slice(0, 200), 'live_price', mp.via + ' ' + metal);
     return out;
   }
   const er = await fetchJson('https://open.er-api.com/v6/latest/' + base, 9000);
