@@ -178,7 +178,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v148-lidmap';
+const BUILD = 'v150-liddisplay';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -2324,6 +2324,22 @@ async function notePerson(chatId, pushName) {
   }
   await pool.query("update people set last_seen=now(), msg_count=coalesce(msg_count,0)+1, push_name=coalesce(nullif($2,''), push_name) where wa_id=$1", [id, nm]);
 }
+async function lidToPn(lid) {
+  const digits = String(lid || '').split('@')[0].replace(/\D/g, '');
+  if (!digits) return '';
+  try { const r = await pool.query('select pn from lid_map where lid=$1', [lid]); if (r.rows[0] && r.rows[0].pn) return String(r.rows[0].pn); } catch (e) {}
+  try {
+    const j = await wahaJson('/api/' + SESSION + '/lids/' + digits);
+    const pn = (j && j.body && j.body.pn) ? String(j.body.pn).split('@')[0].replace(/\D/g, '') : '';
+    if (pn) {
+      try { await pool.query('create table if not exists lid_map (lid text primary key, pn text, updated_at timestamptz default now())'); } catch (e) {}
+      try { await pool.query('insert into lid_map (lid, pn) values ($1,$2) on conflict (lid) do update set pn=excluded.pn, updated_at=now()', [lid, pn]); } catch (e) {}
+      console.log('[lid] ' + lid + ' -> ' + pn);
+      return pn;
+    }
+  } catch (e) { console.log('[lid] lookup failed ' + lid + ' | ' + e.message); }
+  return '';
+}
 async function personLine(chatId, fallbackName) {
   const id = String(chatId || '');
   const raw = id.split('@')[0].replace(/\D/g, '');
@@ -2335,7 +2351,11 @@ async function personLine(chatId, fallbackName) {
   const waName = (ppl && ppl.push_name) ? String(ppl.push_name).trim() : '';
   const fb = String(fallbackName || '').trim();
   const name = contact || waName || fb;
-  const num = isLid ? (raw + ' (معرّف LID، مش رقم تليفون)') : ('+' + raw);
+  let num = '+' + raw;
+  if (isLid) {
+    const pn = await lidToPn(id);
+    num = pn ? ('+' + pn) : (raw + ' (رقم غير متاح)');
+  }
   const known = !!(name && norm(name) !== raw);
   const extra = [];
   if (ppl && ppl.msg_count) extra.push(ppl.msg_count + ' رسالة');
