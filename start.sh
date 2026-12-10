@@ -40,6 +40,10 @@ echo "[start] app owns Render's PORT ($APP_PORT); WAHA is pinned to internal por
     i=$((i + 1))
     sleep 5
   done
+  if [ "$i" -ge 120 ]; then
+    echo "[start] app never bound port $APP_PORT - NOT starting WAHA"
+    exit 0
+  fi
   while true; do
     echo "[start] launching WAHA on :3000"
     /entrypoint.sh
