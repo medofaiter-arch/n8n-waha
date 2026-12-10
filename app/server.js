@@ -30,8 +30,9 @@ const IDENTITY = 'السلام عليكم، أنا خالد، المساعد ا�
 
 // هويات محمد على واتساب: الرقم (@c.us) والـLID (@lid) اللي واتساب بيستخدمه في النسخ الجديدة
 const OWN_IDS = new Set([OWN]);
+if (process.env.OWN_LID) OWN_IDS.add(String(process.env.OWN_LID).trim());
 async function loadOwnIds() {
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 80; i++) {
     try {
       const r = await wahaJson('/api/sessions/' + SESSION);
       const me = (r.body && r.body.me) || {};
@@ -42,11 +43,11 @@ async function loadOwnIds() {
       if (added) console.log('[app] own ids: ' + [...OWN_IDS].join(','));
       if (me.id) return;
     } catch (e) {}
-    await new Promise((r) => setTimeout(r, 15000));
+    await new Promise((r) => setTimeout(r, 3000));
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v14-settings';
+const BUILD = 'v15-fastids';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
