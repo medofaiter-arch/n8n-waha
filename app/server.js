@@ -57,7 +57,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v51-deepsearch';
+const BUILD = 'v52-twostep';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -901,7 +901,7 @@ async function handlePending(chatId, job) {
       console.log('[auto] rate limited (12h) ' + chatId + ', staying silent');
       return;
     }
-    const body = await composeDraft(joined, true, chatId);
+    const body = await composeDraft(joined, true, chatId, { notify: true });
     if (!body) { console.log('[auto] compose empty for ' + chatId); return; }
     const label = String(chatId).endsWith('@g.us') ? 'مجموعة «' + (await groupName(chatId)) + '»' : (job.name || waLabel(chatId)) + ' (' + waLabel(chatId) + ')';
     await send(selfChatId(), '📩 من ' + label + ': «' + joined.slice(0, 300) + '»\n\nالرد اللي بعته: «' + body + '»');
@@ -1177,6 +1177,20 @@ async function gatherSources(q, maxN) {
       }
     }
   }
+  // لو ملقيناش حاجة، بنجرب السؤال زي ما هو
+  if (out.length === 0 && query !== raw) {
+    const sr = await fetchJson('https://ar.wikipedia.org/w/api.php?action=query&list=search&srsearch=' + encodeURIComponent(raw) + '&srlimit=5&format=json&utf8=1');
+    const titles = (sr && sr.query && sr.query.search || []).map((x) => x.title);
+    dbg.steps.push({ q: raw, via: 'wikipedia-ar-raw', titles: titles });
+    for (const title of titles) {
+      if (out.length >= limit) break;
+      const p = await fetchJson('https://ar.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(String(title).replace(/ /g, '_')));
+      const ex = p && String(p.extract || '').trim();
+      const u = p && p.content_urls && p.content_urls.desktop && p.content_urls.desktop.page;
+      if (!ex || !u || !relevant(ex)) continue;
+      push({ url: u, title: title, text: ex.slice(0, 2500), via: 'wikipedia-ar' });
+    }
+  }
   dbg.found = out.map((o) => ({ via: o.via, title: o.title, url: o.url, chars: o.text.length }));
   console.log('[search] sources: ' + out.length + ' for "' + query.slice(0, 50) + '"');
   return { query: query, sources: out, debug: dbg };
@@ -1209,7 +1223,7 @@ async function composeFromSource(incoming, sources, cid) {
   return out;
 }
 
-async function composeDraft(incoming, force, chatId) {
+async function composeDraft(incoming, force, chatId, opts) {
   const cid = chatId || 'admin-compose';
   if (injectionHit(incoming)) {
     await audit(cid, incoming, 'injection', 'incoming text tried to give instructions or change rules');
@@ -1228,7 +1242,11 @@ async function composeDraft(incoming, force, chatId) {
   if (out !== CANNOT_ANSWER) return out;
   // مفيش حقيقة تغطي السؤال: لو ده سؤال عن معلومة عامة (مش عن محمد) ندور على مصدر مجاني
   if (/(محمد|شريف)/.test(String(incoming))) return CANNOT_ANSWER;
-  const g = await gatherSources(incoming, 3);
+  // رسالة أولى فورية: «ببحث» — وبعدها الخلاصة في رسالة تانية
+  if (opts && opts.notify && String(cid).indexOf('@') > 0) {
+    try { await send(cid, 'ببحث دلوقتي، هبعتلك الخلاصة ومعاها المصادر أول ما ألاقيها.'); console.log('[search] interim notice sent to ' + cid); } catch (e) { console.log('[search] interim notice failed: ' + e.message); }
+  }
+  const g = await gatherSources(incoming, 8);
   if (!g.sources.length) return CANNOT_ANSWER;
   const ans = await composeFromSource(incoming, g.sources, cid);
   if (!ans) return CANNOT_ANSWER;
@@ -1669,6 +1687,15 @@ const server = http.createServer(async (req, res) => {
       const draft = await composeDraft(text, true, 'admin-compose');
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ incoming: text, draft, facts: await factsList(), status: factStatusLine(await factsList()) }));
+    }
+    if (url.pathname === '/admin/ask') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const text = String(url.searchParams.get('text') || '');
+      const chat = selfChatId();
+      const body = await composeDraft(text, true, chat, { notify: true });
+      const okSend = await send(chat, body);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ incoming: text, sent_to: chat, interim: 'ببحث دلوقتي، هبعتلك الخلاصة ومعاها المصادر أول ما ألاقيها.', final: body, sent: okSend }));
     }
     if (url.pathname === '/admin/search') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
