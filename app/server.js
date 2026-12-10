@@ -53,7 +53,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v28-audit';
+const BUILD = 'v29-watchdog';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -101,11 +101,55 @@ async function seen(waId) {
 }
 // آخر نص بعتناه لكل شات - حماية من اللفة اللانهائية لو رسالتنا رجعت كأنها داخلة
 const sentRecent = new Map();
+// ===== وقف أمان: أي خطأ أو حالة مش مفهومة بتوقف كل حاجة وتبلّغه في شات نفسه =====
+let watchdogTripped = null;
+let sendFailures = [];
+async function emergencyNotify(text) {
+  try {
+    const r = await fetch(WAHA + '/api/sendText', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY },
+      body: JSON.stringify({ session: SESSION, chatId: selfChatId(), text }),
+    });
+    console.log('[watchdog] notice ' + (r.ok ? 'sent' : 'failed ' + r.status));
+  } catch (e) { console.log('[watchdog] notice failed: ' + e.message); }
+}
+async function trip(reason) {
+  if (watchdogTripped) { console.log('[watchdog] already tripped: ' + watchdogTripped); return; }
+  watchdogTripped = String(reason);
+  try { await setSetting('paused', '1'); } catch (e) {}
+  try { await setSetting('watchdog', String(reason)); } catch (e) {}
+  console.log('[watchdog] TRIPPED: ' + reason);
+  await emergencyNotify('وقفت كل حاجة عشان مشكلة: ' + reason + '\nمش هبعت لحد حاجة لحد ما تتأكد. لو عايز ترجعني اكتب «شيل الوقف».');
+}
+async function watchdogCheck() {
+  try {
+    if (watchdogTripped) return;
+    const s2 = await wahaJson('/api/sessions/' + SESSION);
+    const st = (s2.body && s2.body.status) || 'unknown';
+    if (st !== 'WORKING') { await trip('واتساب مش شغال (الحالة: ' + st + ')'); return; }
+    await pool.query('select 1 from canned_replies limit 1');
+    await pool.query('select 1 from drafts limit 1');
+    await pool.query('select 1 from collected limit 1');
+    const now = Date.now();
+    sendFailures = sendFailures.filter((t) => now - t < 5 * 60 * 1000);
+    if (sendFailures.length >= 2) { await trip('فشل إرسال ' + sendFailures.length + ' مرات في 5 دقايق'); return; }
+    if (await getSetting('watchdog', '')) { console.log('[watchdog] previous trip still recorded: ' + (await getSetting('watchdog', ''))); }
+  } catch (e) {
+    await trip('خطأ غير متوقع في الفحص: ' + String(e.message).slice(0, 120));
+  }
+}
+
 // قاعدة صارمة: مفيش إرسال لأي شات إلا لو هو بعت فيه قبل كده. وبنمرّ على وضع المحاكاة الأول.
 async function heWroteBefore(chatId) {
   if (OWN_IDS.has(chatId)) return true;
-  const r = await pool.query('select last_me_at from chat_activity where chat_id=$1', [chatId]);
-  return !!(r.rows.length && r.rows[0].last_me_at);
+  try {
+    const r = await pool.query('select last_me_at from chat_activity where chat_id=$1', [chatId]);
+    return !!(r.rows.length && r.rows[0].last_me_at);
+  } catch (e) {
+    await trip('فحص قائمة الشاتات المسموحة فشل: ' + String(e.message).slice(0, 100));
+    return false;
+  }
 }
 async function recordOutbox(chatId, text, blocked, reason) {
   await pool.query('insert into outbox_sim (chat_id, text, blocked, reason) values ($1,$2,$3,$4)', [chatId, text, !!blocked, reason || null]).catch(() => {});
@@ -121,7 +165,10 @@ async function send(chatId, text) {
     headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY },
     body: JSON.stringify({ session: SESSION, chatId, text }),
   });
-  if (!r.ok) throw new Error('sendText ' + r.status + ' ' + (await r.text()).slice(0, 200));
+  if (!r.ok) {
+    sendFailures.push(Date.now());
+    throw new Error('sendText ' + r.status + ' ' + (await r.text()).slice(0, 200));
+  }
   sentRecent.set(chatId, { text, ts: Date.now() });
   return true;
 }
@@ -329,7 +376,7 @@ async function run(chatId) {
   console.log('[run] replied to ' + chatId);
 }
 
-const ACK = ['مش متأكد إنك قصدك', 'اللي وصلك وأنا بعيد', 'مفيش رسايل جديدة', 'تمام، بعتّه', 'تمام، مش هبعته', 'هبعت النص ده', 'الرد المقترح', 'المجموعات المعروفة', 'تمام، هرد في مجموعة', 'قفلت الرد في المجموعات', 'تمام، شغلت الرد في كل المجموعات', 'تمام، سيبتها زي ما هي', 'الرد في كل المجموعات معناه', 'فيه أكتر من مجموعة', 'مش عارف مجموعة اسمها', 'تمام، شغلت الخدمة', 'تمام، قفلت الخدمة', 'الخدمة', 'اكتب اسم الشخص', 'هبعت لـ', 'مش لاقي حد', 'لقيت أكتر من واحد', 'اتبعت لـ', 'لغيت الإرسال', 'مفيش حاجة مستنية', 'محاولة الإرسال فشلت', 'القواعد الحالية', 'مفيش قواعد مسجلة', 'مسحت كل القواعد', 'تمام، سجلت القاعدة', 'وقفت الردود', 'شغلت الردود', 'معلش، حصلت مشكلة'];
+const ACK = ['مش متأكد إنك قصدك', 'وقفت كل حاجة عشان مشكلة', 'شلت الوقف', 'اللي وصلك وأنا بعيد', 'مفيش رسايل جديدة', 'تمام، بعتّه', 'تمام، مش هبعته', 'هبعت النص ده', 'الرد المقترح', 'المجموعات المعروفة', 'تمام، هرد في مجموعة', 'قفلت الرد في المجموعات', 'تمام، شغلت الرد في كل المجموعات', 'تمام، سيبتها زي ما هي', 'الرد في كل المجموعات معناه', 'فيه أكتر من مجموعة', 'مش عارف مجموعة اسمها', 'تمام، شغلت الخدمة', 'تمام، قفلت الخدمة', 'الخدمة', 'اكتب اسم الشخص', 'هبعت لـ', 'مش لاقي حد', 'لقيت أكتر من واحد', 'اتبعت لـ', 'لغيت الإرسال', 'مفيش حاجة مستنية', 'محاولة الإرسال فشلت', 'القواعد الحالية', 'مفيش قواعد مسجلة', 'مسحت كل القواعد', 'تمام، سجلت القاعدة', 'وقفت الردود', 'شغلت الردود', 'معلش، حصلت مشكلة'];
 // بيرجع null لو الرسالة مش أمر (يعني كلام عادي)
 function parseCommand(text) {
   const t = (text || '').trim();
@@ -827,6 +874,13 @@ async function handleMessage(p) {
         if (r) { await cmdSay(chatId, r); return; }
       }
     }
+    if (/^(شيل الوقف|الغاء الوقف|إلغاء الوقف|شغل تاني)$/.test(norm(text))) {
+      watchdogTripped = null;
+      await setSetting('watchdog', '');
+      await setSetting('paused', '0');
+      await cmdSay(chatId, 'شلت الوقف. رجعت شغال.');
+      return;
+    }
     if ((await getSetting('mode', 'collect')) === 'collect') {
       const nd = norm(text);
       if (/^(ملخص|الملخص|ملخص الرسايل|ايه اللي فات|إيه اللي فات|مين كتب|اللي فات)$/.test(nd)) {
@@ -1009,6 +1063,15 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify(info));
     }
+    if (url.pathname === '/admin/watchdog') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      if (req.method === 'POST') {
+        if (url.searchParams.get('clear') === '1') { watchdogTripped = null; await setSetting('watchdog', ''); await setSetting('paused', '0'); }
+        if (url.searchParams.get('test') === '1') await trip('اختبار وقف أمان (تجربة مقصودة)');
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ tripped: watchdogTripped, paused: await getSetting('paused', '0'), stored: await getSetting('watchdog', '') }));
+    }
     if (url.pathname === '/admin/mode') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       if (req.method === 'POST') {
@@ -1174,6 +1237,8 @@ init()
     getSetting('cover', '0').then((b) => console.log('[app] cover mode: ' + b + ' | activity window ' + Math.round(WINDOW_MS / 1000) + 's')).catch(() => {});
     setInterval(() => { coverTick(); }, 30000);
     setInterval(() => { scheduledTick().catch((e) => console.error('[sched]', e.message)); }, 30000);
+    setInterval(() => { watchdogCheck().catch((e) => console.error('[watchdog]', e.message)); }, 30000);
+    getSetting('watchdog', '').then((w) => { if (w) { watchdogTripped = w; console.log('[watchdog] still tripped from before: ' + w); } }).catch(() => {});
     // Render بيوقف الخدمة بعد 15 دقيقة من غير ترافيك داخل، وكرون GitHub مش مضمون.
     // بنضرب healthz بنفسنا كل 10 دقايق عشان الخدمة تفضل صاحية (750 ساعة في الشهر = خدمة واحدة شغالة).
     const SELF_URL = process.env.SELF_URL || 'https://raqeem-wa.onrender.com/healthz';
