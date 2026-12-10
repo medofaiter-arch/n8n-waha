@@ -541,7 +541,9 @@ async function composeDraft(incoming, force, chatId, opts) {
   const out = await composeDraftRaw(incoming, force, chatId, opts);
   const cid = chatId || 'admin-compose';
   if (opts && opts.nostyle) return out;
-  return await finalizeReply(cid, incoming, out, async () => await composeDraftRaw(incoming, force, chatId, Object.assign({}, opts || {}, { nostyle: true })));
+  const tc = await toneClassify(incoming).catch(() => null);
+  const hint = { zeroEmoji: !!(tc && tc.zero_emoji) };
+  return await finalizeReply(cid, incoming, out, async () => await composeDraftRaw(incoming, force, chatId, Object.assign({}, opts || {}, { nostyle: true })), hint);
 }
 async function composeDraftRaw(incoming, force, chatId, opts) {
   const cid = chatId || 'admin-compose';
@@ -595,9 +597,15 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
   // رسالة إيموجي بس: مفيش حروف ولا أرقام بعد التنظيف، فبتتحسب كلام اجتماعي ويترد عليها
   const emojiInfo = emojiScan(incoming);
   const emojiOnly = emojiInfo.emojiOnly;
-  if (isSocialMsg(nIn) || emojiOnly) {
+  const toneCue = emojiInfo.count > 0 || TONE_CUE.test(nIn);
+  const explicitSearch = SEARCHISH.test(nIn) || EXPLICIT_SEARCH.test(nIn);
+  let tc = null;
+  try { tc = await toneClassify(incoming); } catch (e) { tc = null; }
+  const modelSocial = !!(tc && !tc.needs_search && tc.tone !== 'سؤال_معلومات');
+  const zeroHint = !!(tc && tc.zero_emoji);
+  if (isSocialMsg(nIn) || emojiOnly || modelSocial || (toneCue && !explicitSearch)) {
     const sHint = stylePrompt(await styleRules(cid));
-    const social = polishEmoji(await askGemini(cid, incoming, 'auto', sHint), incoming);
+    const social = zeroHint ? stripAllEmoji(await askGemini(cid, incoming, 'auto', sHint)) : polishEmoji(await askGemini(cid, incoming, 'auto', sHint), incoming);
     if (social) {
       try {
         const last = (await pool.query('select role, content from messages where chat_id=$1 order by id desc limit 1', [cid])).rows[0];
