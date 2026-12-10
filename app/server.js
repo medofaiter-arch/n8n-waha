@@ -53,7 +53,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v27-collect';
+const BUILD = 'v28-audit';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -760,6 +760,7 @@ async function handleGroupMessage(p, chatId, text, fromMe) {
 async function handleMessage(p) {
   const chatId = p.from, text = (p.body || '').trim(), waId = p.id, fromMe = !!p.fromMe, source = p.source;
   if (!chatId || !waId) return;
+  if (!fromMe && blockedChat(chatId)) { console.log('[blocked] inbound from blocklisted number ignored: ' + chatId); return; }
   if (!(await seen(waId))) return;
   if (chatId.endsWith('@g.us')) { await handleGroupMessage(p, chatId, text, fromMe).catch((e) => console.error('[group]', e.message)); return; }
   const pushName = p.pushName || (p._data && (p._data.pushName || p._data.notify)) || '';
@@ -1098,6 +1099,11 @@ const server = http.createServer(async (req, res) => {
       const path = String(spec.path || '');
       if (!path.startsWith('/api/')) { res.writeHead(400); return res.end('{"error":"path must start with /api/"}'); }
       const method = String(spec.method || 'GET').toUpperCase();
+      if (method !== 'GET' || /send|start|stop|logout|delete|post|put/i.test(path)) {
+        console.log('[waha-proxy] refused ' + method + ' ' + path);
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        return res.end('{"error":"proxy is read-only; sending is only through the gated send()"}');
+      }
       const r = await fetch(WAHA + path, {
         method,
         headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY },
