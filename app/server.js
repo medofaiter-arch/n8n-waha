@@ -877,13 +877,45 @@ async function stemsReply(chatId, buf, name) {
 
 const WARM_BANNED_RE = /[\u{1F642}\u{1F643}\u{1F644}\u{1F612}\u{1F44D}]/gu;
 function hasEmojiNow(t) { return /\p{Extended_Pictographic}/u.test(String(t || '')); }
-function emojiFix(t) {
-  let out = String(t == null ? '' : t).replace(WARM_BANNED_RE, '');
-  if (!hasEmojiNow(out)) {
-    const sad = /(توفي|وفاة|مات|توفيت|عزاء|تعزية|ربنا يرحمه|حزين|زعلان|مصيبة|فقدت|مرض|تعبان)/.test(out);
-    out = out.trim() + (sad ? ' 💔' : ' 👌');
-  }
-  return out.replace(/\s+$/g, '').replace(/[ ]{2,}/g, ' ');
+const EMOJI_WARM_BAN = '🙂🙃🙄😒👍';
+const EMOJI_SAD_RE = /(توفي|وفاة|مات|توفيت|عزاء|تعزية|ربنا يرحمه|حزين|زعلان|مصيبة|فقدت|مرض|تعبان|اعتذار|اسف|آسف|زعل)/;
+function lastEmojiOf(t) { const m = String(t || '').match(/\p{Extended_Pictographic}/gu); return m ? m[m.length - 1] : ''; }
+async function pickEmojiFor(text, avoid) {
+  if (!GEMINI_KEY) return '';
+  try {
+    const sys = [
+      'اختار إيموجي واحد مناسب لنبرة الرد ده، وارجع الإيموجي نفسه بس من غير أي كلام.',
+      'لو الرد مفيهوش نبرة تحتاج إيموجي (خبر وحش، عزاء، مرض، اعتذار، استعجال) ارجع كلمة NONE.',
+      'ممنوع تمامًا: ' + EMOJI_WARM_BAN + (avoid ? (' وممنوع كمان ' + avoid) : '') + '.',
+      'ممنوع إيموجي أحدث من Emoji 12.',
+    ].join(' ');
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: String(text).slice(0, 600) }] }], generationConfig: { maxOutputTokens: 12, temperature: 0.9 } }),
+      signal: AbortSignal.timeout(4500),
+    });
+    const j = await r.json().catch(() => ({}));
+    const out = cleanModelText(j).trim();
+    if (!out || /^NONE/i.test(out)) { console.log('[emoji] picker said none status=' + r.status); return ''; }
+    const e = out.match(/\p{Extended_Pictographic}/u);
+    return e ? e[0] : '';
+  } catch (e) { console.log('[emoji] picker failed: ' + e.message); return ''; }
+}
+async function emojiFix(chatId, t) {
+  let out = String(t == null ? '' : t).replace(WARM_BANNED_RE, '').replace(/[ ]{2,}/g, ' ').replace(/\s+$/, '');
+  const key = 'lastemoji:' + String(chatId || '');
+  let avoid = '';
+  try { avoid = await getSetting(key, '') || ''; } catch (e) {}
+  const had = lastEmojiOf(out);
+  if (had && had !== avoid) { try { await setSetting(key, had); } catch (e) {} return out; }
+  if (!had && EMOJI_SAD_RE.test(out)) { console.log('[emoji] sad tone, left bare chat=' + chatId); return out; }
+  const e = await pickEmojiFor(out, avoid);
+  if (!e) return out;
+  if (e === avoid) { console.log('[emoji] repeat blocked ' + e + ' chat=' + chatId); return out; }
+  try { await setSetting(key, e); } catch (err) {}
+  if (had) out = out.replace(new RegExp(had + '\s*$', 'u'), '').trim();
+  return (out + ' ' + e).trim();
 }
 async function reactTo(chatId, messageId, reaction) {
   if (!messageId || !reaction) return false;
@@ -918,7 +950,7 @@ async function send(chatId, text) {
   if (S2.kill === '1' && !isConsole(chatId)) { await recordOutbox(chatId, text, true, 'kill switch'); await audit(chatId, text, 'blocked', 'kill switch'); console.log('[kill] all replies stopped by panel switch'); return false; }
   if (extraBlocked(chatId)) { await recordOutbox(chatId, text, true, 'blocked from panel'); await audit(chatId, text, 'blocked', 'blocked from panel'); console.log('[blocked] panel blocklist refused send to ' + chatId); return false; }
   if (!(await rateOk())) { await recordOutbox(chatId, text, true, 'rate cap'); await audit(chatId, text, 'blocked', 'rate cap'); return false; }
-  text = emojiFix(text);
+  text = await emojiFix(chatId, text);
   if (S2.prefix_on === '1' && S2.prefix_text && !String(text).startsWith(S2.prefix_text)) text = S2.prefix_text + '\n' + text;
   if (S2.typing === '1') await typingOn(chatId);
   await humanDelay(text);
