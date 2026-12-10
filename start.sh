@@ -11,6 +11,19 @@ else
   echo "[start] WARNING: /etc/secrets/app.env not found"
 fi
 
+# WAHA keeps the WhatsApp session (Baileys creds + keys) on local disk by
+# default, and Render wipes the filesystem on every deploy, restart and
+# spin-down - which would cost a fresh QR scan each time. Point WAHA's session
+# store at Postgres so the session survives all three.
+if [ -z "${WHATSAPP_SESSIONS_POSTGRESQL_URL:-}" ] && [ -n "${DATABASE_URL:-}" ]; then
+  export WHATSAPP_SESSIONS_POSTGRESQL_URL="$DATABASE_URL"
+fi
+if [ -n "${WHATSAPP_SESSIONS_POSTGRESQL_URL:-}" ]; then
+  echo "[start] WAHA session storage: postgres $(printf '%s' "$WHATSAPP_SESSIONS_POSTGRESQL_URL" | sed -E 's#//[^@]*@#//***@#')"
+else
+  echo "[start] WAHA session storage: LOCAL FILES - session lost on every restart"
+fi
+
 export APP_PORT="${PORT:-10000}"
 echo "[start] node $(node -v 2>&1) | npm $(npm -v 2>&1)"
 echo "[start] app owns Render's PORT ($APP_PORT); WAHA is pinned to internal port 3000"
