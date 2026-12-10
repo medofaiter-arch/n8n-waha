@@ -178,7 +178,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v138-name-urgent';
+const BUILD = 'v139-master';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -2251,6 +2251,78 @@ async function collectOnly(chatId, job, joined) {
   const name = String(chatId).endsWith('@g.us') ? 'مجموعة «' + (await groupName(chatId)) + '»' : (job.name || waLabel(chatId));
   await pool.query('insert into collected (chat_id, chat_name, incoming) values ($1,$2,$3)', [chatId, name, joined]);
   console.log('[collect] stored from ' + chatId + ' (nothing sent)');
+}
+// ===== v139: مفتاح رئيسي واحد + تقرير العودة =====
+const MASTER_ON_RE = /^(?:شغل|فعل|اشتغل)$/;
+const MASTER_OFF_RE = /^(?:وقف|اقفل|قفل|بطل)$/;
+function masterWord(t) {
+  const n = norm(t);
+  if (MASTER_ON_RE.test(n)) return 'on';
+  if (MASTER_OFF_RE.test(n)) return 'off';
+  return '';
+}
+async function masterState() {
+  return { master: await getSetting('master', '0'), cover: await getSetting('cover', '0'), autoreply: await getSetting('autoreply', '0'), mode: await getSetting('mode', 'collect'), kill: (await getSettings()).kill };
+}
+async function applyMaster(on) {
+  const before = await masterState();
+  if (on) {
+    await setSetting('master', '1');
+    await setSetting('cover', '1');
+    await setSetting('autoreply', '1');
+    await setSetting('mode', 'canned');
+    await setSetting('kill', '0');
+  } else {
+    await setSetting('master', '0');
+    await setSetting('cover', '0');
+    await setSetting('autoreply', '0');
+    await setSetting('mode', 'collect');
+    await setSetting('kill', '1');
+    pendingChats.clear();
+  }
+  const after = await masterState();
+  await audit(selfChatId(), 'master ' + (on ? 'on' : 'off'), 'master_switch', JSON.stringify(before) + ' -> ' + JSON.stringify(after)).catch(() => {});
+  console.log('[master] ' + (on ? 'ON' : 'OFF') + ' | ' + JSON.stringify(after));
+  return after;
+}
+async function returnReport(dry) {
+  const rows = (await pool.query('select chat_id, chat_name, incoming, at from collected where digested=false order by at')).rows;
+  const since = String(await getSetting('report_since', ''));
+  const sentRows = (await pool.query("select chat_id, text, created_at from audit_log where kind='sent' and ($1 = '' or created_at > $1::timestamptz) order by id desc limit 200", [since])).rows
+    .filter((r) => !OWN_IDS.has(String(r.chat_id)) && !String(r.chat_id).endsWith('@g.us'));
+  const pendDrafts = (await pool.query("select count(*)::int as n from drafts where status='pending'")).rows[0].n;
+  const pendSends = (await pool.query('select count(*)::int as n from pending_sends')).rows[0].n;
+  const byChat = new Map();
+  for (const r of rows) { const k = r.chat_id; if (!byChat.has(k)) byChat.set(k, { name: r.chat_name, items: [] }); byChat.get(k).items.push(r); }
+  const parts = [];
+  if (rows.length) {
+    const lines = [];
+    let i = 0;
+    for (const [cid, g] of byChat) {
+      i++;
+      const last = g.items[g.items.length - 1];
+      const when = new Date(last.at).toLocaleTimeString('ar-EG', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' });
+      lines.push(i + ') ' + g.name + ' — ' + g.items.length + ' رسالة، آخرها ' + when + ':\n' + g.items.map((x) => '«' + x.incoming + '»').join(' '));
+    }
+    parts.push('📥 *' + rows.length + ' رسالة من ' + byChat.size + ' حد*');
+    parts.push(lines.join('\n'));
+  }
+  if (sentRows.length) {
+    const sl = sentRows.slice(0, 10).map((r) => '• ' + waLabel(r.chat_id) + ': «' + String(r.text).replace(/\n/g, ' ').slice(0, 120) + '»');
+    parts.push('📤 *ردود اتبعتت وانت غايب (' + sentRows.length + ')*');
+    parts.push(sl.join('\n'));
+  }
+  const waiting = [];
+  if (pendDrafts) waiting.push(pendDrafts + ' مسودة رد مستنية موافقتك');
+  if (pendSends) waiting.push(pendSends + ' رسالة لرقم معين مستنية «أيوه» منك');
+  if (waiting.length) { parts.push('⏳ *مستني قرارك*'); parts.push(waiting.map((x) => '• ' + x).join('\n')); }
+  if (!parts.length) return '';
+  const body = '*ملخص غيابك*\n\n' + parts.join('\n\n');
+  if (!dry) {
+    await pool.query('update collected set digested=true where digested=false').catch(() => {});
+    await setSetting('report_since', new Date().toISOString());
+  }
+  return body;
 }
 async function digest() {
   const rows = (await pool.query('select chat_id, chat_name, incoming, at from collected where digested=false order by at')).rows;
