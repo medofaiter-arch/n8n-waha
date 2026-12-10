@@ -82,7 +82,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v107-sticker';
+const BUILD = 'v108-tools';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -440,6 +440,78 @@ async function fetchMediaBuffer(p) {
     } catch (e) { console.log('[media] fetch failed: ' + e.message); }
   }
   return null;
+}
+
+
+// ===== الدولار والذهب =====
+async function fxReply() {
+  const out = {};
+  try {
+    const r = await fetch('https://open.er-api.com/v6/latest/USD');
+    const j = await r.json();
+    const e = j && j.rates && j.rates.EGP;
+    if (e) out.usd = { egp: e, at: (j.time_last_update_utc || '').slice(0, 25) };
+  } catch (e) { console.log('[fx] er-api failed: ' + e.message); }
+  try {
+    const r = await fetch('https://api.gold-api.com/price/XAU');
+    const j = await r.json();
+    if (j && j.price) out.goldUsdOz = j.price;
+  } catch (e) { console.log('[fx] gold failed: ' + e.message); }
+  if (!out.usd) return null;
+  const lines = ['دولار النهاردة: ' + out.usd.egp.toFixed(2) + ' جنيه'];
+  if (out.goldUsdOz && out.usd.egp) {
+    const gram24 = (out.goldUsdOz / 31.1035) * out.usd.egp;
+    lines.push('الذهب عالميًا: ' + out.goldUsdOz.toFixed(0) + ' دولار/أونصة');
+    lines.push('تقدير الجرام في مصر: عيار 24 ≈ ' + Math.round(gram24) + ' ج، عيار 21 ≈ ' + Math.round(gram24 * 21 / 24) + ' ج، عيار 18 ≈ ' + Math.round(gram24 * 18 / 24) + ' ج');
+  }
+  lines.push('المصدر: open.er-api.com + api.gold-api.com — ' + new Date().toISOString().slice(11, 16) + ' UTC');
+  return lines.join('\n');
+}
+// ===== معاينة لينك =====
+async function linkPreview(url) {
+  try {
+    const r = await fetch('https://api.microlink.io/?url=' + encodeURIComponent(url));
+    const j = await r.json().catch(() => ({}));
+    const d = j && j.data;
+    if (d) return { title: d.title, desc: d.description, img: d.image && d.image.url, site: d.publisher || d.url };
+  } catch (e) { console.log('[link] microlink failed: ' + e.message); }
+  return null;
+}
+function shotUrl(url) { return 'https://image.thum.io/get/width/900/crop/1400/' + url; }
+// ===== تذكيرات =====
+async function ensureReminders() {
+  await pool.query('create table if not exists reminders (id serial primary key, chat_id text not null, text text not null, due_at timestamptz not null, sent boolean default false, created_at timestamptz default now())').catch((e) => console.log('[remind] table: ' + e.message));
+}
+function parseReminder(text) {
+  const n = norm(text);
+  if (!/(فكرني|ذكرني|افتكرني)/.test(n)) return null;
+  const m = n.match(/(بعد|في|خلال)\s+(\d+)\s*(دقيقه|دقايق|دقيقتين|ساعه|ساعات|ساعتين|يوم|ايام|يومين|اسبوع)/);
+  if (!m) return null;
+  let n2 = Number(m[2]);
+  const unit = m[3];
+  if (/دقيقتين/.test(unit)) n2 = 2;
+  if (/ساعتين/.test(unit)) n2 = 2;
+  if (/يومين/.test(unit)) n2 = 2;
+  let ms = 0;
+  if (/دقيق/.test(unit)) ms = n2 * 60000;
+  else if (/ساع/.test(unit)) ms = n2 * 3600000;
+  else if (/يوم/.test(unit)) ms = n2 * 86400000;
+  else if (/اسبوع/.test(unit)) ms = n2 * 7 * 86400000;
+  if (!ms) return null;
+  let what = String(text).replace(/^[^ ]*\s*/, '');
+  const idx = n.search(/(بعد|في|خلال)\s+\d+/);
+  if (idx >= 0) what = n.slice(idx).replace(/(بعد|في|خلال)\s+\d+\s*\S+/, '').trim();
+  return { ms, what: what || 'التذكير', unit, n: n2 };
+}
+async function reminderTick() {
+  try {
+    const r = await pool.query('select id, chat_id, text from reminders where sent=false and due_at <= now() order by id limit 10');
+    for (const row of r.rows) {
+      await send(row.chat_id, '⏰ تذكير: ' + row.text).catch((e) => console.log('[remind] send failed: ' + e.message));
+      await pool.query('update reminders set sent=true where id=$1', [row.id]);
+      console.log('[remind] fired #' + row.id + ' ' + row.chat_id);
+    }
+  } catch (e) { console.log('[remind] tick failed: ' + e.message); }
 }
 
 async function send(chatId, text) {
@@ -2434,6 +2506,18 @@ async function composeDraft(incoming, force, chatId, opts) {
     console.log('[draft] injection attempt blocked chat=' + cid + ' | ' + String(incoming).slice(0, 80).replace(/\n/g, ' '));
     return CANNOT_ANSWER;
   }
+  // تذكيرات من كلام طبيعي
+  const rem = parseReminder(incoming);
+  if (rem && rem.ms > 0 && rem.ms < 32 * 86400000) {
+    try {
+      await ensureReminders();
+      const due = new Date(Date.now() + rem.ms);
+      await pool.query('insert into reminders (chat_id, text, due_at) values ($1,$2,$3)', [cid, rem.what.slice(0, 200), due]);
+      await audit(cid, rem.what.slice(0, 100), 'reminder', 'due ' + due.toISOString());
+      console.log('[remind] scheduled ' + cid + ' in ' + Math.round(rem.ms / 60000) + 'm');
+      return 'تمام، هفكّرك بعد ' + rem.n + ' ' + rem.unit.replace('ه', 'ة') + ' بإن: ' + rem.what.slice(0, 80) + ' ⏰';
+    } catch (e) { console.log('[remind] schedule failed: ' + e.message); }
+  }
   // تلاوة / أذكار / كتب: مصادر مباشرة قبل أي بحث
   try {
     const F = await getSettings();
@@ -2894,6 +2978,15 @@ async function handleMessage(p) {
         if (d) { p.body = '[صورة] ' + d; await audit(p.from || 'image', d.slice(0, 200), 'image_in', 'vision ' + m.buf.length + ' bytes'); console.log('[vision] image ok chat=' + p.from + ' | ' + d.slice(0, 80)); }
       }
     } catch (e) { console.log('[vision] image failed: ' + e.message); }
+  }
+  if (!p.body && vk === 'video') {
+    try {
+      const m = await fetchMediaBuffer(p);
+      if (m && m.buf.length < 18 * 1024 * 1024) {
+        const d = await visionOn(m.buf, m.type || 'video/mp4', 'لخّص الفيديو ده في نقاط قصيرة، واكتب أي كلام مسموع أو مكتوب فيه. لو مش واضح قول كده.');
+        if (d) { p.body = '[فيديو] ' + d; await audit(p.from || 'video', d.slice(0, 200), 'video_in', 'vision ' + m.buf.length + ' bytes'); console.log('[vision] video ok chat=' + p.from); }
+      } else if (m) { p.body = '[فيديو] الفيديو كبير (' + Math.round(m.buf.length / 1048576) + 'MB) ومش هينفع أفرّغه هنا.'; }
+    } catch (e) { console.log('[vision] video failed: ' + e.message); }
   }
   if (!p.body && (vk === 'ptt' || vk === 'audio' || vk === 'voice')) {
     try {
@@ -3482,6 +3575,47 @@ const server = http.createServer(async (req, res) => {
 
 
 
+
+    if (url.pathname === '/admin/fx') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const t = await fxReply();
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ text: t }));
+    }
+    if (url.pathname === '/admin/link') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const u = String(url.searchParams.get('url') || 'https://www.google.com');
+      const pv = await linkPreview(u);
+      const shot = shotUrl(u);
+      let sent = null;
+      if (url.searchParams.get('send') === '1') sent = await sendFileUrl(selfChatId(), shot, 'link.jpg', 'image/jpeg', (pv && pv.title) || u);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ url: u, preview: pv, shot, sent }));
+    }
+    if (url.pathname === '/admin/imagine') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const q = String(url.searchParams.get('q') || 'قمر فوق القاهرة');
+      const u = 'https://image.pollinations.ai/prompt/' + encodeURIComponent(q) + '?width=768&height=768&nologo=true';
+      let sent = null;
+      if (url.searchParams.get('send') === '1') sent = await sendFileUrl(selfChatId(), u, 'image.jpg', 'image/jpeg', q);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ q, url: u, sent }));
+    }
+    if (url.pathname === '/admin/remind') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const t = String(url.searchParams.get('text') || 'فكرني بعد 5 دقايق أشرب ميه');
+      const p2 = parseReminder(t);
+      let saved = false;
+      if (p2) { await ensureReminders(); const due = new Date(Date.now() + p2.ms); await pool.query('insert into reminders (chat_id, text, due_at) values ($1,$2,$3)', [selfChatId(), p2.what, due]); saved = true; }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ text: t, parsed: p2, saved }));
+    }
+    if (url.pathname === '/admin/reminders') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const r = await pool.query('select id, chat_id, text, due_at, sent from reminders order by id desc limit 20').catch(() => ({ rows: [] }));
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ rows: r.rows }));
+    }
     if (url.pathname === '/admin/sticker') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const chat = String(url.searchParams.get('chat') || selfChatId());
@@ -3726,6 +3860,8 @@ init()
     getSetting('cover', '0').then((b) => console.log('[app] cover mode: ' + b + ' | activity window ' + Math.round(WINDOW_MS / 1000) + 's')).catch(() => {});
     setInterval(() => { coverTick(); }, 30000);
     setInterval(() => { prayerTick().catch((e) => console.error('[prayer]', e.message)); }, 60000);
+    setInterval(() => { reminderTick().catch((e) => console.error('[remind]', e.message)); }, 30000);
+    ensureReminders().catch(() => {});
     setInterval(() => { scheduledTick().catch((e) => console.error('[sched]', e.message)); }, 30000);
     setInterval(() => { watchdogCheck().catch((e) => console.error('[watchdog]', e.message)); }, 30000);
     getSetting('watchdog', '').then((w) => { if (w) { watchdogTripped = w; console.log('[watchdog] still tripped from before: ' + w); } }).catch(() => {});
