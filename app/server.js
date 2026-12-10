@@ -56,7 +56,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v42-autoreply';
+const BUILD = 'v43-autocmd';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -527,8 +527,8 @@ function parseCommand(text) {
   if (schM) return { kind: 'schedule', name: schM[1].trim(), when: schM[2] || '', clock: schM[3], arg: schM[4].trim() };
   const gAll = /^(?:رد علي|رد في|شغل|فعّل|غطي)\s*(?:ال)?(?:مجموعات|جروبات|جروپات)$/.test(nt) || /^(?:رد علي المجموعات|كل المجموعات)$/.test(nt);
   if (gAll) return { kind: 'group_on', arg: 'all' };
-  if (/^(?:فعّل|فعل|شغل|شغّل|ابدأ)\s+(?:ال)?(?:رد\s+)?(?:تلقائي|تلقائى|آلي|الي|بعد\s+الغياب)$/.test(nt)) return { kind: 'auto_on' };
-  if (/^(?:اقفل|قفل|وقف|بطّل|بطل|الغي)\s+(?:ال)?(?:رد\s+)?(?:تلقائي|تلقائى|آلي|الي|بعد\s+الغياب)$/.test(nt)) return { kind: 'auto_off' };
+  if (/^(?:فعّل|فعل|شغل|شغّل|ابدأ)\s+(?:ال)?(?:رد\s+)?(?:ال)?(?:تلقائي|تلقائى|آلي|الي|بعد\s+الغياب)$/.test(nt)) return { kind: 'auto_on' };
+  if (/^(?:اقفل|قفل|وقف|بطّل|بطل|الغي)\s+(?:ال)?(?:رد\s+)?(?:ال)?(?:تلقائي|تلقائى|آلي|الي|بعد\s+الغياب)$/.test(nt)) return { kind: 'auto_off' };
   if (/^(?:اقفله|قفله|وقفه|بطله|الغيه)$/.test(nt)) return { kind: 'auto_off' };
   const gOff = /^(?:اقفل|قفل|وقف|بطّل|بطل)\s*(?:ال)?(?:مجموعات|جروبات)$/.test(nt);
   if (gOff) return { kind: 'group_off' };
