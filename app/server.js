@@ -165,7 +165,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v124-local-tools';
+const BUILD = 'v125-wa-format';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -2176,6 +2176,15 @@ function cleanSnippet(t) {
   const out = parts.slice(0, 3).join(' ');
   return (out || s.slice(0, 240)).trim();
 }
+function waFormat(t) {
+  return String(t || '')
+    .replace(/^\s{0,3}#{1,6}\s*/gm, '')
+    .replace(/\*\*(.+?)\*\*/g, '*$1*')
+    .replace(/^\s*[-*]\s+/gm, '• ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
 async function composeFromSource(incoming, sources, cid) {
   const list = Array.isArray(sources) ? sources : [sources];
   if (!list.length) return null;
@@ -2191,6 +2200,7 @@ async function composeFromSource(incoming, sources, cid) {
     'لو مفيش مصدر فيهم بيجاوب على السؤال فعلاً، اكتب بالحرف: «' + CANNOT_ANSWER + '».',
     'متكتبش لينكات ولا أرقام مصادر في وسط الكلام — المصادر بتتضاف في الآخر.',
     'متتكلمش عن محمد.',
+    'تنسيق واتساب بس: *عريض* لسطر العنوان، ونقاط بتبدأ بـ•. ممنوع # أو ** أو أي ماركداون.',
   ].join('\n');
   const gres = await geminiCall(sys, 'السؤال: ' + String(incoming) + '\n\n' + blocks, 3000, 'compose');
   let out = fixArabicSpacing(fixScript(String(gres.text || '').trim()));
@@ -2199,7 +2209,7 @@ async function composeFromSource(incoming, sources, cid) {
   if (out.includes('مش متأكد')) { console.log('[search] model says sources do not answer chat=' + cid); return null; }
   const pM = out.match(PROMISE_RE), nM = out.match(/\d{7,}/), bM = out.match(OUT_BAD_RE);
   if (pM || nM || bM) { console.log('[search] unsafe web answer chat=' + cid + ' hit=' + (pM ? 'promise:' + pM[0] : nM ? 'longnum:' + nM[0] : 'bad:' + bM[0])); return null; }
-  return out;
+  return waFormat(out);
 }
 
 // ===== أخبار وأبحاث =====
