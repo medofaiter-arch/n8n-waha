@@ -60,7 +60,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v77-researchnotes';
+const BUILD = 'v79-shortlinks';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1485,6 +1485,16 @@ async function answerFromNotes(question, notes, addition) {
   if (PROMISE_RE.test(out) || OUT_BAD_RE.test(out)) return null;
   return out;
 }
+function srcName(x) { const t = String(x.title || '').trim(); if (!t) return hostOf(x.url); return t.length > 45 ? t.slice(0, 45) + '…' : t; }
+function shortDM(when) { const d = dateOf(when); if (!d) return ''; const dt = new Date(d); return dt.getDate() + '/' + (dt.getMonth() + 1); }
+function shortSources(sources) {
+  return (sources || []).map((x, i) => (i + 1) + '. ' + srcName(x) + ' — ' + hostOf(x.url) + (x.when ? ' — ' + shortDM(x.when) : '') + (x.weak ? ' (مصدر ضعيف)' : '')).join('\n');
+}
+function wantsLinks(t) { return /(لينك|لينكات|روابط|المصادر كامله|المصادر كامله|ابعت المصادر|ابعت لينكات)/.test(norm(t)); }
+function pickedIndexes(t) {
+  const n = String(t).replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660));
+  return (n.match(/\d+/g) || []).map(Number).filter((x) => x >= 1 && x <= 12);
+}
 function notesSourceLines(notes) {
   let arr = [];
   try { arr = Array.isArray(notes.sources) ? notes.sources : JSON.parse(notes.sources || '[]'); } catch (e) { arr = []; }
@@ -1533,16 +1543,16 @@ async function fetchText(url, ms) {
 function looksLikeNewsQ(t) { const n = norm(t); return /(اخبار|اخر اخبار|خبر|الاخبار|ايه اللي حصل|تطورات|مستجدات)/.test(n); }
 function looksLikeResearchQ(t) { const n = norm(t); return /(ابحاث|بحث علمي|دراسه|دراسات|ورقه بحثيه|اوراق بحثيه|research|paper)/.test(n); }
 function shortDate(x) { const d = new Date(x); if (isNaN(d.getTime())) return ''; return new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', day: '2-digit', month: '2-digit', year: 'numeric' }).format(d); }
-async function newsReply(text) {
+async function newsReply(text, cid) {
   const q = String(text).replace(/^(?:اخر|آخر)\s+اخبار\s*/i, '').replace(/النهارده|اليوم|الاسبوع ده|الأسبوع ده|الشهر ده/g, '').trim() || String(text);
   const days = /(الشهر|شهر)/.test(norm(text)) ? 30 : 7;
   let list = [];
   if (TAVILY_KEY) {
     try {
-      const r = await fetch('https://api.tavily.com/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key: TAVILY_KEY, query: String(text), topic: 'news', days: days, search_depth: 'advanced', include_raw_content: false, max_results: 8 }) });
+      const r = await fetch('https://api.tavily.com/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key: TAVILY_KEY, query: String(text), topic: 'news', days: days, search_depth: 'advanced', include_raw_content: true, max_results: 8 }) });
       if (r.ok) {
         const j = await r.json();
-        list = (j.results || []).map((x) => ({ title: String(x.title || ''), url: String(x.url || ''), when: String(x.published_date || x.published || ''), src: String((x.url || '').replace(/^https?:\/\//, '').split('/')[0].replace(/^www\./, '')) })).filter((x) => x.url);
+        list = (j.results || []).map((x) => ({ title: String(x.title || ''), url: String(x.url || ''), when: String(x.published_date || x.published || ''), src: String((x.url || '').replace(/^https?:\/\//, '').split('/')[0].replace(/^www\./, '')), text: String(x.raw_content || x.content || '').slice(0, 5000) })).filter((x) => x.url);
       } else console.log('[news] tavily http ' + r.status);
     } catch (e) { console.log('[news] tavily failed: ' + e.message); }
   }
@@ -1556,7 +1566,7 @@ async function newsReply(text) {
         const l = g(/<link>([\s\S]*?)<\/link>/);
         const pd = g(/<pubDate>([\s\S]*?)<\/pubDate>/);
         const src = g(/<source[^>]*>([\s\S]*?)<\/source>/);
-        return { title: t, url: l, when: pd, src: src || 'Google News' };
+        return { title: t, url: l, when: pd, src: src || 'Google News', text: '' };
       }).filter((x) => x.title && x.url);
     }
   }
@@ -1572,9 +1582,15 @@ async function newsReply(text) {
   list.sort((a, b) => b.score - a.score);
   console.log('[news] ranked: ' + list.slice(0, 6).map((x) => x.src + '=' + x.score + (x.weak ? '(weak)' : '')).join(', '));
   const now = cairoStamp(Date.now());
-  const lines = list.slice(0, 6).map((x, i) => (i + 1) + ') ' + x.title + '\n   ' + (x.src || '') + (x.when ? ' — ' + shortDate(x.when) : '') + (x.weak ? ' — مصدر ضعيف' : '') + '\n   ' + x.url);
-  await audit('news', text.slice(0, 200), 'news', 'news results ' + list.length);
-  return 'آخر الأخبار عن «' + String(text).slice(0, 60) + '» (مرتبة من الأحدث):\n' + lines.join('\n') + '\nالمصادر: Tavily news + Google News RSS — قراءة ' + now + ' بتوقيت القاهرة.';
+  const top = list.slice(0, 5);
+  for (const it of top) { if (!String(it.text || '').trim() || String(it.text).length < 400) { const body = await openPage(it.url, contentWords(text)); if (body && body.length > String(it.text || '').length) it.text = body; } }
+  const withText = top.filter((x) => String(x.text || '').length > 200);
+  const ans = withText.length ? await composeFromSource(text, withText, 'news') : null;
+  const srcLines = shortSources(top);
+  await audit('news', text.slice(0, 200), 'news', 'news results ' + list.length + ', with content ' + withText.length);
+  if (withText.length && cid) { try { const fresh = await notesFromSources(text, withText); if (fresh) await saveNotes(cid, text, fresh, withText); } catch (e) { console.log('[news] notes save failed: ' + e.message); } }
+  if (!ans) return 'آخر الأخبار عن «' + String(text).slice(0, 60) + '» (مرتبة من الأحدث):\n' + srcLines.join('\n') + '\nالمصادر: Tavily news + Google News RSS — قراءة ' + now + ' بتوقيت القاهرة.';
+  return ans + '\n\nالمصادر:\n' + srcLines.join('\n') + '\n(قراءة ' + now + ' بتوقيت القاهرة)';
 }
 async function translateQuery(q, mode) {
   try {
@@ -2106,6 +2122,21 @@ async function composeDraft(incoming, force, chatId, opts) {
   }
   // مفيش حقيقة تغطي السؤال: لو ده سؤال عن معلومة عامة (مش عن محمد) ندور على مصدر مجاني
   if (/(محمد|شريف)/.test(String(incoming))) return CANNOT_ANSWER;
+  // طلب لينكات المصادر: بيتبعتوا وقت الطلب بس
+  if (wantsLinks(incoming)) {
+    const ln = await getNotes(cid);
+    let arr = [];
+    if (ln) { try { arr = Array.isArray(ln.sources) ? ln.sources : JSON.parse(ln.sources || '[]'); } catch (e) { arr = []; } }
+    if (arr.length) {
+      const pick = pickedIndexes(incoming);
+      const chosen = pick.length ? pick.map((i) => arr[i - 1]).filter(Boolean) : arr;
+      if (chosen.length) {
+        await audit(cid, String(incoming).slice(0, 150), 'links_sent', 'sent ' + chosen.length + ' source links');
+        console.log('[links] sent ' + chosen.length + ' links to ' + cid);
+        return chosen.map((x) => x.url).join('\n');
+      }
+    }
+  }
   // سؤال متابعة على موضوع اتبحث قبل كده: نجاوب من الملاحظات من غير بحث جديد
   const prevNotes = await getNotes(cid);
   if (prevNotes && isFollowupQ(incoming, prevNotes.topic)) {
@@ -2114,7 +2145,7 @@ async function composeDraft(incoming, force, chatId, opts) {
       const a = await answerFromNotes(incoming, prevNotes, false);
       if (a) {
         await audit(cid, String(incoming).slice(0, 200), 'notes_answer', 'from stored notes, coverage ' + cov.toFixed(2));
-        const nl = notesSourceLines(prevNotes);
+        const nl = shortSources(Array.isArray(prevNotes.sources) ? prevNotes.sources : (() => { try { return JSON.parse(prevNotes.sources || '[]'); } catch (e) { return []; } })());
         console.log('[notes] follow-up answered from notes chat=' + cid + ' coverage=' + cov.toFixed(2));
         return a + (nl ? '\n\nالمصادر:\n' + nl : '');
       }
@@ -2134,7 +2165,7 @@ async function composeDraft(incoming, force, chatId, opts) {
   }
   // أخبار أو أبحاث: مسار مخصص بدل البحث العام
   if (looksLikeNewsQ(incoming)) {
-    const nr = await newsReply(incoming);
+    const nr = await newsReply(incoming, cid);
     if (nr) return nr;
     console.log('[news] no news results -> general search');
   }
@@ -2147,7 +2178,7 @@ async function composeDraft(incoming, force, chatId, opts) {
   if (!g.sources.length) return CANNOT_ANSWER;
   const ans = await composeFromSource(incoming, g.sources, cid);
   if (!ans) return CANNOT_ANSWER;
-  const srcLines = g.sources.map((x, i) => (i + 1) + ') ' + (x.title ? x.title.slice(0, 70) + ' — ' : '') + x.url + (x.when ? ' (' + String(x.when).slice(0, 10) + ')' : '') + (x.weak ? ' — مصدر ضعيف' : '')).join('\n');
+  const srcLines = shortSources(g.sources);
   const weakNote = g.weakTop ? 'أفضل مصدر لقيته ضعيف، خد بالك.\n' : '';
   await audit(cid, srcLines.replace(/\n/g, ' | '), 'web_source', 'answered from ' + g.sources.length + ' web sources');
   try {
