@@ -1908,7 +1908,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ autoreply: await getSetting('autoreply', '0'), cover: await getSetting('cover', '0'), mode: await getSetting('mode', 'collect'), quiet_s: Math.round((Date.now() - activityAt) / 1000), window_s: Math.round(WINDOW_MS / 1000) }));
     }
-    if (url.pathname === '/admin/remind') {
+    if (url.pathname === '/admin/remparse') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const q = String(url.searchParams.get('q') || '');
       const rem = parseReminder(q);
