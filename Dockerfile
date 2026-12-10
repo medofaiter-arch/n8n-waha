@@ -12,7 +12,7 @@ RUN apt-get update \
 
 COPY --from=node24 /usr/local/ /opt/node24/
 
-RUN /opt/node24/bin/node /opt/node24/lib/node_modules/npm/bin/npm-cli.js install -g n8n@latest --no-audit --no-fund
+RUN /opt/node24/bin/node /opt/node24/lib/node_modules/npm/bin/npm-cli.js install -g n8n@2.50.8 --no-audit --no-fund
 
 # Make "n8n" resolve to the Node 24 runtime so the existing start script keeps working,
 # while WAHA's own entrypoint still runs on the image's Node 22.
