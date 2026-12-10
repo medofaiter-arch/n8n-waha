@@ -881,13 +881,24 @@ async function handleGroupMessage(p, chatId, text, fromMe) {
     const nG = norm(rawG);
     const CS0 = await getSettings();
     const words0 = String(CS0.call_words || '').split(/[,\s]+/).filter((w) => w.length > 2).map((w) => norm(w));
-    if (words0.some((w) => nG.includes(w)) && rawG.trim()) {
+    const dsmG = isDismiss(rawG);
+    const smnG = !dsmG && isSummon(rawG);
+    if (dsmG) {
+      await setChatSwitch(chatId, false).catch(() => {});
+      await sendInChat(chatId, 'تمام، وقفت هنا. ناديني بـ«يا ليث» لما تحتاجني.');
+      await audit(chatId, rawG.slice(0, 120), 'switch_off', 'dismiss in group').catch(() => {});
+      console.log('[switch] off in group ' + chatId);
+    } else if (smnG) {
+      await setChatSwitch(chatId, true).catch(() => {});
+      await sendInChat(chatId, 'أنا معاك هنا. اسأل وأنا أرد.');
+      await audit(chatId, rawG.slice(0, 120), 'switch_on', 'summon in group').catch(() => {});
+      console.log('[switch] on in group ' + chatId);
+    } else if (await isChatOn(chatId) && rawG.trim()) {
       try {
         const q0 = stripCallWord(rawG);
-        const ansG = await askGemini(chatId, q0, 'auto', 'إنت ليث، مساعد محمد الآلي، وبترد في جروب واتساب. رد قصير جدًا: جملة واحدة أو اتنين بالمصري. لو حد سأل مين إنت قول إنك مساعد محمد الآلي. ممنوع أي بيانات شخصية عن محمد أو عن أي حد.');
-        if (ansG) { await send(chatId, String(ansG).slice(0, 500)); console.log('[group] owner call answered in ' + chatId); }
-        await audit(chatId, rawG.slice(0, 120), 'group_call', 'owner call word in group').catch(() => {});
-      } catch (e) { console.log('[group] call reply failed: ' + e.message); }
+        const ansG = await askGemini(chatId, q0, 'auto', 'إنت ليث، مساعد محمد الآلي، في جروب واتساب. رد قصير جدًا بالمصري. ممنوع أي بيانات شخصية عن محمد أو عن أي حد.');
+        if (ansG) { await sendInChat(chatId, String(ansG).slice(0, 400)); console.log('[switch] answered him in on-group ' + chatId); }
+      } catch (e) { console.log('[group] reply failed: ' + e.message); }
     }
     return;
   }
