@@ -60,7 +60,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v64-cleanpaths';
+const BUILD = 'v66-jsonld';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1527,6 +1527,56 @@ function storeOf(url) {
   for (const k of Object.keys(STORE_NAMES)) if (h === k || h.endsWith('.' + k) || k.endsWith(h)) return STORE_NAMES[k];
   return h;
 }
+// ===== سعر من بيانات منظمة: JSON-LD schema.org / microdata / og =====
+async function fetchHtml(url, ms) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms || 15000);
+  try {
+    const r = await fetch(url, { signal: ctl.signal, redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36', 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'ar,en;q=0.8' } });
+    if (!r.ok) { console.log('[price] html http ' + r.status + ' ' + url.slice(0, 70)); return null; }
+    const txt = await r.text();
+    return txt.slice(0, 900000);
+  } catch (e) { console.log('[price] html failed: ' + e.message); return null; }
+  finally { clearTimeout(t); }
+}
+function ldWalk(node, out, depth) {
+  if (!node || depth > 6) return;
+  if (Array.isArray(node)) { for (const n of node) ldWalk(n, out, depth + 1); return; }
+  if (typeof node !== 'object') return;
+  const types = [].concat(node['@type'] || []).map((x) => String(x).toLowerCase());
+  const offers = [].concat(node.offers || []);
+  if (types.includes('product') || types.includes('vehicle') || offers.length) {
+    const name = String(node.name || node.headline || '');
+    for (const off of offers) {
+      if (!off || typeof off !== 'object') continue;
+      const raw = String(off.price != null ? off.price : (off.lowPrice != null ? off.lowPrice : ''));
+      const price = Number(raw.replace(/[^\d.]/g, ''));
+      const cur = String(off.priceCurrency || 'EGP').toUpperCase();
+      const high = Number(String(off.highPrice != null ? off.highPrice : '').replace(/[^\d.]/g, '')) || 0;
+      if (price > 0) out.push({ name, price, cur, high });
+    }
+  }
+  for (const k of Object.keys(node)) { const v = node[k]; if (v && typeof v === 'object') ldWalk(v, out, depth + 1); }
+}
+function structuredPrice(html) {
+  const out = [];
+  const re = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  let m;
+  while ((m = re.exec(html))) {
+    const txt = m[1].trim().replace(/^<!--/, '').replace(/-->$/, '');
+    try { ldWalk(JSON.parse(txt), out, 0); } catch (e) { /* JSON غير صالح في بعض الصفحات */ }
+  }
+  if (!out.length) {
+    const grab = (r2) => { const mm = html.match(r2); return mm ? Number(String(mm[1]).replace(/[^\d.]/g, '')) : 0; };
+    const p1 = grab(/itemprop=["']price["'][^>]*content=["']([\d.,]+)["']/i) || grab(/content=["']([\d.,]+)["'][^>]*itemprop=["']price["']/i) || grab(/property=["'](?:og|product):price:amount["'][^>]*content=["']([\d.,]+)["']/i);
+    if (p1 > 0) out.push({ name: '', price: p1, cur: 'EGP', high: 0 });
+  }
+  const egp = out.filter((x) => (x.cur === 'EGP' || x.cur === '') && x.price >= 500 && x.price <= 20000000);
+  if (!egp.length) return null;
+  const prices = egp.map((x) => x.price).sort((a, b) => a - b);
+  const named = egp.find((x) => x.name);
+  return { min: prices[0], max: prices[prices.length - 1], med: prices[Math.floor(prices.length / 2)], n: prices.length, name: named ? String(named.name).slice(0, 120) : '' };
+}
 // بيرجّع نص الرد بأسعار المنتج، أو null لو ملقاش سعر موثوق
 async function productPriceReply(text, cid) {
   const toks = productTokens(text);
@@ -1534,50 +1584,49 @@ async function productPriceReply(text, cid) {
   const found = [];
   const seen = new Set();
   const tried = [];
-  const collect = (list) => {
+  const wantUsed = /(مستعمل|مستعمله|استعمال|used)/.test(norm(text));
+  const collect = async (list) => {
     for (const s of list) {
-      if (found.length >= 4) return;
+      if (found.length >= 3) return;
       if (!s.url || seen.has(s.url) || isJunkPriceUrl(s.url)) continue;
-      const p = pagePrices(s.text, toks);
+      if (!wantUsed && /(?:olx|dubizzle)\./.test(s.url)) continue;
+      const html = await fetchHtml(s.url, 15000);
       tried.push(s.url);
-      if (!p) continue;
+      if (!html) continue;
+      const p = structuredPrice(html);
+      if (!p) { console.log('[price] no structured price: ' + s.url.slice(0, 70)); continue; }
+      if (p.name && toks.length && !toks.some((t) => norm(p.name).includes(t))) { console.log('[price] name mismatch «' + p.name.slice(0, 40) + '» ' + s.url.slice(0, 60)); continue; }
       seen.add(s.url);
       found.push({ store: storeOf(s.url), url: s.url, p: p });
+      console.log('[price] structured ok ' + p.med + ' EGP @ ' + s.url.slice(0, 60));
     }
   };
-  const wantUsed = /(مستعمل|مستعمله|استعمال|used)/.test(norm(text));
   for (const group of PRICE_SOURCES) {
     if (group.used && !wantUsed) continue;
     if (found.length >= 2) break;
     const list = await tavilySearch(text, 6, group.domains);
-    console.log('[price] product group ' + group.label + ' got ' + list.length + ' pages, priced so far ' + found.length);
-    collect(list);
+    console.log('[price] group ' + group.label + ' got ' + list.length + ' pages, priced ' + found.length);
+    await collect(list);
   }
   if (!found.length) {
     const wider = await tavilySearch(text + ' سعر مصر', 8, null);
-    console.log('[price] product wider search got ' + wider.length);
-    collect(wider);
+    console.log('[price] wider got ' + wider.length);
+    await collect(wider);
   }
-  await audit(cid, String(text).slice(0, 200), 'product_price', 'priced ' + found.length + ' sources, tried ' + tried.length);
+  await audit(cid, String(text).slice(0, 200), 'product_price', 'structured prices ' + found.length + ', pages tried ' + tried.length);
   if (!found.length) {
     const links = tried.slice(0, 3).map((u, i) => (i + 1) + ') ' + u).join('\n');
-    return 'مش لاقي سعر مؤكد للمنتج ده في الصفحات اللي فتحتها دلوقتي، ومش هخترع رقم.' + (links ? '\nالصفحات اللي اتفتحت:\n' + links : '') + '\n(قراءة ' + now + ' بتوقيت القاهرة)';
+    return 'مش لاقي سعر مؤكد للمنتج ده في المتاجر اللي فتحتها دلوقتي، ومش هخترع رقم.' + (links ? '\nالصفحات اللي اتفتحت:\n' + links : '') + '\n(قراءة ' + now + ' بتوقيت القاهرة)';
   }
-  // نشيل الشواذ (سعر أقل من تلت الوسيط غالبًا منتج تاني أو ملحق)
   const meds = found.map((f) => f.p.med).sort((a, b) => a - b);
   const mid = meds[Math.floor(meds.length / 2)];
-  const kept = found.filter((f) => f.p.med >= mid * 0.35);
-  if (kept.length) found.length = 0, found.push(...kept);
-  const lines = found.map((f) => {
-    const p = f.p;
-    const val = (p.max > p.min * 1.3) ? ('غالبًا ' + fmtNum(p.med) + ' جنيه (من ' + fmtNum(p.min) + ' لـ ' + fmtNum(p.max) + ')') : (fmtNum(p.med) + ' جنيه');
-    return '• ' + f.store + (/(olx|dubizzle)/.test(f.url) ? ' (مستعمل)' : '') + ': ' + val + ' — ' + f.url;
-  });
-  const allMin = Math.min(...found.map((f) => f.p.min));
-  const allMax = Math.max(...found.map((f) => f.p.max));
-  let out = 'السعر في مصر (قراءة ' + now + ' بتوقيت القاهرة):\n' + lines.join('\n');
-  out += '\nأغلب الأسعار حوالين ' + fmtNum(mid) + ' جنيه.';
-  if (allMax > allMin * 1.3) out += '\nفي فرق كبير بين المتاجر، فالأحسن تتأكد من المتجر والبائع قبل الشراء.';
+  const lines = found.map((f) => '• ' + f.store + (/(olx|dubizzle)/.test(f.url) ? ' (مستعمل)' : '') + ': ' + fmtNum(f.p.med) + ' جنيه' + (f.p.name ? ' — ' + f.p.name.slice(0, 60) : '') + '\n   ' + f.url);
+  let out = 'السعر في مصر (من بيانات المتجر نفسه، قراءة ' + now + ' بتوقيت القاهرة):\n' + lines.join('\n');
+  if (found.length > 1) {
+    const lo = Math.min(...meds), hi = Math.max(...meds);
+    out += '\nأرخص اللي لقيته ' + fmtNum(lo) + ' جنيه وأغلى ' + fmtNum(hi) + ' جنيه.';
+    if (hi > lo * 1.4) out += '\nالفرق كبير، فتأكد من الموديل والسعة قبل الشراء.';
+  }
   return out;
 }
 
