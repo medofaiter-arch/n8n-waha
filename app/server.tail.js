@@ -585,6 +585,13 @@ async function ruleFirst(incoming, nIn, cid) {
   if (URGENT_TODAY.test(nIn)) return await say('urgent_today', 'تمام، نبدأ دلوقتي ونخلص اللي وراك النهاردة. قولي أول حاجة محتاج تخلصها.', 'urgency acknowledged with a start now');
   if (DONE_CONFIRM.test(nIn) && !/[?؟]/.test(t)) return await say('done_confirm', 'تمام، خلصنا. لو ظهر أي حاجة قولي وأنا معاك.', 'confirmation acknowledged');
   if (APP_HYPE.test(nIn)) return await say('app_hype', 'ده بيسعدني والله 🔥 قولي أكتر حاجة عجبتك فيه.', 'shared the hype about the app');
+  if (BARE_DEF.test(nIn) && !nIn.replace(BARE_DEF, '').trim()) {
+    const g = emojiGloss(t);
+    if (g.length) {
+      const x = g[0];
+      return await say('emoji_meaning', x.emoji + ' معناه ' + (x.name || 'إيموجي') + (x.kw.length ? '، وبيتقال في: ' + x.kw.slice(0, 4).join('، ') : '') + '.', 'emoji meaning from CLDR');
+    }
+  }
   if (BARE_DEF.test(nIn) && nIn.replace(BARE_DEF, '').trim().length < 3) return await say('def_no_ref', 'توضّح إيه بالظبط؟ اكتب الكلمة أو الحاجة اللي عايز معناها وأنا أفسرها.', 'bare «يعني إيه» with no referent');
   const wa = workAsk(t, nIn);
   if (wa) return await say('workask', wa, 'direct work request acknowledged, no handoff');
@@ -654,7 +661,8 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
   const zeroHint = !!(tc && tc.zero_emoji);
   if (isSocialMsg(nIn) || emojiOnly || modelSocial || (toneCue && !explicitSearch)) {
     const toneHint = (tc && tc.tone === 'سخرية') ? '\nالرسالة دي سخرية مش مدح: متاخدهاش كلام حلو، اعترف بالمشكلة واعتذر وقول هتصلحها.' : '';
-    const sHint = stylePrompt(await styleRules(cid)) + toneHint;
+    const gl = glossLine(incoming);
+    const sHint = stylePrompt(await styleRules(cid)) + toneHint + (gl ? '\nمعاني الإيموجي اللي في رسالته (CLDR عربي): ' + gl : '');
     const gmode = OWN_IDS.has(cid) ? 'owner' : 'auto';
     let social = '';
     try {
@@ -1617,6 +1625,12 @@ const server = http.createServer(async (req, res) => {
       const out = await sendStickerById(chat, id);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ chat: chat, id: id, sent: out.ok, status: out.status, body: out.body }));
+    }
+    if (url.pathname === '/admin/emoji') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const q = String(url.searchParams.get('q') || '');
+      const g = emojiGloss(q);
+      return res.end(JSON.stringify({ loaded: !!CLDR, size: CLDR ? CLDR.size : 0, query: q, gloss: g }));
     }
     if (url.pathname === '/admin/canned') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
