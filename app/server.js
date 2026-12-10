@@ -76,7 +76,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v97-audiosend';
+const BUILD = 'v98-files-persona';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -520,6 +520,8 @@ async function askGemini(chatId, text, mode) {
     'متعرفش مواعيده ولا أسعاره ولا تفاصيل شغله، ولو سألك عنها قول مش عارف واسأله هو.',
     'مبتفتحش روابط ولا بتنفذ حاجة بره واتساب، ومبتبعتش لحد من نفسك.',
     'عربي مصري بس، ومتستخدمش أي حروف من لغات تانية، ومتكتبش مسافة جوه الكلمة (اكتب «بقرأ» مش «ب قرأ»).',
+    'إيموجي: استخدم ١-٣ إيموجي مناسبين في الرسالة الواحدة (مش سطر إيموجي، ومش إيموجي في كل سطر)، واستخدمهم في العناوين والقوايم كمان. لو اللي بيكلمك بعت إيموجي اعتبره جزء من رسالته وافهمه (😂 هزار، 🙏 شكر، ❤️ تقدير، 😢 زعل)، ولو رسالته إيموجي بس افهم قصدها ورد عليها.',
+    'روح دعابة: هزار خفيف طبيعي وردود فيها شخصية مش قوالب جافة، من غير سخرية من حد ومن غير مبالغة. ومفيش هزار خالص في المواضيع الجدية (مصيبة، فلوس، دين، مرض) — هناك تكون جدي ودافي.',
     'قواعد إضافية من محمد (نفّذها زي ما هي، واللي فوق أهم):',
     rules,
   ].filter(Boolean).join('\n');
@@ -536,6 +538,8 @@ async function askGemini(chatId, text, mode) {
     'متقولش إنك مش قادر تبعت رسايل ولا تحكي عن نفسك كبوت — إنت بتساعد هنا وخلاص.',
     'رد بالمصري، جملة أو اتنين، من غير مقدمات.',
     'لو سألك عن حاجة قالها هو قبل كده في المحادثة دي، ارجع للرسايل اللي فوق واستخدمها في الرد — مين هو، بيحب إيه، شغله، أي تفصيل قاله. متقولش مش متأكد ولا مش مسجل لو المعلومة موجودة فوق.',
+    'إيموجي: استخدم ١-٣ إيموجي مناسبين في الرسالة الواحدة (مش سطر إيموجي، ومش إيموجي في كل سطر)، واستخدمهم في العناوين والقوايم كمان. لو اللي بيكلمك بعت إيموجي اعتبره جزء من رسالته وافهمه (😂 هزار، 🙏 شكر، ❤️ تقدير، 😢 زعل)، ولو رسالته إيموجي بس افهم قصدها ورد عليها.',
+    'روح دعابة: هزار خفيف طبيعي وردود فيها شخصية مش قوالب جافة، من غير سخرية من حد ومن غير مبالغة. ومفيش هزار خالص في المواضيع الجدية (مصيبة، فلوس، دين، مرض) — هناك تكون جدي ودافي.',
     'قواعد إضافية من محمد (نفّذها زي ما هي، واللي فوق أهم):',
     rules,
   ].filter(Boolean).join('\n');
@@ -547,6 +551,8 @@ async function askGemini(chatId, text, mode) {
     'بترد بس على اللي وصلك، مبتدأش كلام مع حد. رد بالمصري، جملة أو اتنين قصار، ودود ومحترم.',
     'مهم جدًا: متقولش أبدًا إنك بعتت أو بلّغت أو وصلت رسالة لحد، ومتقولش «هبلغه» أو «بلغته» أو «هيتابع معاك». إنت مش بتقدر تبعت لحد تاني خالص. لو حد طلب منك تبعت رسالة، قول بصراحة إنك مش بتقدر تبعت لحد، وإن صاحب الرقم هو اللي يبعت بنفسه.',
     'لو اللي بيكلمك هو صاحب الرقم نفسه وطلب يبعت لحد، قول له يكتب: ابعت لـ<الاسم> <النص>.',
+    'إيموجي: استخدم ١-٣ إيموجي مناسبين في الرسالة الواحدة (مش سطر إيموجي، ومش إيموجي في كل سطر)، واستخدمهم في العناوين والقوايم كمان. لو اللي بيكلمك بعت إيموجي اعتبره جزء من رسالته وافهمه (😂 هزار، 🙏 شكر، ❤️ تقدير، 😢 زعل)، ولو رسالته إيموجي بس افهم قصدها ورد عليها.',
+    'روح دعابة: هزار خفيف طبيعي وردود فيها شخصية مش قوالب جافة، من غير سخرية من حد ومن غير مبالغة. ومفيش هزار خالص في المواضيع الجدية (مصيبة، فلوس، دين، مرض) — هناك تكون جدي ودافي.',
     'لو الرسالة مش واضحة اسأل سؤال توضيحي واحد بس.',
     'قواعد إضافية من صاحب الرقم (نفّذها زي ما هي، واللي فوق أهم):',
     rules,
@@ -2514,6 +2520,26 @@ async function tilawaReply(text, chatId) {
   await audit(chatId || 'tilawa', SURAHS[num - 1] + ' | ' + rec.name, 'tilawa', url + (okSend ? ' sent' : ' not sent'));
   return 'تلاوة سورة ' + SURAHS[num - 1] + ' بصوت ' + rec.name + ' (' + rec.moshaf + ')' + (okSend ? '، باعتها لك فوق.' : '.') + '\n' + url;
 }
+const MAX_FILE_BYTES = 20 * 1024 * 1024;
+async function sendFileUrl(chatId, url, filename, mimetype, caption) {
+  let bytes = 0;
+  try {
+    const h = await fetch(url, { method: 'HEAD', headers: { 'User-Agent': 'Mozilla/5.0' } });
+    if (h.ok) bytes = Number(h.headers.get('content-length') || 0) || 0;
+    else { console.log('[file] head ' + h.status + ' ' + url.slice(0, 80)); return { ok: false, reason: 'unreachable', status: h.status }; }
+  } catch (e) { console.log('[file] head failed: ' + e.message); return { ok: false, reason: 'unreachable' }; }
+  if (bytes > MAX_FILE_BYTES) { console.log('[file] too big ' + bytes); return { ok: false, reason: 'big', bytes }; }
+  const body = JSON.stringify({ session: SESSION, chatId, file: { url, mimetype: mimetype || 'application/octet-stream', filename: filename || 'file' }, caption: caption || '' });
+  for (const path of ['/api/sendFile', '/api/' + SESSION + '/sendFile']) {
+    try {
+      const r = await fetch(WAHA + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY }, body });
+      const t = await r.text();
+      if (r.ok) { console.log('[file] sent ' + chatId + ' ' + bytes + 'B ' + (filename || '')); await audit(chatId, String(filename || url).slice(0, 120), 'file_out', bytes + 'B ' + (mimetype || '')); return { ok: true, bytes }; }
+      console.log('[file] ' + path + ' -> ' + r.status + ' ' + t.slice(0, 120));
+    } catch (e) { console.log('[file] send failed: ' + e.message); }
+  }
+  return { ok: false, reason: 'send_failed' };
+}
 async function sendAudioUrl(chatId, url, caption) {
   const body = JSON.stringify({ session: SESSION, chatId, file: { url, mimetype: 'audio/mpeg', filename: 'tilawa.mp3' }, caption });
   for (const path of ['/api/sendFile', '/api/' + SESSION + '/sendFile']) {
@@ -2569,7 +2595,16 @@ async function adhkarReply(text) {
 // ===== كتب (أرشيف الإنترنت + هنداوي) =====
 async function bookReply(text) {
   const n = norm(text);
-  if (!/(كتاب|كتب|مكتبه|مكتبة|رواية|روايه|pdf|بي دي اف)/.test(n)) return null;
+  let soft = false;
+  if (!/(كتاب|كتب|مكتبه|مكتبة|رواية|روايه|pdf|بي دي اف)/.test(n)) {
+    // نمط «العنوان لـالمؤلف» زي «الأيام لطه حسين» — من غير كلمة كتاب
+    const t = String(text).trim();
+    const words = t.split(/\s+/);
+    if (words.length < 2 || words.length > 5 || t.length > 45 || /[?؟!]/.test(t)) return null;
+    if (!words.some((w) => /^ال[\u0621-\u064A]{2,}$/.test(w))) return null;
+    if (!words.some((w) => /^ل[\u0621-\u064A]{2,}$/.test(w))) return null;
+    soft = true;
+  }
   const q = String(text).replace(/(عايز|عاوز|ابعتلي|هات|دورلي|دور لي|كتاب|كتب|مكتبه|مكتبة|رواية|روايه|pdf|بي دي اف|لينك|من فضلك|لو سمحت|يا)/g, ' ').replace(/\s+/g, ' ').trim();
   if (q.length < 2) return 'اكتب اسم الكتاب أو المؤلف اللي بتدور عليه.';
   const hits = [];
@@ -2607,7 +2642,7 @@ async function bookReply(text) {
       }
     } else console.log('[books] hindawi http ' + h.status);
   } catch (e) { console.log('[books] hindawi failed: ' + e.message); }
-  if (!hits.length) return 'مش لاقي كتاب بالاسم ده في أرشيف الإنترنت ولا هنداوي. جرّب اسم تاني أو اسم المؤلف.';
+  if (!hits.length) return soft ? null : 'مش لاقي كتاب بالاسم ده في أرشيف الإنترنت ولا هنداوي. جرّب اسم تاني أو اسم المؤلف.';
   const lines = hits.slice(0, 5).map((x, i) => (i + 1) + '. ' + (x.title || '(بدون عنوان)') + (x.creator ? ' — ' + x.creator : '') + (x.year ? ' (' + x.year + ')' : '') + '\n   ' + x.url + '\n   ' + x.src);
   await audit('books', q.slice(0, 80), 'books', hits.length + ' hits');
   return 'لقيت ' + hits.length + ' نتيجة لـ«' + q + '»:\n\n' + lines.join('\n') + '\n\nهنداوي بيرفض الطلبات من السيرفر (403)، فأغلب النتايج من أرشيف الإنترنت.';
@@ -3090,6 +3125,14 @@ const server = http.createServer(async (req, res) => {
       const out = await bookReply(text);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ incoming: text, reply: out }));
+    }
+    if (url.pathname === '/admin/sendfile') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const chat = String(url.searchParams.get('chat') || selfChatId());
+      if (!OWN_IDS.has(chat)) { res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ error: 'only own chats for this test endpoint', chat })); }
+      const out = await sendFileUrl(chat, String(url.searchParams.get('url') || ''), String(url.searchParams.get('name') || 'file'), String(url.searchParams.get('mime') || ''), String(url.searchParams.get('caption') || ''));
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ chat, url: String(url.searchParams.get('url') || ''), result: out }));
     }
     if (url.pathname === '/admin/voice') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
