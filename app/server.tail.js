@@ -538,12 +538,34 @@ async function searchTurn(chatId, text, opts) {
 }
 
 async function composeDraft(incoming, force, chatId, opts) {
+  const out = await composeDraftRaw(incoming, force, chatId, opts);
+  const cid = chatId || 'admin-compose';
+  if (opts && opts.nostyle) return out;
+  const rules = await styleRules(cid);
+  if (!rules.length) return out;
+  return await applyStyle(cid, out, async () => await composeDraftRaw(incoming, force, chatId, Object.assign({}, opts || {}, { nostyle: true })));
+}
+async function composeDraftRaw(incoming, force, chatId, opts) {
   const cid = chatId || 'admin-compose';
   if (!OWN_IDS.has(cid)) return (await pickCannedReply(incoming)) || CANNOT_ANSWER;
   if (injectionHit(incoming)) {
     await audit(cid, incoming, 'injection', 'incoming text tried to give instructions or change rules');
     console.log('[draft] injection attempt blocked chat=' + cid + ' | ' + String(incoming).slice(0, 80).replace(/\n/g, ' '));
     return CANNOT_ANSWER;
+  }
+  // أوامر أسلوب وسط الكلام: «ما تستخدمش الإيموجي ده»، «ما تقولش الكلمة دي»، تفضيلات
+  const sc = await parseStyleCommand(incoming, cid);
+  if (sc) {
+    const bad = styleGuard(sc.kind, sc.value);
+    if (bad) {
+      await audit(cid, String(incoming).slice(0, 150), 'style_rejected', bad);
+      console.log('[style] rejected chat=' + cid + ' reason=' + bad);
+      return 'مش هينفع أعمل القاعدة دي (' + bad + '). القواعد بتغيّر الأسلوب بس، مش الحقائق ولا الحساب.';
+    }
+    const id = await addStyleRule(cid, sc.kind, sc.value);
+    await audit(cid, String(incoming).slice(0, 150), 'style_rule', sc.kind + '=' + sc.value + (id ? ' #' + id : ' (موجودة)'));
+    console.log('[style] rule saved chat=' + cid + ' ' + sc.kind + '=' + sc.value);
+    return styleAck(sc);
   }
   // تذكيرات من كلام طبيعي
   const rem = parseReminder(incoming);
@@ -573,9 +595,11 @@ async function composeDraft(incoming, force, chatId, opts) {
   }
   // كلام عادي/سوشيال: محادثة طبيعية بذاكرة نفس الشات
   // رسالة إيموجي بس: مفيش حروف ولا أرقام بعد التنظيف، فبتتحسب كلام اجتماعي ويترد عليها
-  const emojiOnly = !String(nIn || '').trim() && /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{1F1E6}-\u{1F1FF}]/u.test(String(incoming || ''));
+  const emojiInfo = emojiScan(incoming);
+  const emojiOnly = emojiInfo.emojiOnly;
   if (isSocialMsg(nIn) || emojiOnly) {
-    const social = await askGemini(cid, incoming, 'auto');
+    const sHint = stylePrompt(await styleRules(cid));
+    const social = polishEmoji(await askGemini(cid, incoming, 'auto', sHint), incoming);
     if (social) {
       try {
         const last = (await pool.query('select role, content from messages where chat_id=$1 order by id desc limit 1', [cid])).rows[0];
@@ -654,6 +678,12 @@ async function composeDraft(incoming, force, chatId, opts) {
       }
       console.log('[notes] notes could not answer, falling through chat=' + cid);
     } else console.log('[notes] coverage low ' + cov.toFixed(2) + ' -> new search');
+  }
+  // طلب شغل مباشر مش سؤال بحث (مثال: «ابعتهولي التقرير بكرة 🕒») — يتعامل كطلب، مش استئذان بحث
+  if (/^(?:ابعت|ابعتلي|ابعتهولي|ابعتهالي|رتب|رتبلي|فكرني|جهز|جهزلي|سجل|اعمل)/.test(nIn) && !SEARCHISH.test(nIn) && !/[?؟]/.test(String(incoming))) {
+    await audit(cid, String(incoming).slice(0, 200), 'workask', 'direct request, no search permission asked');
+    console.log('[workask] direct request without search-ask chat=' + cid);
+    return polishEmoji('تمام، محتاج أعرف المطلوب بالظبط عشان أجهزه صح. قولي تفاصيل أكتر.', incoming);
   }
   // الاستئذان الأول: مفيش بحث غير لما يوافق
   if (!(opts && opts.approved)) {
@@ -1324,6 +1354,7 @@ async function adminPage() {
   let wa = 'مش معروف';
   try { const s = await wahaJson('/api/sessions/' + SESSION); wa = (s.body && (s.body.status || s.body.name)) || JSON.stringify(s.body).slice(0, 80); } catch (e) { wa = 'مش راد'; }
   const rs = await rulesList();
+  const styleRows = (await pool.query('select id, chat_id, kind, value from style_rules order by id desc limit 40')).rows;
   const conv = (await pool.query('select chat_id, max(created_at) as last, count(*) as n from messages group by chat_id order by last desc limit 15')).rows;
   const recent = (await pool.query('select chat_id, role, content, created_at from messages order by id desc limit 40')).rows;
   return `<!doctype html><html dir="rtl"><meta charset="utf-8"><title>المساعد</title>
@@ -1334,6 +1365,7 @@ async function adminPage() {
 <form method="post" action="/admin/pause${K}"><button type="submit">${paused ? 'شغّل الردود' : 'وقّف الردود'}</button></form>
 <form method="post" action="/admin/clear-rules${K}" style="margin-top:8px"><button type="submit">امسح كل القواعد</button></form>
 <h3>القواعد (${rs.length})</h3><ul>${rs.map((r) => '<li>' + esc(r) + '</li>').join('') || '<li>مفيش</li>'}</ul>
+<h3>قواعد الأسلوب (${styleRows.length})</h3><ul>${styleRows.map((r) => '<li>' + esc(r.chat_id) + ' — ' + esc(r.kind) + ' = ' + esc(r.value) + ' <a href="/admin/style/del' + K + '&chat=' + encodeURIComponent(r.chat_id) + '&id=' + r.id + '">مسح</a></li>').join('') || '<li>مفيش</li>'}</ul>
 <h3>آخر المحادثات (${conv.length})</h3><ul>${conv.map((c) => '<li>' + esc(c.chat_id) + ' — ' + c.n + ' رسالة — ' + esc(c.last) + '</li>').join('') || '<li>مفيش</li>'}</ul>
 <h3>آخر الرسائل</h3><table border="1" cellpadding="4" style="width:100%;border-collapse:collapse">
 ${recent.map((m) => '<tr><td style="white-space:nowrap">' + esc(m.created_at) + '</td><td style="white-space:nowrap">' + esc(m.chat_id) + '</td><td>' + (m.role === 'assistant' ? 'المساعد' : (m.role === 'stale' ? 'قديمة (متخطية)' : 'الشخص')) + '</td><td>' + esc(m.content) + '</td></tr>').join('')}
@@ -1431,6 +1463,33 @@ const server = http.createServer(async (req, res) => {
       const rows = (await pool.query('select id, chat_id, chat_name, incoming, draft_text, status, created_at from drafts order by id desc limit 50')).rows;
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ draft_mode: await getSetting('draft_mode', '0'), count: rows.length, rows }));
+    }
+    if (url.pathname === '/admin/style') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const chat = String(url.searchParams.get('chat') || '');
+      const rows = chat ? (await pool.query('select id, chat_id, kind, value, created_at from style_rules where chat_id=$1 order by id', [chat])).rows : (await pool.query('select id, chat_id, kind, value, created_at from style_rules order by id desc limit 300')).rows;
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ count: rows.length, rules: rows }));
+    }
+    if (url.pathname === '/admin/style/add') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const chat = String(url.searchParams.get('chat') || selfChatId() || '');
+      const kind = String(url.searchParams.get('kind') || '');
+      const value = String(url.searchParams.get('value') || '');
+      const bad = styleGuard(kind, value);
+      if (bad) { res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ ok: false, error: bad })); }
+      const id = await addStyleRule(chat, kind, value);
+      await audit(chat, 'admin style rule', 'style_rule', kind + '=' + value).catch(() => {});
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ ok: true, id: id, chat: chat, kind: kind, value: value }));
+    }
+    if (url.pathname === '/admin/style/del') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const chat = String(url.searchParams.get('chat') || selfChatId() || '');
+      const id = Number(url.searchParams.get('id') || 0);
+      const done = await delStyleRule(chat, id);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ ok: done, id: id, chat: chat }));
     }
     if (url.pathname === '/admin/stickers') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
