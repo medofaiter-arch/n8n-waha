@@ -25,6 +25,11 @@ else
 fi
 
 export APP_PORT="${PORT:-10000}"
+# Shared only by processes in this container. Rotates on startup and never logs.
+WHATSAPP_HOOK_HMAC_KEY="$(node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("hex"))')" || exit 1
+[ -n "$WHATSAPP_HOOK_HMAC_KEY" ] || exit 1
+export WHATSAPP_HOOK_HMAC_KEY
+export WHATSAPP_HOOK_URL="http://127.0.0.1:$APP_PORT/webhook/waha"
 echo "[start] node $(node -v 2>&1) | npm $(npm -v 2>&1)"
 echo "[start] app owns Render's PORT ($APP_PORT); WAHA is pinned to internal port 3000"
 
