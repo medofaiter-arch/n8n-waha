@@ -915,7 +915,7 @@ async function handleGroupMessage(p, chatId, text, fromMe) {
     } else if (await isChatOn(chatId) && rawG.trim()) {
       try {
         const q0 = stripCallWord(rawG);
-        const ansG = await askGemini(chatId, q0, 'auto', 'إنت ليث، مساعد محمد الآلي، في جروب واتساب. رد قصير جدًا بالمصري. ممنوع أي بيانات شخصية عن محمد أو عن أي حد.');
+        const ansG = await onChatReply(chatId, q0, true);
         if (ansG) { await sendInChat(chatId, String(ansG).slice(0, 400)); console.log('[switch] answered him in on-group ' + chatId); }
       } catch (e) { console.log('[group] reply failed: ' + e.message); }
     }
@@ -924,7 +924,7 @@ async function handleGroupMessage(p, chatId, text, fromMe) {
   if (await isChatOn(chatId)) {
     if (text) {
       try {
-        const ansG2 = await askGemini(chatId, text, 'auto', 'إنت ليث، مساعد محمد الآلي، في جروب واتساب. رد قصير جدًا بالمصري. ممنوع أي بيانات شخصية عن محمد أو عن أي حد.');
+        const ansG2 = await onChatReply(chatId, text, true);
         if (ansG2) { await sendInChat(chatId, String(ansG2).slice(0, 400)); console.log('[switch] answered in on-group ' + chatId); }
         await audit(chatId, text.slice(0, 120), 'group_on_reply', 'group switch is on').catch(() => {});
       } catch (e) { console.log('[switch] group reply failed: ' + e.message); }
@@ -1346,7 +1346,7 @@ async function handleMessage(p) {
       } else if (await isChatOn(chatId)) {
         try {
           const q0 = stripCallWord(text);
-          const ans0 = await askGemini(chatId, q0, 'auto', 'إنت ليث، مساعد محمد الآلي، في شات بين محمد وصاحبه. رد قصير جدًا بالمصري. ممنوع أي بيانات شخصية.');
+          const ans0 = await onChatReply(chatId, q0, false);
           if (ans0) { await sendInChat(chatId, String(ans0).slice(0, 400)); console.log('[switch] answered him in on-chat ' + chatId); }
         } catch (e) { console.log('[switch] reply failed: ' + e.message); }
       }
@@ -1553,7 +1553,7 @@ async function handleMessage(p) {
   if (await isChatOn(chatId)) {
     if (text) {
       try {
-        const ansC = await askGemini(chatId, text, 'auto', 'إنت ليث، مساعد محمد الآلي، في شات بين محمد وصاحبه. رد قصير جدًا بالمصري على آخر رسالة. ممنوع أي بيانات شخصية عن محمد أو عن أي حد.');
+        const ansC = await onChatReply(chatId, text, false);
         if (ansC) { await sendInChat(chatId, String(ansC).slice(0, 400)); console.log('[switch] answered in on-chat ' + chatId); }
         await audit(chatId, text.slice(0, 120), 'chat_on_reply', 'chat switch is on').catch(() => {});
       } catch (e) { console.log('[switch] on-chat reply failed: ' + e.message); }
@@ -2003,6 +2003,20 @@ const server = http.createServer(async (req, res) => {
       const gs = await send(gc, 'guard check - must not be sent');
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ chat: gc, sent: gs, expected: 'false for any non-self chat' }));
+    }
+    if (url.pathname === '/admin/models') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const list = ['gemini-3.5-pro', 'gemini-3-pro', 'gemini-2.5-pro', 'gemini-3.5-flash', 'gemini-3-flash', 'gemini-2.5-flash'];
+      const out = [];
+      for (const m of list) {
+        try {
+          const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'قول تمام' }] }], generationConfig: { maxOutputTokens: 5 } }), signal: AbortSignal.timeout(9000) });
+          const t = await r.text();
+          out.push({ model: m, status: r.status, ok: r.ok, note: r.ok ? 'ok' : t.slice(0, 140) });
+        } catch (e) { out.push({ model: m, status: 0, ok: false, note: e.message }); }
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ current: MODEL, chat: MODEL_CHAT, results: out }));
     }
     if (url.pathname === '/admin/onchat') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
