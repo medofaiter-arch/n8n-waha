@@ -1,6 +1,16 @@
 #!/bin/sh
 set -u
 
+# Render Secret File: all app + WAHA settings live here, never in the repo.
+if [ -f /etc/secrets/app.env ]; then
+  set -a
+  . /etc/secrets/app.env
+  set +a
+  echo "[start] loaded /etc/secrets/app.env"
+else
+  echo "[start] WARNING: /etc/secrets/app.env not found"
+fi
+
 export APP_PORT="${PORT:-10000}"
 echo "[start] node $(node -v 2>&1) | npm $(npm -v 2>&1)"
 echo "[start] app owns Render's PORT ($APP_PORT); WAHA is pinned to internal port 3000"
