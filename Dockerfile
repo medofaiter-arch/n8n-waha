@@ -4,7 +4,7 @@ USER root
 
 # أدوات توليد PDF العربي: python3 + reportlab + تشكيل الحروف + خطوط عربية
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      python3 python3-pip fonts-noto-core fonts-dejavu-core ca-certificates \
+      python3 python3-pip fonts-noto-core fonts-dejavu-core ca-certificates tesseract-ocr tesseract-ocr-ara tesseract-ocr-eng \
     && rm -rf /var/lib/apt/lists/* \
     && (pip3 install --break-system-packages --no-cache-dir reportlab arabic-reshaper python-bidi \
         || pip3 install --no-cache-dir reportlab arabic-reshaper python-bidi) \
