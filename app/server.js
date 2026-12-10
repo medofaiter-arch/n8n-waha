@@ -82,7 +82,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v113-panelsec';
+const BUILD = 'v114-goauth';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -291,6 +291,17 @@ async function rateOk() {
 }
 
 // ===== دخول اللوحة بكلمة سر =====
+
+// ===== دخول اللوحة بحساب جوجل (client id/secret من env) =====
+const GOOGLE_ID = process.env.GOOGLE_CLIENT_ID || '';
+const GOOGLE_SECRET = process.env.GOOGLE_CLIENT_SECRET || '';
+const PANEL_EMAIL = process.env.PANEL_EMAIL || 'medofaiter@gmail.com';
+function baseUrl(req) {
+  const h = String(req.headers['x-forwarded-host'] || req.headers.host || 'raqeem-wa.onrender.com');
+  return 'https://' + h;
+}
+function googleReady() { return !!(GOOGLE_ID && GOOGLE_SECRET); }
+
 const LOGIN_TRIES = new Map();
 function sha256(t) { return crypto.createHash('sha256').update(String(t) + '|raqeem-panel|').digest('hex'); }
 function cookiesOf(req) {
@@ -320,7 +331,9 @@ function authPage(mode, err) {
     + 'button{width:100%;margin-top:12px;background:#2b6cf6;color:#fff;border:0;border-radius:9px;padding:12px;font-size:15px}'
     + '.e{color:#ff8a8a;font-size:12px;margin-top:10px;min-height:14px}</style></head><body><form onsubmit="return go(event)">'
     + '<h1>' + t + '</h1><p>' + hint + '</p><input id="p" type="password" autocomplete="current-password" placeholder="كلمة السر" autofocus>'
-    + '<button type="submit">دخول</button><div class="e">' + (err || '') + '</div></form>'
+    + '<button type="submit">دخول</button><div class="e">' + (err || '') + '</div>'
+    + (googleReady() ? '<a href="/panel/auth/google" style="display:block;text-align:center;margin-top:12px;color:#9fb4ff;font-size:14px">الدخول بحساب جوجل</a>' : '')
+    + '</form>'
     + '<script>async function go(e){e.preventDefault();const p=document.getElementById("p").value;'
     + 'const r=await fetch("/panel/' + (mode === 'setup' ? 'setup' : 'login') + '",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:p})});'
     + 'if(r.ok){location.href="/panel";}else{document.querySelector(".e").textContent="كلمة السر غلط";}return false;}</script></body></html>';
@@ -3542,6 +3555,50 @@ const server = http.createServer(async (req, res) => {
       return res.end(JSON.stringify({ incoming: text, reply: out }));
     }
 
+
+    if (url.pathname === '/panel/auth/google') {
+      if (!googleReady()) { res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Google login is not configured yet.'); }
+      const st = crypto.randomBytes(12).toString('hex');
+      await setSetting('oauth_state', st);
+      const u = 'https://accounts.google.com/o/oauth2/v2/auth?client_id=' + encodeURIComponent(GOOGLE_ID)
+        + '&redirect_uri=' + encodeURIComponent(baseUrl(req) + '/panel/auth/google/callback')
+        + '&response_type=code&scope=' + encodeURIComponent('openid email profile')
+        + '&state=' + st + '&prompt=select_account';
+      res.writeHead(302, { Location: u });
+      return res.end('');
+    }
+    if (url.pathname === '/panel/auth/google/callback') {
+      if (!googleReady()) { res.writeHead(503); return res.end('not configured'); }
+      const code = String(url.searchParams.get('code') || '');
+      const st = String(url.searchParams.get('state') || '');
+      const saved = await getSetting('oauth_state', '');
+      if (!code || !st || st !== saved) { res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('bad state'); }
+      try {
+        const body = new URLSearchParams({ code, client_id: GOOGLE_ID, client_secret: GOOGLE_SECRET, redirect_uri: baseUrl(req) + '/panel/auth/google/callback', grant_type: 'authorization_code' });
+        const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() });
+        const j = await r.json().catch(() => ({}));
+        if (!j.id_token) { console.log('[oauth] no id_token status=' + r.status + ' ' + JSON.stringify(j).slice(0, 150)); res.writeHead(401, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end('<meta charset="utf-8"><body style="font-family:system-ui;background:#0f1115;color:#eee;padding:30px">فشل تسجيل الدخول من جوجل.</body>'); }
+        const payload = JSON.parse(Buffer.from(j.id_token.split('.')[1], 'base64url').toString('utf8'));
+        const email = String(payload.email || '').toLowerCase();
+        if (payload.email_verified === false || email !== PANEL_EMAIL.toLowerCase()) {
+          console.log('[oauth] rejected ' + email);
+          res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8' });
+          return res.end('<meta charset="utf-8"><body style="font-family:system-ui;background:#0f1115;color:#eee;padding:30px;text-align:center"><h2>الحساب ده مش مسموح</h2><p style="color:#8b93a1">اللوحة مفتوحة لصاحبها بس.</p></body>');
+        }
+        const tok = crypto.randomBytes(18).toString('hex');
+        await setSetting('panel_token', tok);
+        console.log('[oauth] login ok ' + email);
+        res.writeHead(302, { 'Set-Cookie': 'pkey=' + tok + '; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax', Location: '/panel' });
+        return res.end('');
+      } catch (e) {
+        console.log('[oauth] exchange failed: ' + e.message);
+        res.writeHead(500); return res.end('oauth failed');
+      }
+    }
+    if (url.pathname === '/panel/auth/google/status') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ configured: googleReady(), email: PANEL_EMAIL }));
+    }
     if (url.pathname === '/panel' || url.pathname === '/panel/setup' || url.pathname === '/panel/login') {
       const ph = await getSetting('panel_hash', '');
       const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
