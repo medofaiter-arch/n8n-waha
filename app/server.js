@@ -81,7 +81,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v100-bookfix2';
+const BUILD = 'v101-filefix';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -2494,11 +2494,13 @@ async function recitersList() {
 }
 function surahNumber(t) {
   const n = norm(t);
+  let best = 0, bestLen = 0;
   for (let i = 0; i < SURAHS.length; i++) {
     const nm = norm(SURAHS[i]);
-    if (nm && n.includes(nm)) return i + 1;
+    if (nm.length < 3) continue;
+    if (n.includes(nm) && nm.length > bestLen) { best = i + 1; bestLen = nm.length; }
   }
-  return 0;
+  return best;
 }
 function pickReciter(list, t) {
   const n = norm(t);
@@ -2529,23 +2531,27 @@ const MAX_FILE_BYTES = 20 * 1024 * 1024;
 async function sendFileUrl(chatId, url, filename, mimetype, caption) {
   let bytes = 0;
   try {
-    const h = await fetch(url, { method: 'HEAD', headers: { 'User-Agent': 'Mozilla/5.0' } });
-    if (h.ok) bytes = Number(h.headers.get('content-length') || 0) || 0;
-    else { console.log('[file] head ' + h.status + ' ' + url.slice(0, 120)); return { ok: false, reason: 'unreachable', status: h.status }; }
-  } catch (e) { console.log('[file] head failed: ' + e.message); return { ok: false, reason: 'unreachable' }; }
+    const h = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0', Range: 'bytes=0-0' } });
+    if (!h.ok && h.status !== 206) { console.log('[file] probe ' + h.status + ' ' + url.slice(0, 120)); return { ok: false, reason: 'unreachable', status: h.status }; }
+    const cr = h.headers.get('content-range') || '';
+    const cl = Number(h.headers.get('content-length') || 0) || 0;
+    const m = /\/(\d+)\s*$/.exec(cr);
+    bytes = m ? Number(m[1]) : cl;
+    try { await h.arrayBuffer(); } catch (e) {}
+  } catch (e) { console.log('[file] probe failed: ' + e.message); return { ok: false, reason: 'unreachable' }; }
   if (bytes > MAX_FILE_BYTES) { console.log('[file] too big ' + bytes); return { ok: false, reason: 'big', bytes }; }
-  let lastErr = '';
   const body = JSON.stringify({ session: SESSION, chatId, file: { url, mimetype: mimetype || 'application/octet-stream', filename: filename || 'file' }, caption: caption || '' });
-  for (const path of ['/api/sendFile', '/api/' + SESSION + '/sendFile']) {
+  const errs = [];
+  for (const path of ['/api/sendFile', '/api/' + SESSION + '/sendFile', '/api/sendDocument', '/api/' + SESSION + '/sendDocument']) {
     try {
       const r = await fetch(WAHA + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY }, body });
       const t = await r.text();
-      if (r.ok) { console.log('[file] sent ' + chatId + ' ' + bytes + 'B ' + (filename || '')); await audit(chatId, String(filename || url).slice(0, 120), 'file_out', bytes + 'B ' + (mimetype || '')); return { ok: true, bytes }; }
-      console.log('[file] ' + path + ' -> ' + r.status + ' ' + t.slice(0, 300));
-      lastErr = r.status + ' ' + t.slice(0, 300);
-    } catch (e) { console.log('[file] send failed: ' + e.message); lastErr = e.message; }
+      if (r.ok) { console.log('[file] sent ' + chatId + ' ' + bytes + 'B ' + (filename || '') + ' via ' + path); await audit(chatId, String(filename || url).slice(0, 120), 'file_out', bytes + 'B ' + (mimetype || '') + ' via ' + path); return { ok: true, bytes, via: path }; }
+      errs.push(path + ' -> ' + r.status + ' ' + t.slice(0, 160));
+      console.log('[file] ' + path + ' -> ' + r.status + ' ' + t.slice(0, 160));
+    } catch (e) { errs.push(path + ' -> ' + e.message); console.log('[file] ' + path + ' failed: ' + e.message); }
   }
-  return { ok: false, reason: 'send_failed', err: lastErr };
+  return { ok: false, reason: 'send_failed', errs };
 }
 async function sendAudioUrl(chatId, url, caption) {
   const body = JSON.stringify({ session: SESSION, chatId, file: { url, mimetype: 'audio/mpeg', filename: 'tilawa.mp3' }, caption });
@@ -3134,6 +3140,20 @@ const server = http.createServer(async (req, res) => {
       const out = await bookReply(text);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ incoming: text, reply: out }));
+    }
+    if (url.pathname === '/admin/waha') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const path = String(url.searchParams.get('path') || '/api/server/version');
+      if (!path.startsWith('/api/')) { res.writeHead(400); return res.end('path must start with /api/'); }
+      try {
+        const r = await fetch(WAHA + path, { headers: { 'X-Api-Key': WAHA_KEY } });
+        const t = await r.text();
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ path, status: r.status, body: t.slice(0, 3000) }));
+      } catch (e) {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ path, error: e.message }));
+      }
     }
     if (url.pathname === '/admin/logs') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
