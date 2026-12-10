@@ -60,7 +60,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v80-shortlinks';
+const BUILD = 'v81-newsfix';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1638,13 +1638,14 @@ async function newsReply(text, cid) {
   list.sort((a, b) => b.score - a.score);
   console.log('[news] ranked: ' + list.slice(0, 6).map((x) => x.src + '=' + x.score + (x.weak ? '(weak)' : '')).join(', '));
   const now = cairoStamp(Date.now());
-  const top = list.slice(0, 5);
+  let top = list.slice(0, 5);
   for (const it of top) { if (!String(it.text || '').trim() || String(it.text).length < 400) { const body = await openPage(it.url, contentWords(text)); if (body && body.length > String(it.text || '').length) it.text = body; } }
   const withText = top.filter((x) => String(x.text || '').length > 200);
-  const ans = withText.length ? await composeFromSource(text, withText, 'news') : null;
+  const newsAsk = 'إيه آخر التطورات والأرقام اللي في المصادر دي بخصوص: ' + text + '؟ لخّص التفاصيل اللي في كل مصدر واذكر تاريخ كل واحد. لو مصدر محتواه قديم مش عن الأخبار الحالية اتجاهله ومتستشهدش بيه.';
+  const ans = withText.length ? await composeFromSource(newsAsk, withText, 'news') : null;
   const srcLines = await shortSources(top);
   await audit('news', text.slice(0, 200), 'news', 'news results ' + list.length + ', with content ' + withText.length);
-  if (withText.length && cid) { try { const fresh = await notesFromSources(text, withText); if (fresh) await saveNotes(cid, text, fresh, withText); } catch (e) { console.log('[news] notes save failed: ' + e.message); } }
+  if (withText.length && cid) { try { const fresh = await notesFromSources(text, withText); if (fresh) await saveNotes(cid, text, fresh, top); } catch (e) { console.log('[news] notes save failed: ' + e.message); } }
   if (!ans) return 'آخر الأخبار عن «' + String(text).slice(0, 60) + '» (مرتبة من الأحدث):\n' + srcLines + '\nالمصادر: Tavily news + Google News RSS — قراءة ' + now + ' بتوقيت القاهرة.';
   return ans + '\n\nالمصادر:\n' + srcLines + '\n(قراءة ' + now + ' بتوقيت القاهرة)';
 }
@@ -2044,11 +2045,14 @@ async function metalUsdOz(metal) {
   return null;
 }
 
+const COUNT_Q = /(^|\s)كام\s+(يوم|يومين|ساعات|ساعه|ساعة|دقيقه|دقيقة|مره|مرة|سنه|سنة|سنين|شهر|شهور|اسبوع|أسبوع|كيلو|متر|جرام|كوب|فرد|شخص|عامل|موظف|طالب|سهم|نقطه|نقطة|درجه|درجة|خطوه|خطوة|صفحه|صفحة|مليون|الف|ألف|سعر)/;
 function looksLikeProductPrice(t) {
   const n = norm(t);
-  if (!/(سعر|بكام|بكم|كام|اسعار|price)/.test(n)) return false;
   if (/(دولار|يورو|ريال|درهم|دينار|استرليني|فرنك|ذهب|دهب|فضه|فضة|بيتكوين|ايثيريوم|سولانا|دوج|ريبل|بينانس|كريبتو|عملات رقميه)/.test(n)) return false;
-  return true;
+  // «كام يوم / كام ساعة / كام مرة» سؤال كمية مش سعر
+  if (COUNT_Q.test(n)) return false;
+  if (/(سعر|بكام|بكم|اسعار|price)/.test(n)) return true;
+  return /(^|\s)كام(\s|$)/.test(n) && /(جنيه|مصري|في مصر|منين|اشتري|اجيب|من امازون|نون|جوميا)/.test(n);
 }
 
 // بيرجع نص الرد لو جاب رقم لحظي، أو null لو الواجهة وقعت (ساعتها نرجع للبحث)
