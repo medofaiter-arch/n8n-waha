@@ -41,7 +41,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v6-ownids';
+const BUILD = 'v7-sendto';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -53,6 +53,8 @@ async function init() {
   await pool.query('create table if not exists wa_seen (wa_id text primary key, seen_at timestamptz default now())');
   await pool.query('create table if not exists rules (id bigserial primary key, rule text not null, created_at timestamptz default now())');
   await pool.query('create table if not exists settings (key text primary key, value text not null)');
+  await pool.query('create table if not exists contacts (wa_id text primary key, name text not null, source text not null default \'learned\', updated_at timestamptz default now())');
+  await pool.query('create table if not exists pending_sends (chat_id text primary key, stage text not null, wa_id text, name text, draft text not null, candidates jsonb, created_at timestamptz default now())');
   await pool.query("insert into settings (key, value) values ('paused','0') on conflict (key) do nothing");
   console.log('[db] tables ready');
   await prune();
@@ -86,6 +88,138 @@ async function send(chatId, text) {
   if (!r.ok) throw new Error('sendText ' + r.status + ' ' + (await r.text()).slice(0, 200));
   sentRecent.set(chatId, { text, ts: Date.now() });
 }
+
+// ================= إرسال لحد تاني بأمر من «رسائل لنفسه» =================
+function norm(s) {
+  return String(s || '')
+    .replace(/[\u064B-\u0652\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/[^\p{L}\p{N} ]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+function digitsOf(s) { return String(s || '').replace(/\D/g, ''); }
+
+let wahaContactsCache = { ts: 0, list: [] };
+async function wahaContacts() {
+  if (Date.now() - wahaContactsCache.ts < 5 * 60 * 1000) return wahaContactsCache.list;
+  let list = [];
+  try {
+    const r = await wahaJson('/api/' + SESSION + '/contacts/all?limit=2000&session=' + SESSION);
+    if (r.status === 200 && Array.isArray(r.body)) {
+      list = r.body
+        .filter((c) => c && c.id && (c.name || c.shortName || c.pushname))
+        .map((c) => ({ wa_id: String(c.id), name: String(c.name || c.shortName || c.pushname), source: 'waha' }));
+      console.log('[contacts] waha contacts: ' + list.length);
+    } else {
+      console.log('[contacts] waha contacts unavailable status=' + r.status + ' ' + String((r.body && r.body.message) || '').slice(0, 90));
+    }
+  } catch (e) {
+    console.log('[contacts] waha contacts error: ' + e.message);
+  }
+  wahaContactsCache = { ts: Date.now(), list };
+  return list;
+}
+async function allContacts() {
+  const local = (await pool.query('select wa_id, name, source from contacts')).rows;
+  const map = new Map();
+  for (const c of local) map.set(c.wa_id, c);
+  for (const c of await wahaContacts()) if (!map.has(c.wa_id)) map.set(c.wa_id, c);
+  return [...map.values()];
+}
+async function learnContact(waId, name) {
+  if (!waId || !name) return;
+  await pool.query("insert into contacts (wa_id, name, source) values ($1,$2,'learned') on conflict (wa_id) do update set name=excluded.name, updated_at=now() where contacts.source='learned'", [waId, name]);
+}
+async function resolveContact(query) {
+  const raw = String(query || '').trim();
+  if (!raw) return [];
+  const d = digitsOf(raw);
+  if (d.length >= 10 && /^[+\d\s-]+$/.test(raw)) return [{ wa_id: d + '@c.us', name: raw, source: 'number' }];
+  const q = norm(raw);
+  const list = await allContacts();
+  const exact = list.filter((c) => norm(c.name) === q);
+  if (exact.length) return exact;
+  if (q.length < 2) return [];
+  return list.filter((c) => {
+    const n = norm(c.name);
+    return n.length > 1 && (n.includes(q) || q.includes(n));
+  });
+}
+function splitNameDraft(arg, list) {
+  const parts = arg.split(/\s+/).filter(Boolean);
+  for (let i = parts.length - 1; i >= 1; i--) {
+    const cand = parts.slice(0, i).join(' ');
+    const n = norm(cand);
+    if (list.some((c) => norm(c.name) === n)) return { name: cand, draft: parts.slice(i).join(' ') };
+  }
+  return { name: parts[0] || '', draft: parts.slice(1).join(' ') };
+}
+async function getPending(chatId) {
+  const r = await pool.query("select * from pending_sends where chat_id=$1 and created_at > now() - interval '15 minutes'", [chatId]);
+  return r.rows[0] || null;
+}
+async function setPending(chatId, stage, waId, name, draft, candidates) {
+  await pool.query(
+    "insert into pending_sends (chat_id, stage, wa_id, name, draft, candidates, created_at) values ($1,$2,$3,$4,$5,$6,now()) on conflict (chat_id) do update set stage=excluded.stage, wa_id=excluded.wa_id, name=excluded.name, draft=excluded.draft, candidates=excluded.candidates, created_at=now()",
+    [chatId, stage, waId || null, name || null, draft || '', candidates ? JSON.stringify(candidates) : null]
+  );
+}
+async function clearPending(chatId) { await pool.query('delete from pending_sends where chat_id=$1', [chatId]); }
+function waLabel(waId) { return String(waId || '').split('@')[0]; }
+
+async function sendToCommand(chatId, arg) {
+  const list = await allContacts();
+  const { name, draft } = splitNameDraft(arg, list);
+  if (!name) return 'اكتب اسم الشخص بعد «ابعت لـ»، مثال: ابعت لفاطمة ابعتلها السلام.';
+  const matches = await resolveContact(name);
+  if (matches.length === 0) {
+    return 'مش لاقي حد اسمه «' + name + '» في الجهات اللي عندي. ابعتلي الرقم وأنا أحفظه: «احفظ رقم ' + name + ' 2010xxxxxxxx».';
+  }
+  if (matches.length > 1) {
+    const lines = matches.slice(0, 8).map((c, i) => (i + 1) + ') ' + c.name + ' — ' + waLabel(c.wa_id));
+    await setPending(chatId, 'choose', null, name, draft, matches.slice(0, 8).map((c) => ({ wa_id: c.wa_id, name: c.name })));
+    return 'لقيت أكتر من واحد بالاسم ده:\n' + lines.join('\n') + '\nقولي رقم الكام (1 أو 2...) ومش هبعت لحد قبل ما توافق.';
+  }
+  const c = matches[0];
+  if (!draft) {
+    await setPending(chatId, 'confirm', c.wa_id, c.name, '');
+    return 'عايز أبعت لـ ' + c.name + ' (' + waLabel(c.wa_id) + ') إيه بالظبط؟';
+  }
+  await setPending(chatId, 'confirm', c.wa_id, c.name, draft);
+  return 'هبعت لـ ' + c.name + ' (' + waLabel(c.wa_id) + ') النص ده:\n\n«' + draft + '»\n\nأيوه أبعته؟';
+}
+async function confirmSend(chatId) {
+  const p = await getPending(chatId);
+  if (!p) return 'مفيش حاجة مستنية الإرسال.';
+  if (!p.draft) return 'مفيش نص محدد. اكتب: ابعت لـ' + (p.name || '') + ' النص.';
+  try {
+    await send(p.wa_id, p.draft);
+    await clearPending(chatId);
+    console.log('[sendto] sent to ' + p.wa_id + ' after confirmation');
+    return 'اتبعت لـ ' + (p.name || waLabel(p.wa_id)) + ' (' + waLabel(p.wa_id) + ').';
+  } catch (e) {
+    console.log('[sendto] failed ' + p.wa_id + ': ' + e.message);
+    return 'محاولة الإرسال فشلت: ' + String(e.message).slice(0, 120);
+  }
+}
+async function chooseCandidate(chatId, text) {
+  const p = await getPending(chatId);
+  const idx = Number(digitsOf(text));
+  const cands = (p && p.candidates) || [];
+  if (!p || p.stage !== 'choose' || !cands.length) return null;
+  if (!idx || idx < 1 || idx > cands.length) return 'اختار رقم من 1 لـ' + cands.length + '.';
+  const c = cands[idx - 1];
+  if (!p.draft) { await setPending(chatId, 'confirm', c.wa_id, c.name, ''); return 'تمام، ' + c.name + ' (' + waLabel(c.wa_id) + '). عايز أبعتله إيه؟'; }
+  await setPending(chatId, 'confirm', c.wa_id, c.name, p.draft);
+  return 'هبعت لـ ' + c.name + ' (' + waLabel(c.wa_id) + ') النص ده:\n\n«' + p.draft + '»\n\nأيوه أبعته؟';
+}
+const YES_WORDS = ['ايوه', 'تمام', 'ابعت', 'ابعتها', 'ابعتو', 'اكيد', 'ok', 'yes', 'confirm'];
+const NO_WORDS = ['لا', 'لاء', 'الغاء', 'استني', 'استنى', 'بلاش', 'cancel', 'no'];
+
 async function rulesList() {
   const r = await pool.query('select rule from rules order by id');
   return r.rows.map((x) => x.rule);
@@ -133,7 +267,7 @@ async function run(chatId) {
   console.log('[run] replied to ' + chatId);
 }
 
-const ACK = ['القواعد الحالية', 'مفيش قواعد مسجلة', 'مسحت كل القواعد', 'تمام، سجلت القاعدة', 'وقفت الردود', 'شغلت الردود', 'معلش، حصلت مشكلة'];
+const ACK = ['هبعت لـ', 'مش لاقي حد', 'لقيت أكتر من واحد', 'اتبعت لـ', 'لغيت الإرسال', 'مفيش حاجة مستنية', 'محاولة الإرسال فشلت', 'القواعد الحالية', 'مفيش قواعد مسجلة', 'مسحت كل القواعد', 'تمام، سجلت القاعدة', 'وقفت الردود', 'شغلت الردود', 'معلش، حصلت مشكلة'];
 // بيرجع null لو الرسالة مش أمر (يعني كلام عادي)
 function parseCommand(text) {
   const t = (text || '').trim();
@@ -142,12 +276,17 @@ function parseCommand(text) {
   if (/^(امسح القواعد|مسح القواعد|clear rules|reset)$/.test(low)) return { kind: 'clear' };
   if (/^(ايقاف|إيقاف|وقف|pause)$/.test(low)) return { kind: 'pause' };
   if (/^(تشغيل|كمل|resume|start)$/.test(low)) return { kind: 'resume' };
+  const sendM = t.match(/^(?:ابعت|بعت|ارسل|أرسل)\s+ل\s*(?:ـ)?\s*([\s\S]+)$/);
+  if (sendM && sendM[1].trim()) return { kind: 'send', arg: sendM[1].trim() };
+  const saveM = t.match(/^(?:احفظ|سجل)\s*(?:رقم)?\s+([\s\S]+?)\s+([+\d][\d\s+-]{7,})$/);
+  if (saveM) return { kind: 'save', name: saveM[1].trim(), number: saveM[2].trim() };
+  if (/^(جهاتي|جهات الاتصال|contacts)$/.test(norm(t))) return { kind: 'contacts' };
   const m = t.match(/^(?:اضف|أضف|add)\s+([\s\S]+)$/i);
   if (m && m[1].trim()) return { kind: 'add', arg: m[1].trim() };
   return null;
 }
 
-async function rulesCommand(cmd) {
+async function rulesCommand(cmd, chatId) {
   if (cmd.kind === 'list') {
     const rs = await rulesList();
     return rs.length ? 'القواعد الحالية:\n' + rs.map((x, i) => (i + 1) + '. ' + x).join('\n') : 'مفيش قواعد مسجلة لحد دلوقتي.';
@@ -156,6 +295,18 @@ async function rulesCommand(cmd) {
   if (cmd.kind === 'pause') { await setSetting('paused', '1'); return 'وقفت الردود.'; }
   if (cmd.kind === 'resume') { await setSetting('paused', '0'); return 'شغلت الردود.'; }
   if (cmd.kind === 'add') { await pool.query('insert into rules (rule) values ($1)', [cmd.arg]); return 'تمام، سجلت القاعدة: ' + cmd.arg; }
+  if (cmd.kind === 'send') return await sendToCommand(chatId, cmd.arg);
+  if (cmd.kind === 'contacts') {
+    const list = await allContacts();
+    if (!list.length) return 'مفيش جهات اتصال عندي لسه. سجل واحدة: «احفظ رقم ماما 2010xxxxxxxx».';
+    return 'الجهات اللي عندي (' + list.length + '):\n' + list.slice(0, 40).map((c) => '• ' + c.name + ' — ' + waLabel(c.wa_id)).join('\n');
+  }
+  if (cmd.kind === 'save') {
+    const d = digitsOf(cmd.number);
+    if (d.length < 10) return 'الرقم ده مش كامل. اكتبه بالكود الدولي، مثال: 201012345678.';
+    await pool.query("insert into contacts (wa_id, name, source) values ($1,$2,'saved') on conflict (wa_id) do update set name=excluded.name, source='saved', updated_at=now()", [d + '@c.us', cmd.name]);
+    return 'حفظت: ' + cmd.name + ' — ' + d;
+  }
   return 'معلش، حصلت مشكلة.';
 }
 
@@ -181,6 +332,8 @@ async function handleMessage(p) {
   if (!chatId || !waId || !text) return;
   if (!(await seen(waId))) return;
   if (chatId.endsWith('@g.us')) return;
+  const pushName = p.pushName || (p._data && (p._data.pushName || p._data.notify)) || '';
+  if (!fromMe && pushName) await learnContact(chatId, pushName).catch(() => {});
   const isSelf = fromMe && OWN_IDS.has(chatId);
   if (fromMe && !isSelf) { console.log('[skip] fromMe in non-self chat: ' + chatId); return; }
   if (source === 'api') return;
@@ -199,9 +352,19 @@ async function handleMessage(p) {
       return;
     }
     if (ACK.some((a) => text.startsWith(a))) return;
+    const pend = await getPending(chatId);
+    if (pend) {
+      const n = norm(text);
+      if (YES_WORDS.includes(n)) { await send(chatId, await confirmSend(chatId)); return; }
+      if (NO_WORDS.includes(n)) { await clearPending(chatId); await send(chatId, 'لغيت الإرسال.'); return; }
+      if (pend.stage === 'choose' && /^[\d\s]+$/.test(text.trim())) {
+        const r = await chooseCandidate(chatId, text);
+        if (r) { await send(chatId, r); return; }
+      }
+    }
     const cmd = parseCommand(text);
     if (cmd) {
-      const reply = await rulesCommand(cmd);
+      const reply = await rulesCommand(cmd, chatId);
       await send(chatId, reply);
       console.log('[self] command ' + cmd.kind + ' handled');
       return;
