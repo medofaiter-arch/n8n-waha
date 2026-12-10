@@ -15,6 +15,8 @@ const SESSION = process.env.WAHA_SESSION || 'default';
 const OWN = (process.env.OWN_NUMBER || '').replace(/\D/g, '') + '@c.us';
 const DEBOUNCE_MS = Number(process.env.DEBOUNCE_MS || 8000);
 const HISTORY = Number(process.env.HISTORY || 10);
+// أي رسالة أقدم من كده بتتسجل ومش بيترد عليها (رسايل الاوفلاين اللي بتوصل بعد ما الخدمة تصحى)
+const STALE_MS = Number(process.env.STALE_MS || 10 * 60 * 1000);
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
@@ -65,7 +67,7 @@ async function askGemini(chatId, text) {
     'قواعد إضافية من صاحب الرقم (نفّذها زي ما هي، واللي فوق أهم):',
     rules,
   ].join('\n');
-  const hist = (await pool.query('select role, content from messages where chat_id=$1 order by id desc limit $2', [chatId, HISTORY])).rows.reverse();
+  const hist = (await pool.query("select role, content from messages where chat_id=$1 and role <> 'stale' order by id desc limit $2", [chatId, HISTORY])).rows.reverse();
   const contents = hist.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
   contents.push({ role: 'user', parts: [{ text }] });
   const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', {
@@ -123,6 +125,14 @@ async function handleMessage(p) {
   const isSelf = fromMe && chatId === OWN;
   if (fromMe && !isSelf) return;
   if (source === 'api') return;
+  const tsRaw = Number(p.timestamp || 0);
+  const tsMs = tsRaw > 1e12 ? tsRaw : tsRaw * 1000;
+  const ageMs = tsMs ? Date.now() - tsMs : 0;
+  if (ageMs > STALE_MS) {
+    await pool.query("insert into messages (chat_id, role, content) values ($1,'stale',$2)", [chatId, text]);
+    console.log('[skip] stale message age=' + Math.round(ageMs / 1000) + 's chat=' + chatId + ' limit=' + Math.round(STALE_MS / 1000) + 's');
+    return;
+  }
   if (isSelf) {
     if (ACK.some((a) => text.startsWith(a))) return;
     const reply = await rulesCommand(text);
@@ -172,7 +182,7 @@ async function adminPage() {
 <h3>القواعد (${rs.length})</h3><ul>${rs.map((r) => '<li>' + esc(r) + '</li>').join('') || '<li>مفيش</li>'}</ul>
 <h3>آخر المحادثات (${conv.length})</h3><ul>${conv.map((c) => '<li>' + esc(c.chat_id) + ' — ' + c.n + ' رسالة — ' + esc(c.last) + '</li>').join('') || '<li>مفيش</li>'}</ul>
 <h3>آخر الرسائل</h3><table border="1" cellpadding="4" style="width:100%;border-collapse:collapse">
-${recent.map((m) => '<tr><td style="white-space:nowrap">' + esc(m.created_at) + '</td><td style="white-space:nowrap">' + esc(m.chat_id) + '</td><td>' + (m.role === 'assistant' ? 'المساعد' : 'الشخص') + '</td><td>' + esc(m.content) + '</td></tr>').join('')}
+${recent.map((m) => '<tr><td style="white-space:nowrap">' + esc(m.created_at) + '</td><td style="white-space:nowrap">' + esc(m.chat_id) + '</td><td>' + (m.role === 'assistant' ? 'المساعد' : (m.role === 'stale' ? 'قديمة (متخطية)' : 'الشخص')) + '</td><td>' + esc(m.content) + '</td></tr>').join('')}
 </table></body></html>`;
 }
 
