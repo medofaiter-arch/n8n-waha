@@ -633,7 +633,7 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
       await pool.query('insert into reminders (chat_id, text, due_at) values ($1,$2,$3)', [cid, rem.what.slice(0, 200), due]);
       await audit(cid, rem.what.slice(0, 100), 'reminder', 'due ' + due.toISOString());
       console.log('[remind] scheduled ' + cid + ' in ' + Math.round(rem.ms / 60000) + 'm');
-      return 'تمام، هفكّرك بعد ' + rem.n + ' ' + rem.unit.replace('ه', 'ة') + ' بإن: ' + rem.what.slice(0, 80) + ' ⏰';
+      return (rem.ack || ('تمام، هفكّرك بعد ' + rem.n + ' ' + rem.unit.replace('ه', 'ة'))) + ' بإن: ' + rem.what.slice(0, 80) + ' ⏰';
     } catch (e) { console.log('[remind] schedule failed: ' + e.message); }
   }
   // تلاوة / أذكار / كتب: مصادر مباشرة قبل أي بحث
@@ -874,7 +874,23 @@ async function handleGroupMessage(p, chatId, text, fromMe) {
   const d = p._data || {};
   const gname = String(d.subject || d.groupName || (p.group && p.group.subject) || '');
   await learnGroup(chatId, gname, Number(d.size) || null).catch(() => {});
-  if (fromMe) { activityAt = Date.now(); console.log('[group] fromMe in ' + chatId + ' (activity noted)'); return; }
+  if (fromMe) {
+    activityAt = Date.now();
+    console.log('[group] fromMe in ' + chatId + ' (activity noted)');
+    const rawG = String(p.body || text || '');
+    const nG = norm(rawG);
+    const CS0 = await getSettings();
+    const words0 = String(CS0.call_words || '').split(/[,\s]+/).filter((w) => w.length > 2).map((w) => norm(w));
+    if (words0.some((w) => nG.includes(w)) && rawG.trim()) {
+      try {
+        const q0 = stripCallWord(rawG);
+        const ansG = await askGemini(chatId, q0, 'auto', 'إنت ليث، مساعد محمد الآلي، وبترد في جروب واتساب. رد قصير جدًا: جملة واحدة أو اتنين بالمصري. لو حد سأل مين إنت قول إنك مساعد محمد الآلي. ممنوع أي بيانات شخصية عن محمد أو عن أي حد.');
+        if (ansG) { await send(chatId, String(ansG).slice(0, 500)); console.log('[group] owner call answered in ' + chatId); }
+        await audit(chatId, rawG.slice(0, 120), 'group_call', 'owner call word in group').catch(() => {});
+      } catch (e) { console.log('[group] call reply failed: ' + e.message); }
+    }
+    return;
+  }
   if (String(p.source || '') === 'api') return;
   const tsRaw = Number(p.timestamp || 0);
   const tsMs = tsRaw > 1e12 ? tsRaw : tsRaw * 1000;
@@ -1244,7 +1260,8 @@ async function handleMessage(p) {
     if(result) await send(p.from, result.slice(0,3500));
     return;
   }
-  const chatId = p.from, text = (p.body || '').trim(), waId = p.id, fromMe = p.fromMe === true, source = p.source;
+  const chatId = p.from, textRaw = (p.body || '').trim(), waId = p.id, fromMe = p.fromMe === true, source = p.source;
+  const text = stripCallWord(textRaw);
   if (!chatId || !waId) return;
   if (!fromMe && blockedChat(chatId)) { console.log('[blocked] inbound from blocklisted number ignored: ' + chatId); return; }
   if (!(await seen(waId))) return;
