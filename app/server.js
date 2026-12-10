@@ -47,7 +47,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v18-intent';
+const BUILD = 'v19-groups';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -63,6 +63,7 @@ async function init() {
   await pool.query('create table if not exists cover_intro (chat_id text primary key, sent_at timestamptz default now())');
   await pool.query('create table if not exists chat_activity (chat_id text primary key, last_me_at timestamptz, updated_at timestamptz default now())');
   await pool.query('create table if not exists pending_sends (chat_id text primary key, stage text not null, wa_id text, name text, draft text not null, candidates jsonb, created_at timestamptz default now())');
+  await pool.query('create table if not exists wa_groups (group_id text primary key, name text, size int, opted_in int default 0, first_seen timestamptz default now(), updated_at timestamptz default now())');
   await pool.query("insert into app_settings (key, value) values ('paused','0') on conflict (key) do nothing");
   console.log('[db] tables ready');
   await prune();
@@ -238,8 +239,11 @@ async function askGemini(chatId, text, autoMode) {
   const autoSys = [
     'إنت خالد، المساعد الشخصي لمحمد شريف إسماعيل، وبترد على واتساب بالنيابة عنه.',
     'مهمتك ترد على اللي بيكلمه رد مفيد ومختصر، زي مساعد شخصي محترم بيعرف شغله. رد على السؤال نفسه.',
+    'لو اللي بيكلمك بيسأل سؤال عادي (إنت فين، إيه الأخبار، عايز حاجة، استفسار عن شغل أو ميعاد) جاوب على السؤال نفسه في جملة مفيدة، ومتقولش «هو هيرد عليك» غير لو السؤال محتاج قرار منه.',
     'سطر الترحيب بيتكتب تلقائيًا قبلك في أول رسالة، فمتكتبش تحية ولا تعرّف بنفسك تاني، كمّل على طول.',
     'لو الرسالة فيها فلوس أو دفع أو التزام أو وعد أو موعد ملزم أو بيانات شخصية، متوافقش ومتقولش إنك هتبعت: قول إن ده محمد هو اللي هيرد عليه بنفسه.',
+    'لو الرسالة من مجموعة: رد قصير ومحترم يخص اللي كتب بس، ومتتكلمش باسم الجروب ولا ترد على حد تاني.',
+    'اكتب عربي بس، ومتستخدمش أي حروف من لغات تانية.',
     'متقولش أبدًا إنك بعتت أو بلّغت حد حاجة. إنت بترد في الشات ده بس.',
     'متقولش إنك مش قادر تبعت رسايل ولا تحكي عن نفسك كبوت — إنت بتساعد هنا وخلاص.',
     'رد بالمصري، جملة أو اتنين، من غير مقدمات.',
@@ -269,7 +273,7 @@ async function askGemini(chatId, text, autoMode) {
   const j = await res.json();
   const out = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map((p) => p.text).filter(Boolean).join(' ').trim();
   if (!out) throw new Error('gemini empty: ' + JSON.stringify(j).slice(0, 300));
-  return out;
+  return fixScript(out);
 }
 
 const timers = new Map();
@@ -290,7 +294,7 @@ async function run(chatId) {
   console.log('[run] replied to ' + chatId);
 }
 
-const ACK = ['مش متأكد إنك قصدك', 'تمام، شغلت الخدمة', 'تمام، قفلت الخدمة', 'الخدمة', 'اكتب اسم الشخص', 'هبعت لـ', 'مش لاقي حد', 'لقيت أكتر من واحد', 'اتبعت لـ', 'لغيت الإرسال', 'مفيش حاجة مستنية', 'محاولة الإرسال فشلت', 'القواعد الحالية', 'مفيش قواعد مسجلة', 'مسحت كل القواعد', 'تمام، سجلت القاعدة', 'وقفت الردود', 'شغلت الردود', 'معلش، حصلت مشكلة'];
+const ACK = ['مش متأكد إنك قصدك', 'المجموعات المعروفة', 'تمام، هرد في مجموعة', 'قفلت الرد في المجموعات', 'تمام، شغلت الرد في كل المجموعات', 'تمام، سيبتها زي ما هي', 'الرد في كل المجموعات معناه', 'فيه أكتر من مجموعة', 'مش عارف مجموعة اسمها', 'تمام، شغلت الخدمة', 'تمام، قفلت الخدمة', 'الخدمة', 'اكتب اسم الشخص', 'هبعت لـ', 'مش لاقي حد', 'لقيت أكتر من واحد', 'اتبعت لـ', 'لغيت الإرسال', 'مفيش حاجة مستنية', 'محاولة الإرسال فشلت', 'القواعد الحالية', 'مفيش قواعد مسجلة', 'مسحت كل القواعد', 'تمام، سجلت القاعدة', 'وقفت الردود', 'شغلت الردود', 'معلش، حصلت مشكلة'];
 // بيرجع null لو الرسالة مش أمر (يعني كلام عادي)
 function parseCommand(text) {
   const t = (text || '').trim();
@@ -301,6 +305,13 @@ function parseCommand(text) {
   if (/^(الحاله|حالتك|status)$/.test(nt)) return { kind: 'status' };
 
   const t2 = t.replace(/^(?:بص|طيب|تمام|ممكن|لو سمحت|بليز|please|يا سيدي|يا باشا)[\s،,]+/i, '').trim();
+  const gAll = /^(?:رد علي|رد في|شغل|فعّل|غطي)\s*(?:ال)?(?:مجموعات|جروبات|جروپات)$/.test(nt) || /^(?:رد علي المجموعات|كل المجموعات)$/.test(nt);
+  if (gAll) return { kind: 'group_on', arg: 'all' };
+  const gOff = /^(?:اقفل|قفل|وقف|بطّل|بطل)\s*(?:ال)?(?:مجموعات|جروبات)$/.test(nt);
+  if (gOff) return { kind: 'group_off' };
+  const gOn = t2.match(/^(?:خش|ادخل|دخل|شغل|فعّل|غطي)\s+(?:علي|في|ع)\s*(?:ال)?(?:مجموعه|مجموعة|جروب)\s+([\s\S]+)$/);
+  if (gOn && gOn[1].trim()) return { kind: 'group_on', arg: gOn[1].trim() };
+  if (/^(?:المجموعات|مجموعاتي|قائمه المجموعات|groups)$/.test(nt)) return { kind: 'group_list' };
   const sendM = t2.match(/^(?:[اأإ]?بعت|[اأإ]?رسل|[اأإ]?بعتل)\s*ل\s*(?:ـ)?\s*([\s\S]+)$/);
   if (sendM && sendM[1].trim()) return { kind: 'send', arg: sendM[1].trim() };
   const saveM = t.match(/^(?:احفظ|سجل)\s*(?:رقم)?\s+([\s\S]+?)\s+([+\d][\d\s+-]{7,})$/);
@@ -325,14 +336,18 @@ function keywordIntent(nt) {
 async function classifyIntent(text) {
   const nt = norm(text);
   const kw = keywordIntent(nt);
-  if (kw) return { intent: kw, confidence: 1, via: 'keyword' };
+  if (kw) return { intent: kw, confidence: 1, arg: '', via: 'keyword' };
   try {
     const sys = 'إنت بتصنّف رسالة كتبها صاحب الرقم في «رسائله لنفسه» (شات مع نفسه) للبوت بتاعه. الصنف واحد من: '
-      + 'start (بيطلب منك ترد عنه على الناس / تبدأ تغطي عنه)، '
+      + 'start (بيطلب منك ترد عنه على الناس / تبدأ تغطي عنه في الشاتات الفردية)، '
       + 'stop (بيطلب منك تبطّل ترد عنه / رجع هو بنفسه)، '
       + 'status (بيسأل عن حالة الخدمة شغالة ولا لأ)، '
+      + 'group_on (بيطلب تشغّل الرد في مجموعة معيّنة أو في المجموعات كلها)، '
+      + 'group_off (بيطلب تقفل الرد في المجموعات)، '
+      + 'group_list (بيسأل عن المجموعات اللي عندك)، '
       + 'chat (أي كلام تاني: سؤال، طلب، كلام عادي). '
-      + 'رجّع JSON بس بالشكل ده: {"intent":"start|stop|status|chat","confidence":0.0} — من غير أي كلام تاني.';
+      + 'لو الصنف group_on وفيه اسم مجموعة في الرسالة حطه في arg، ولو قال كل المجموعات خلي arg = all. '
+      + 'رجّع JSON بس بالشكل ده: {"intent":"start|stop|status|group_on|group_off|group_list|chat","arg":"","confidence":0.0} — من غير أي كلام تاني.';
     const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
@@ -343,12 +358,12 @@ async function classifyIntent(text) {
     const m = out.match(/\{[\s\S]*\}/);
     if (!m) throw new Error('no json: ' + out.slice(0, 80));
     const d = JSON.parse(m[0]);
-    const intent = ['start', 'stop', 'status', 'chat'].includes(d.intent) ? d.intent : 'chat';
+    const intent = ['start', 'stop', 'status', 'group_on', 'group_off', 'group_list'].includes(d.intent) ? d.intent : 'chat';
     const confidence = Math.max(0, Math.min(1, Number(d.confidence) || 0));
-    return { intent, confidence, via: 'model' };
+    return { intent, confidence, arg: String(d.arg || ''), via: 'model' };
   } catch (e) {
     console.log('[intent] classifier failed: ' + e.message);
-    return { intent: 'chat', confidence: 0, via: 'error' };
+    return { intent: 'chat', confidence: 0, arg: '', via: 'error' };
   }
 }
 
@@ -374,6 +389,36 @@ async function rulesCommand(cmd, chatId) {
   if (cmd.kind === 'status') {
     const b = await coverOn();
     return b ? 'الخدمة شغالة. أي رسالة جاية هبعتلك هنا اللي كتبها والرد، وبعدها هبعته له.' : 'الخدمة مقفولة. مش برد عنك على حد. تشغلها بـ«شغل الخدمة».';
+  }
+  if (cmd.kind === 'group_list') {
+    const gs = await allGroups();
+    if (!gs.length) return 'معرفش أي مجموعة لسه. أول ما تيجي رسالة من مجموعة هسجلها.';
+    const on = (await getSetting('group_cover_all', '0')) === '1';
+    return 'المجموعات المعروفة (' + gs.length + ')' + (on ? ' — الرد شغال في كلهم' : '') + ':\n'
+      + gs.slice(0, 30).map((g) => (Number(g.opted_in) === 1 ? '✅ ' : '• ') + g.name + ' — ' + (g.size || '?') + ' عضو').join('\n');
+  }
+  if (cmd.kind === 'group_on') {
+    const arg = String(cmd.arg || '').trim();
+    if (!arg || /^(كل|جميع|الكل|كلهم|all)$/.test(norm(arg))) {
+      const gs = await allGroups();
+      if (!gs.length) return 'معرفش أي مجموعة لسه، فمش هشغل الرد في المجموعات.';
+      await setSetting('group_confirm', '1');
+      const big = gs.slice().sort((a, b) => (b.size || 0) - (a.size || 0))[0];
+      return 'الرد في كل المجموعات معناه إني أرد على ' + gs.length + ' مجموعة (أكبرهم «' + big.name + '» بـ' + (big.size || '?') + ' عضو).\nأيوه أشغله؟ اكتب «أكيد» أو «لا».';
+    }
+    const m = await resolveGroup(arg);
+    if (!m.length) return 'مش عارف مجموعة اسمها «' + arg + '» لسه. المجموعات اللي عندي: اكتب «المجموعات» وأنا أعرضهم.';
+    if (m.length > 1) {
+      await setPending(chatId, 'groupchoose', null, arg, '', m.slice(0, 8).map((g) => ({ wa_id: g.group_id, name: g.name })));
+      return 'فيه أكتر من مجموعة بالاسم ده:\n' + m.slice(0, 8).map((g, i) => (i + 1) + ') ' + g.name).join('\n') + '\nقولي رقم الكام.';
+    }
+    await pool.query('update wa_groups set opted_in=1, updated_at=now() where group_id=$1', [m[0].group_id]);
+    return 'تمام، هرد في مجموعة «' + m[0].name + '» (' + (m[0].size || '?') + ' عضو) لو حد كتب فيها وأنا مشغول.';
+  }
+  if (cmd.kind === 'group_off') {
+    await setSetting('group_cover_all', '0');
+    const r = await pool.query('update wa_groups set opted_in=0 where opted_in=1');
+    return 'قفلت الرد في المجموعات' + (r.rowCount ? ' (' + r.rowCount + ')' : '') + '.';
   }
   if (cmd.kind === 'pause') {
     await setSetting('paused', '1');
@@ -426,10 +471,60 @@ let activityAt = Date.now();
 const pendingChats = new Map();
 async function coverOn() { return (await getSetting('cover', '0')) === '1'; }
 
+// بعض الردود بتطلع فيها حروف عبرية شكلها زي العربي (ד بدل د) — بنصلحها قبل الإرسال
+const HEB_MAP = { 'א':'ا','ב':'ب','ג':'ج','ד':'د','ה':'ه','ו':'و','ז':'ز','ח':'ح','ט':'ط','י':'ي','כ':'ك','ך':'ك','ל':'ل','מ':'م','ם':'م','נ':'ن','ן':'ن','ס':'س','ע':'ع','פ':'ف','ף':'ف','צ':'ص','ץ':'ص','ק':'ق','ר':'ر','ש':'س','ת':'ت' };
+function fixScript(s) {
+  return String(s || '').replace(/[\u0590-\u05FF]/g, (c) => HEB_MAP[c] || '');
+}
+
+async function learnGroup(groupId, name, size) {
+  if (!groupId) return;
+  await pool.query(
+    "insert into wa_groups (group_id, name, size) values ($1,$2,$3) on conflict (group_id) do update set name=coalesce(nullif(excluded.name,''), wa_groups.name), size=coalesce(excluded.size, wa_groups.size), updated_at=now()",
+    [groupId, name || '', size || null]
+  );
+}
+async function refreshGroups() {
+  try {
+    const r = await wahaJson('/api/' + SESSION + '/groups');
+    if (r.status !== 200 || !r.body || typeof r.body !== 'object') { console.log('[groups] list unavailable status=' + r.status); return 0; }
+    const arr = Array.isArray(r.body) ? r.body : Object.values(r.body);
+    let n = 0;
+    for (const g of arr) {
+      if (!g || !g.id) continue;
+      await learnGroup(String(g.id), String(g.subject || ''), Number(g.size) || null);
+      n++;
+    }
+    console.log('[groups] refreshed ' + n);
+    return n;
+  } catch (e) { console.log('[groups] refresh error: ' + e.message); return 0; }
+}
+async function allGroups() { return (await pool.query('select group_id, name, size, opted_in from wa_groups order by name')).rows; }
+async function groupWanted(groupId) {
+  if ((await getSetting('group_cover_all', '0')) === '1') return true;
+  const r = await pool.query('select opted_in from wa_groups where group_id=$1', [groupId]);
+  return !!(r.rows.length && Number(r.rows[0].opted_in) === 1);
+}
+async function groupName(groupId) {
+  const r = await pool.query('select name from wa_groups where group_id=$1', [groupId]);
+  return (r.rows.length && r.rows[0].name) || waLabel(groupId);
+}
+function normGroupQ(q) { return norm(q).replace(/^(مجموعه|جروب|جروپ|جروب) /, '').trim(); }
+async function resolveGroup(q) {
+  const nq = normGroupQ(q);
+  if (!nq) return [];
+  const list = await allGroups();
+  const exact = list.filter((g) => norm(g.name) === nq);
+  if (exact.length) return exact;
+  return list.filter((g) => { const n = norm(g.name); return n.includes(nq) || nq.includes(n); });
+}
+
 function queueIncoming(chatId, text, kind, name) {
-  if (pendingChats.has(chatId)) console.log('[cover] replaced pending for ' + chatId);
-  pendingChats.set(chatId, { text, kind, name, incomingAt: Date.now() });
-  console.log('[cover] queued ' + chatId + ' | quiet ' + Math.round((Date.now() - activityAt) / 1000) + 's of ' + Math.round(WINDOW_MS / 1000) + 's');
+  const prev = pendingChats.get(chatId);
+  const texts = prev && Array.isArray(prev.texts) ? prev.texts.slice() : [];
+  if (text) texts.push(text);
+  pendingChats.set(chatId, { texts, kind, name, incomingAt: Date.now() });
+  console.log('[cover] queued ' + chatId + ' (' + texts.length + ' msgs) | quiet ' + Math.round((Date.now() - activityAt) / 1000) + 's of ' + Math.round(WINDOW_MS / 1000) + 's');
 }
 
 async function coverTick() {
@@ -451,24 +546,53 @@ async function handlePending(chatId, job) {
   const r = await pool.query('select last_me_at from chat_activity where chat_id=$1', [chatId]);
   const lastMe = r.rows.length && r.rows[0].last_me_at ? new Date(r.rows[0].last_me_at).getTime() : 0;
   if (lastMe > job.incomingAt) { console.log('[cover] he answered himself, staying silent ' + chatId); return; }
+  const burst = (job.texts || []).filter(Boolean);
+  const joined = burst.join('\n');
   let body;
-  if (!job.text) body = 'معلش، مش بقدر أفتح المرفقات أو الستيكرز، فمش هقدر أرد على المحتوى ده.';
-  else body = await askGemini(chatId, job.text, true);
-  const label = (job.name || waLabel(chatId)) + ' (' + waLabel(chatId) + ')';
-  await send(selfChatId(), '📩 من ' + label + ':\n«' + (job.text || '(مرفق)') + '»\n\nهرد عليه بـ:\n«' + body + '»');
+  if (!joined) body = 'معلش، مش بقدر أفتح المرفقات أو الستيكرز، فمش هقدر أرد على المحتوى ده.';
+  else body = await askGemini(chatId, joined, true);
+  const isGroup = String(chatId).endsWith('@g.us');
+  const label = isGroup
+    ? 'مجموعة «' + (await groupName(chatId)) + '»'
+    : (job.name || waLabel(chatId)) + ' (' + waLabel(chatId) + ')';
+  await send(selfChatId(), '📩 من ' + label + ':\n«' + (joined || '(مرفق)') + '»\n\nهرد عليه بـ:\n«' + body + '»');
   const first = await pool.query('insert into cover_intro (chat_id) values ($1) on conflict do nothing returning chat_id', [chatId]);
   const withIntro = first.rowCount === 1;
   const reply = withIntro ? IDENTITY + '\n' + body : body;
-  await send(chatId, reply);
-  await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [chatId, 'assistant', reply]);
-  console.log('[cover] sent to ' + chatId + ' | quiet ' + Math.round((Date.now() - activityAt) / 1000) + 's | intro=' + withIntro);
+  try {
+    await send(chatId, reply);
+    await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [chatId, 'assistant', reply]);
+    console.log('[cover] sent to ' + chatId + ' | quiet ' + Math.round((Date.now() - activityAt) / 1000) + 's | intro=' + withIntro);
+  } catch (e) {
+    await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [chatId, 'send_failed', reply]);
+    console.log('[cover] send failed to ' + chatId + ': ' + e.message);
+  }
+}
+
+async function handleGroupMessage(p, chatId, text, fromMe) {
+  const d = p._data || {};
+  const gname = String(d.subject || d.groupName || (p.group && p.group.subject) || '');
+  await learnGroup(chatId, gname, Number(d.size) || null).catch(() => {});
+  if (fromMe) { activityAt = Date.now(); console.log('[group] fromMe in ' + chatId + ' (activity noted)'); return; }
+  if (String(p.source || '') === 'api') return;
+  const tsRaw = Number(p.timestamp || 0);
+  const tsMs = tsRaw > 1e12 ? tsRaw : tsRaw * 1000;
+  const ageMs = tsMs ? Date.now() - tsMs : 0;
+  if (ageMs > STALE_MS) { console.log('[group] stale age=' + Math.round(ageMs / 1000) + 's ' + chatId); return; }
+  const sender = String(p.participant || (d.key && d.key.participant) || '').split('@')[0];
+  const who = String(p.pushName || d.pushName || d.notify || sender || '');
+  if (!text) return;
+  if (!(await coverOn())) { console.log('[group] cover off, ignoring ' + chatId); return; }
+  if (!(await groupWanted(chatId))) { console.log('[group] not opted in, ignoring ' + chatId); return; }
+  await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [chatId, 'user', (who ? who + ': ' : '') + text]);
+  queueIncoming(chatId, (who ? who + ': ' : '') + text, String(p.type || 'chat'), who);
 }
 
 async function handleMessage(p) {
   const chatId = p.from, text = (p.body || '').trim(), waId = p.id, fromMe = !!p.fromMe, source = p.source;
   if (!chatId || !waId) return;
   if (!(await seen(waId))) return;
-  if (chatId.endsWith('@g.us')) return;
+  if (chatId.endsWith('@g.us')) { await handleGroupMessage(p, chatId, text, fromMe).catch((e) => console.error('[group]', e.message)); return; }
   const pushName = p.pushName || (p._data && (p._data.pushName || p._data.notify)) || '';
   if (!fromMe && pushName && !chatId.endsWith('@broadcast') && !chatId.endsWith('@newsletter')) await learnContact(chatId, pushName).catch(() => {});
   const isSelf = fromMe && OWN_IDS.has(chatId);
@@ -502,11 +626,41 @@ async function handleMessage(p) {
     const pend = await getPending(chatId);
     if (pend) {
       const n = norm(text);
-      if (YES_WORDS.includes(n)) { await send(chatId, await confirmSend(chatId)); return; }
-      if (NO_WORDS.includes(n)) { await clearPending(chatId); await send(chatId, 'لغيت الإرسال.'); return; }
+      if (pend.stage === 'groupchoose' && /^[\d\s]+$/.test(text.trim())) {
+        const cands = pend.candidates || [];
+        const idx = Number(digitsOf(text));
+        if (idx >= 1 && idx <= cands.length) {
+          const g = cands[idx - 1];
+          await pool.query('update wa_groups set opted_in=1, updated_at=now() where group_id=$1', [g.wa_id]);
+          await clearPending(chatId);
+          await send(chatId, 'تمام، هرد في مجموعة «' + g.name + '».');
+          console.log('[group] opted in via choose: ' + g.wa_id);
+          return;
+        }
+        await send(chatId, 'اختار رقم من 1 لـ' + cands.length + '.');
+        return;
+      }
+      if (pend.stage !== 'groupchoose' && YES_WORDS.includes(n)) { await send(chatId, await confirmSend(chatId)); return; }
+      if (pend.stage !== 'groupchoose' && NO_WORDS.includes(n)) { await clearPending(chatId); await send(chatId, 'لغيت الإرسال.'); return; }
       if (pend.stage === 'choose' && /^[\d\s]+$/.test(text.trim())) {
         const r = await chooseCandidate(chatId, text);
         if (r) { await send(chatId, r); return; }
+      }
+    }
+    if ((await getSetting('group_confirm', '0')) === '1') {
+      const n0 = norm(text);
+      if (YES_WORDS.includes(n0)) {
+        await setSetting('group_confirm', '0');
+        await setSetting('group_cover_all', '1');
+        const n = (await allGroups()).length;
+        await send(chatId, 'تمام، شغلت الرد في كل المجموعات (' + n + ' مجموعة). لو عايز تقفله: «اقفل المجموعات».');
+        console.log('[group] cover_all on, ' + n + ' groups');
+        return;
+      }
+      if (NO_WORDS.includes(n0)) {
+        await setSetting('group_confirm', '0');
+        await send(chatId, 'تمام، سيبتها زي ما هي. المجموعات مش شغالة.');
+        return;
       }
     }
     const cmd = parseCommand(text);
@@ -519,7 +673,8 @@ async function handleMessage(p) {
     const cls = await classifyIntent(text);
     console.log('[self] intent=' + cls.intent + ' conf=' + cls.confidence + ' via=' + cls.via);
     if (cls.intent !== 'chat' && cls.confidence >= 0.7) {
-      const reply = await rulesCommand({ kind: cls.intent === 'start' ? 'busy_on' : (cls.intent === 'stop' ? 'busy_off' : 'status') }, chatId);
+      const map = { start: 'busy_on', stop: 'busy_off', status: 'status', group_on: 'group_on', group_off: 'group_off', group_list: 'group_list' };
+      const reply = await rulesCommand({ kind: map[cls.intent] || 'status', arg: cls.arg }, chatId);
       await send(chatId, reply);
       console.log('[self] intent handled: ' + cls.intent);
       return;
@@ -646,6 +801,13 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify(info));
     }
+    if (url.pathname === '/admin/groups') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const n = await refreshGroups();
+      const gs = await allGroups();
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ refreshed: n, known: gs.length, cover_all: (await getSetting('group_cover_all', '0')) === '1', groups: gs }));
+    }
     if (req.method === 'POST' && url.pathname === '/admin/waha') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       let raw = '';
@@ -736,7 +898,8 @@ init()
       }
     }, 10 * 60 * 1000);
     console.log('[app] build: ' + BUILD);
-    loadOwnIds().catch(() => {});
+    loadOwnIds().then(() => refreshGroups()).catch(() => {});
+    setInterval(() => { refreshGroups().catch(() => {}); }, 60 * 60 * 1000).unref();
     setInterval(() => { loadOwnIds().catch(() => {}); }, 10 * 60 * 1000);
   }))
   .catch((e) => { console.error('[app] startup failed', (e && (e.stack || e.message)) || String(e)); process.exit(1); });
