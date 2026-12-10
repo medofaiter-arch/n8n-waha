@@ -57,7 +57,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v47-context';
+const BUILD = 'v48-searchfix';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1064,31 +1064,50 @@ const STOPW = new Set(['ايه', 'إيه', 'يعني', 'هو', 'هي', 'من', '
 function queryTokens(q) {
   return norm(q).split(' ').filter((w) => w.length >= 4 && !STOPW.has(w));
 }
+function cleanQuery(q) {
+  return String(q || '')
+    .replace(/[؟?.,،!]/g, ' ')
+    .replace(/(^|\s)(ايه|إيه|يعني|قولي|قول|مين|فين|امتى|إمتى|ازاي|إزاي|ليه|كام|هل|هو|هي|عايز|اعرف|ممكن|بتاع|بتاعة)(\s|$)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+let lastSearchDebug = null;
 async function webLookup(q) {
-  const query = String(q || '').slice(0, 300).trim();
-  if (!query) return null;
+  const raw = String(q || '').slice(0, 300).trim();
+  if (!raw) return null;
+  const query = cleanQuery(raw) || raw;
   const toks = queryTokens(query);
+  const dbg = { raw: raw, cleaned: query, tokens: toks, steps: [] };
+  lastSearchDebug = dbg;
   const relevant = (txt) => { const n = norm(txt); return toks.length === 0 ? false : toks.some((t) => n.includes(t)); };
   // 1) DuckDuckGo Instant Answer — مجاني ومن غير مفتاح
   const dd = await fetchJson('https://api.duckduckgo.com/?q=' + encodeURIComponent(query) + '&format=json&no_html=1&skip_disambig=1&kl=eg-ar');
+  dbg.steps.push({ via: 'duckduckgo', got: !!dd, abstract: dd ? String(dd.AbstractText || '').slice(0, 80) : '', url: dd ? String(dd.AbstractURL || '') : '' });
   if (dd) {
     const abs = String(dd.AbstractText || '').trim();
     const url = String(dd.AbstractURL || '').trim();
     if (abs && url && relevant(abs)) { console.log('[search] ddg hit: ' + url); return { text: abs.slice(0, 900), url: url, via: 'duckduckgo' }; }
   }
-  // 2) ويكيبيديا — عربي الأول وبعدين إنجليزي
+  // 2) ويكيبيديا — بنجرب أول 5 نتايج ونختار أول واحد فعلاً عن نفس الموضوع
   for (const lang of ['ar', 'en']) {
-    const s = await fetchJson('https://' + lang + '.wikipedia.org/w/api.php?action=query&list=search&srsearch=' + encodeURIComponent(query) + '&srlimit=1&format=json&utf8=1');
-    const title = s && s.query && s.query.search && s.query.search[0] && s.query.search[0].title;
-    if (!title) continue;
-    const p = await fetchJson('https://' + lang + '.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(String(title).replace(/ /g, '_')));
-    const ex = p && String(p.extract || '').trim();
-    const u = p && p.content_urls && p.content_urls.desktop && p.content_urls.desktop.page;
-    if (ex && u && (relevant(ex) || relevant(title))) { console.log('[search] wiki hit (' + lang + '): ' + u); return { text: ex.slice(0, 900), url: u, via: 'wikipedia-' + lang }; }
+    const s = await fetchJson('https://' + lang + '.wikipedia.org/w/api.php?action=query&list=search&srsearch=' + encodeURIComponent(query) + '&srlimit=5&format=json&utf8=1');
+    const titles = (s && s.query && s.query.search || []).map((x) => x.title);
+    dbg.steps.push({ via: 'wikipedia-' + lang, titles: titles });
+    for (const title of titles) {
+      const p = await fetchJson('https://' + lang + '.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(String(title).replace(/ /g, '_')));
+      const ex = p && String(p.extract || '').trim();
+      const u = p && p.content_urls && p.content_urls.desktop && p.content_urls.desktop.page;
+      if (!ex || !u) continue;
+      if (!(relevant(ex) || relevant(title))) { dbg.steps.push({ via: 'wikipedia-' + lang, skip: title }); continue; }
+      console.log('[search] wiki hit (' + lang + '): ' + u);
+      dbg.hit = { title: title, url: u };
+      return { text: ex.slice(0, 900), url: u, via: 'wikipedia-' + lang };
+    }
   }
   console.log('[search] no reliable result for: ' + query.slice(0, 60).replace(/\n/g, ' '));
   return null;
 }
+
 async function composeFromSource(incoming, hit, cid) {
   const sys = [
     'إنت بتكتب رد قصير بالمصري على سؤال وصل لمحمد على واتساب.',
@@ -1569,6 +1588,13 @@ const server = http.createServer(async (req, res) => {
       const draft = await composeDraft(text, true, 'admin-compose');
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ incoming: text, draft, facts: await factsList(), status: factStatusLine(await factsList()) }));
+    }
+    if (url.pathname === '/admin/search') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const q = String(url.searchParams.get('q') || '');
+      const hit = await webLookup(q);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ query: q, hit: hit, debug: lastSearchDebug }));
     }
     if (url.pathname === '/admin/inventory') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
