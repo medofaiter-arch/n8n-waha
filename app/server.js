@@ -76,7 +76,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v96-bookterms';
+const BUILD = 'v97-audiosend';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -3072,7 +3072,8 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/admin/tilawa') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const text = String(url.searchParams.get('text') || 'شغل لي تلاوة سورة يس بصوت المنشاوي');
-      const out = await tilawaReply(text, null);
+      const sendTo = url.searchParams.get('send') === '1' ? selfChatId() : null;
+      const out = await tilawaReply(text, sendTo);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ incoming: text, reply: out }));
     }
@@ -3089,6 +3090,15 @@ const server = http.createServer(async (req, res) => {
       const out = await bookReply(text);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ incoming: text, reply: out }));
+    }
+    if (url.pathname === '/admin/voice') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const text = String(url.searchParams.get('text') || 'أهلاً بيك، أنا ميسرة مساعد محمد الشخصي.');
+      const sendTo = url.searchParams.get('send') === '1' ? selfChatId() : null;
+      let sent = false;
+      if (sendTo) sent = await voiceNote(sendTo, text);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ text, chat: sendTo, sent, script: voiceScript(text) }));
     }
     if (url.pathname === '/admin/tts') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
