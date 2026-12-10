@@ -82,7 +82,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v108-tools';
+const BUILD = 'v109-tools2';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -470,14 +470,14 @@ async function fxReply() {
 // ===== معاينة لينك =====
 async function linkPreview(url) {
   try {
-    const r = await fetch('https://api.microlink.io/?url=' + encodeURIComponent(url));
+    const r = await fetch('https://api.microlink.io/?url=' + encodeURIComponent(url), { headers: { 'User-Agent': 'Mozilla/5.0' } });
     const j = await r.json().catch(() => ({}));
     const d = j && j.data;
     if (d) return { title: d.title, desc: d.description, img: d.image && d.image.url, site: d.publisher || d.url };
   } catch (e) { console.log('[link] microlink failed: ' + e.message); }
   return null;
 }
-function shotUrl(url) { return 'https://image.thum.io/get/width/900/crop/1400/' + url; }
+function shotUrl(url) { return 'https://api.microlink.io/?url=' + encodeURIComponent(url) + '&screenshot=true&meta=false&embed=screenshot.url'; }
 // ===== تذكيرات =====
 async function ensureReminders() {
   await pool.query('create table if not exists reminders (id serial primary key, chat_id text not null, text text not null, due_at timestamptz not null, sent boolean default false, created_at timestamptz default now())').catch((e) => console.log('[remind] table: ' + e.message));
@@ -493,7 +493,7 @@ function parseReminder(text) {
   if (/ساعتين/.test(unit)) n2 = 2;
   if (/يومين/.test(unit)) n2 = 2;
   let ms = 0;
-  if (/دقيق/.test(unit)) ms = n2 * 60000;
+  if (/دقا/.test(unit)) ms = n2 * 60000;
   else if (/ساع/.test(unit)) ms = n2 * 3600000;
   else if (/يوم/.test(unit)) ms = n2 * 86400000;
   else if (/اسبوع/.test(unit)) ms = n2 * 7 * 86400000;
