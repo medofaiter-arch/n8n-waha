@@ -1,3 +1,20 @@
+      if (r.ok) {
+        const j = await r.json();
+        list = (j.results || []).map((x) => ({ title: String(x.title || ''), url: String(x.url || ''), when: String(x.published_date || x.published || ''), src: String((x.url || '').replace(/^https?:\/\//, '').split('/')[0].replace(/^www\./, '')), text: String(x.raw_content || x.content || '').slice(0, 5000) })).filter((x) => x.url);
+      } else console.log('[news] tavily http ' + r.status);
+    } catch (e) { console.log('[news] tavily failed: ' + e.message); }
+  }
+  if (!list.length) {
+    const xml = await fetchText('https://news.google.com/rss/search?q=' + encodeURIComponent(q) + '&hl=ar&gl=EG&ceid=EG:ar', 12000);
+    if (xml) {
+      const items = xml.split('<item>').slice(1, 9);
+      list = items.map((it) => {
+        const g = (re) => { const m = it.match(re); return m ? m[1].replace(/<!\[CDATA\[|\]\]>/g, '').trim() : ''; };
+        const t = g(/<title>([\s\S]*?)<\/title>/);
+        const l = g(/<link>([\s\S]*?)<\/link>/);
+        const pd = g(/<pubDate>([\s\S]*?)<\/pubDate>/);
+        const src = g(/<source[^>]*>([\s\S]*?)<\/source>/);
+        return { title: t, url: l, when: pd, src: src || 'Google News', text: '' };
       }).filter((x) => x.title && x.url);
     }
   }
@@ -894,7 +911,7 @@ function runPdf(spec) {
 function pdfPublicUrl(req, fname) {
   const token = crypto.randomBytes(10).toString('hex');
   pdfTokens.set(fname, { token, ts: Date.now() });
-  return baseUrl(req) + '/files/' + encodeURIComponent(fname) + '?t=' + token;
+  return PANEL_ORIGIN + '/files/' + encodeURIComponent(fname) + '?t=' + token;
 }
 async function makePdfAndSend(req, spec, chatId, caption) {
   const r = await runPdf(spec);
@@ -1307,7 +1324,7 @@ const server = http.createServer(async (req, res) => {
       return res.end(JSON.stringify({ status: 'ok', build: BUILD }));
     }
     const K = ADMIN_TOKEN ? '?k=' + encodeURIComponent(ADMIN_TOKEN) : '';
-    const ok = !ADMIN_TOKEN || url.searchParams.get('k') === ADMIN_TOKEN;
+    const ok = !!ADMIN_TOKEN && url.searchParams.get('k') === ADMIN_TOKEN;
     if (req.method === 'GET' && url.pathname === '/qr.png') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const img = await qrImage();
@@ -1547,44 +1564,44 @@ const server = http.createServer(async (req, res) => {
     }
 
 
-    if (url.pathname === '/panel/auth/google') {
-      if (!googleReady()) { res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Google login is not configured yet.'); }
-      const st = crypto.randomBytes(12).toString('hex');
-      await setSetting('oauth_state', st);
-      const u = 'https://accounts.google.com/o/oauth2/v2/auth?client_id=' + encodeURIComponent(GOOGLE_ID)
-        + '&redirect_uri=' + encodeURIComponent(baseUrl(req) + '/panel/auth/google/callback')
-        + '&response_type=code&scope=' + encodeURIComponent('openid email profile')
-        + '&state=' + st + '&prompt=select_account';
-      res.writeHead(302, { Location: u });
-      return res.end('');
+    if (req.method === 'GET' && url.pathname === '/panel/auth/google') {
+      if (!googleReady()) { res.writeHead(503); return res.end('Google login is not configured yet.'); }
+      const flow = newGoogleFlow();
+      if (!flow) { res.writeHead(429); return res.end('Try again later.'); }
+      const query = new URLSearchParams({client_id: GOOGLE_ID, redirect_uri: GOOGLE_CALLBACK,
+        response_type: 'code', scope: 'openid email', state: flow.state, prompt: 'select_account',
+        code_challenge: flow.challenge, code_challenge_method: 'S256'});
+      res.writeHead(302, {Location: 'https://accounts.google.com/o/oauth2/v2/auth?' + query,
+        'Set-Cookie': '__Secure-maysara_oauth=' + flow.state + OAUTH_COOKIE + '; Max-Age=300', 'Cache-Control': 'no-store'});
+      return res.end();
     }
-    if (url.pathname === '/panel/auth/google/callback') {
+    if (req.method === 'GET' && url.pathname === '/panel/auth/google/callback') {
+      res.setHeader('Set-Cookie', '__Secure-maysara_oauth=' + OAUTH_COOKIE + '; Max-Age=0');
+      res.setHeader('Cache-Control', 'no-store');
       if (!googleReady()) { res.writeHead(503); return res.end('not configured'); }
-      const code = String(url.searchParams.get('code') || '');
-      const st = String(url.searchParams.get('state') || '');
-      const saved = await getSetting('oauth_state', '');
-      if (!code || !st || st !== saved) { res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('bad state'); }
+      const code = url.searchParams.get('code');
+      const flow = takeGoogleFlow(url.searchParams.get('state'), cookiesOf(req)['__Secure-maysara_oauth']);
+      if (!code || !flow) { res.writeHead(400); return res.end('Invalid or expired login.'); }
       try {
-        const body = new URLSearchParams({ code, client_id: GOOGLE_ID, client_secret: GOOGLE_SECRET, redirect_uri: baseUrl(req) + '/panel/auth/google/callback', grant_type: 'authorization_code' });
-        const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() });
-        const j = await r.json().catch(() => ({}));
-        if (!j.id_token) { console.log('[oauth] no id_token status=' + r.status + ' ' + JSON.stringify(j).slice(0, 150)); res.writeHead(401, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end('<meta charset="utf-8"><body style="font-family:system-ui;background:#0f1115;color:#eee;padding:30px">فشل تسجيل الدخول من جوجل.</body>'); }
-        const payload = JSON.parse(Buffer.from(j.id_token.split('.')[1], 'base64url').toString('utf8'));
-        const email = String(payload.email || '').toLowerCase();
-        if (payload.email_verified === false || email !== PANEL_EMAIL.toLowerCase()) {
-          console.log('[oauth] rejected ' + email);
-          res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8' });
-          return res.end('<meta charset="utf-8"><body style="font-family:system-ui;background:#0f1115;color:#eee;padding:30px;text-align:center"><h2>الحساب ده مش مسموح</h2><p style="color:#8b93a1">اللوحة مفتوحة لصاحبها بس.</p></body>');
+        const form = new URLSearchParams({code, client_id: GOOGLE_ID, client_secret: GOOGLE_SECRET,
+          redirect_uri: GOOGLE_CALLBACK, grant_type: 'authorization_code', code_verifier: flow.verifier});
+        const r = await fetch('https://oauth2.googleapis.com/token', {method:'POST', redirect:'error',
+          headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:form, signal:AbortSignal.timeout(10000)});
+        if (!r.ok) { res.writeHead(401); return res.end('Google sign-in failed.'); }
+        const token = await r.json();
+        if (typeof token.access_token !== 'string' || !token.access_token) { res.writeHead(401); return res.end('Google sign-in failed.'); }
+        const info = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {redirect:'error',
+          headers:{Authorization:'Bearer ' + token.access_token}, signal:AbortSignal.timeout(10000)});
+        if (!info.ok) { res.writeHead(401); return res.end('Google sign-in failed.'); }
+        if (!isPanelOwner(await info.json())) {
+          res.writeHead(403, {'Content-Type':'text/plain; charset=utf-8'}); return res.end('الحساب ده مش مسموح.');
         }
-        const tok = crypto.randomBytes(18).toString('hex');
+        const tok = crypto.randomBytes(32).toString('hex');
         await setSetting('panel_token', tok);
-        console.log('[oauth] login ok ' + email);
-        res.writeHead(302, { 'Set-Cookie': 'pkey=' + tok + '; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax', Location: '/panel' });
-        return res.end('');
-      } catch (e) {
-        console.log('[oauth] exchange failed: ' + e.message);
-        res.writeHead(500); return res.end('oauth failed');
-      }
+        res.setHeader('Set-Cookie', [res.getHeader('Set-Cookie'), 'pkey=' + tok + '; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax']);
+        res.writeHead(302, {Location:'/panel'});
+        return res.end();
+      } catch (e) { console.log('[oauth] exchange failed'); res.writeHead(502); return res.end('Google sign-in failed.'); }
     }
     if (url.pathname === '/panel/auth/google/status') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -1599,7 +1616,17 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8' });
         return res.end(JSON.stringify({ error: 'locked', seconds: Math.ceil((rec.until - now2) / 1000) }));
       }
+      if (url.pathname === '/panel/setup') {
+        if (await panelAuthed(req, url) !== 'cookie') { res.writeHead(403); return res.end('Sign in first.'); }
+        if (req.method === 'GET') {
+          if (ph) { res.writeHead(302, {Location:'/panel'}); return res.end(); }
+          res.writeHead(200, {'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'no-store'});
+          return res.end(authPage('setup', ''));
+        }
+      }
       if (url.pathname === '/panel/setup' || url.pathname === '/panel/login') {
+        if (req.method !== 'POST') { res.writeHead(405); return res.end(); }
+        if (req.headers.origin && req.headers.origin !== PANEL_ORIGIN) { res.writeHead(403); return res.end(); }
         let body = '';
         req.on('data', (c) => { body += c; });
         req.on('end', async () => {
@@ -1632,7 +1659,7 @@ const server = http.createServer(async (req, res) => {
       const who = await panelAuthed(req, url);
       if (!who) {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        return res.end(authPage(ph ? 'login' : 'setup', ''));
+        return res.end(authPage('login', ''));
       }
       const ok = true;
       const st = await getSettings();
@@ -1773,13 +1800,8 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/admin/imagine') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
-      const q = String(url.searchParams.get('q') || 'قمر فوق القاهرة');
-      const seed = Math.floor(Math.random() * 1e9);
-      const u = 'https://image.pollinations.ai/prompt/' + encodeURIComponent(q) + '?width=768&height=768&nologo=true&model=flux&seed=' + seed;
-      let sent = null;
-      if (url.searchParams.get('send') === '1') sent = await sendFileUrl(selfChatId(), u, 'image.jpg', 'image/jpeg', q);
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify({ q, url: u, sent }));
+      res.writeHead(503, {'Content-Type':'application/json; charset=utf-8'});
+      return res.end(JSON.stringify({ok:false, text:'توليد الصور متوقف مؤقتًا.'}));
     }
     if (url.pathname === '/admin/remind') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
@@ -1995,12 +2017,21 @@ const server = http.createServer(async (req, res) => {
       return res.end();
     }
     if (req.method === 'POST' && url.pathname === '/webhook/waha') {
-      let raw = '';
-      for await (const chunk of req) raw += chunk;
-      res.writeHead(200, { 'Content-Type': 'application/json' });
+      const signature = req.headers['x-webhook-hmac'];
+      if (!HOOK_KEY || typeof signature !== 'string' || !/^[0-9a-f]{128}$/i.test(signature)) { res.writeHead(401); return res.end(); }
+      const chunks = []; let size = 0;
+      for await (const chunk of req) {
+        size += chunk.length;
+        if (size > 2 * 1024 * 1024) { res.writeHead(413); return res.end(); }
+        chunks.push(chunk);
+      }
+      const raw = Buffer.concat(chunks);
+      if (!validHookSignature(raw, signature)) { res.writeHead(401); return res.end(); }
+      let body;
+      try { body = JSON.parse(raw.toString('utf8')); } catch (e) { res.writeHead(400); return res.end(); }
+      if (!body || body.session !== SESSION) { res.writeHead(403); return res.end(); }
+      res.writeHead(200, { 'Content-Type':'application/json' });
       res.end('{"ok":true}');
-      let body = {};
-      try { body = JSON.parse(raw); } catch (e) { return; }
       const p = body.payload || {};
       console.log('[hook] event=' + (body.event || '?') + ' from=' + (p.from || '?') + ' fromMe=' + (p.fromMe === true) + ' source=' + (p.source || '-') + ' type=' + (p.type || '-'));
       // إشارات وجود حقيقية: قراءة رسالة أو presence/typing منه = هو موجود دلوقتي
