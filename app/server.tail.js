@@ -773,8 +773,9 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
     console.log('[decision] objection path chat=' + cid);
     return await finalizeReply(cid, incoming, 'قبل أي خطوة زي دي، رأيي بصراحة: القرار ده كبير ومحتاج أرقام قبل التنفيذ. لو سبت الشغل من غير دخل بديل ولا خطة، الخسارة ممكن تبقى أكبر من اللي هتكسبه. نتفق على حساب بسيط للأرقام الأول؟', null);
   }
-  // الاستئذان الأول: مفيش بحث غير لما يوافق
-  if (!(opts && opts.approved)) {
+  // الاستئذان للبحث العميق بس: البحث البسيط ممنوع يطلب إذن
+  const deepQ = looksLikeResearchQ(incoming) || /(قارن|مقارنة|أفضل|افضل|الفرق بين|مميزات|عيوب|بدائل|أرخص|ارخص|تقييم|مراجعة|دراسة|تقرير|احصائ|إحصائ|من كل المصادر|بحث شامل)/.test(nIn) || String(incoming).trim().length > 220;
+  if (!(opts && opts.approved) && deepQ) {
     await savePendingSearch(cid, incoming);
     await audit(cid, String(incoming).slice(0, 300), 'search_ask', 'asked for approval before searching');
     console.log('[search] ask-first sent to ' + cid + ' | ' + String(incoming).slice(0, 60).replace(/\n/g, ' '));
