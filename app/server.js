@@ -60,7 +60,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v66-jsonld';
+const BUILD = 'v67-amzfallback';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1535,7 +1535,7 @@ async function fetchHtml(url, ms) {
     const r = await fetch(url, { signal: ctl.signal, redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36', 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'ar,en;q=0.8' } });
     if (!r.ok) { console.log('[price] html http ' + r.status + ' ' + url.slice(0, 70)); return null; }
     const txt = await r.text();
-    return txt.slice(0, 900000);
+    return txt.slice(0, 2000000);
   } catch (e) { console.log('[price] html failed: ' + e.message); return null; }
   finally { clearTimeout(t); }
 }
@@ -1571,6 +1571,14 @@ function structuredPrice(html) {
     const p1 = grab(/itemprop=["']price["'][^>]*content=["']([\d.,]+)["']/i) || grab(/content=["']([\d.,]+)["'][^>]*itemprop=["']price["']/i) || grab(/property=["'](?:og|product):price:amount["'][^>]*content=["']([\d.,]+)["']/i);
     if (p1 > 0) out.push({ name: '', price: p1, cur: 'EGP', high: 0 });
   }
+  if (!out.length) {
+    // أمازون مصر مش بتحط JSON-LD، بس سعرها الرسمي في عنصر a-offscreen / a-price-whole
+    const off = html.match(/a-offscreen["'][^>]*>\s*(?:EGP|ج\.م)?\s*([\d,]+(?:\.\d+)?)/i) || html.match(/a-price-whole["'][^>]*>\s*([\d,]+)/i);
+    if (off) {
+      const v = Number(String(off[1]).replace(/[^\d.]/g, ''));
+      if (v > 0) out.push({ name: '', price: v, cur: 'EGP', high: 0 });
+    }
+  }
   const egp = out.filter((x) => (x.cur === 'EGP' || x.cur === '') && x.price >= 500 && x.price <= 20000000);
   if (!egp.length) return null;
   const prices = egp.map((x) => x.price).sort((a, b) => a - b);
@@ -1596,6 +1604,7 @@ async function productPriceReply(text, cid) {
       const p = structuredPrice(html);
       if (!p) { console.log('[price] no structured price: ' + s.url.slice(0, 70)); continue; }
       if (p.name && toks.length && !toks.some((t) => norm(p.name).includes(t))) { console.log('[price] name mismatch «' + p.name.slice(0, 40) + '» ' + s.url.slice(0, 60)); continue; }
+      if (!p.name && /amazon\./.test(s.url) && toks.length && !toks.some((t) => norm(s.title || '').includes(t))) { console.log('[price] amazon title mismatch ' + s.url.slice(0, 60)); continue; }
       seen.add(s.url);
       found.push({ store: storeOf(s.url), url: s.url, p: p });
       console.log('[price] structured ok ' + p.med + ' EGP @ ' + s.url.slice(0, 60));
@@ -1613,7 +1622,23 @@ async function productPriceReply(text, cid) {
     console.log('[price] wider got ' + wider.length);
     await collect(wider);
   }
-  await audit(cid, String(text).slice(0, 200), 'product_price', 'structured prices ' + found.length + ', pages tried ' + tried.length);
+  let textOnly = [];
+  if (!found.length) {
+    const raw = await tavilySearch(text + ' سعر مصر', 8, null);
+    for (const s of raw) {
+      if (textOnly.length >= 2) break;
+      if (!s.url || isJunkPriceUrl(s.url) || (!wantUsed && /(?:olx|dubizzle)\./.test(s.url))) continue;
+      const p = pagePrices(s.text, toks);
+      if (!p) continue;
+      textOnly.push({ store: storeOf(s.url), url: s.url, p: p });
+    }
+    console.log('[price] text fallback sources ' + textOnly.length);
+  }
+  await audit(cid, String(text).slice(0, 200), 'product_price', 'structured prices ' + found.length + ', text fallback ' + textOnly.length + ', pages tried ' + tried.length);
+  if (!found.length && textOnly.length) {
+    const tl = textOnly.map((f) => '• ' + f.store + ': ' + fmtNum(f.p.med) + ' جنيه (من نص الصفحة، مش بيانات المتجر المنظمة)\n   ' + f.url);
+    return 'السعر في مصر (قراءة ' + now + ' بتوقيت القاهرة) — المتاجر اللي فتحتها مش بتطلع سعرها في بيانات منظمة، فالأرقام دي من نص الصفحة:\n' + tl.join('\n') + '\nالأحسن تتأكد من المتجر قبل الشراء.';
+  }
   if (!found.length) {
     const links = tried.slice(0, 3).map((u, i) => (i + 1) + ') ' + u).join('\n');
     return 'مش لاقي سعر مؤكد للمنتج ده في المتاجر اللي فتحتها دلوقتي، ومش هخترع رقم.' + (links ? '\nالصفحات اللي اتفتحت:\n' + links : '') + '\n(قراءة ' + now + ' بتوقيت القاهرة)';
