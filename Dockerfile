@@ -15,7 +15,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY app/package.json /srv/app/package.json
 RUN npm --prefix /srv/app install --omit=dev --no-audit --no-fund
 
+# server.js is committed in two parts because the repo upload path caps a single
+# file at ~256KB; they are joined back into one file here.
 COPY app/server.js /srv/app/server.js
+COPY app/server.tail.js /srv/app/server.tail.js
+RUN cat /srv/app/server.tail.js >> /srv/app/server.js && rm -f /srv/app/server.tail.js
+
 COPY app/pdf.py /srv/app/pdf.py
 COPY start.sh /start.sh
 RUN chmod +x /start.sh
