@@ -594,7 +594,7 @@ async function composeDraft(incoming, force, chatId, opts) {
   }
   const facts = await factsList();
   let out = CANNOT_ANSWER;
-  if (facts.length) out = await composeFromFacts(incoming, facts, cid);
+  if (facts.length && GEMINI_KEY) out = await composeFromFacts(incoming, facts, cid);
   else console.log('[draft] no facts stored -> fixed safe reply chat=' + cid);
   if (out !== CANNOT_ANSWER) return out;
   // بيانات مباشرة: صلاة / هجري / طقس
@@ -634,7 +634,7 @@ async function composeDraft(incoming, force, chatId, opts) {
   }
   // سؤال متابعة على موضوع اتبحث قبل كده: نجاوب من الملاحظات من غير بحث جديد
   const prevNotes = await getNotes(cid);
-  if (prevNotes && isFollowupQ(incoming, prevNotes.topic)) {
+  if (GEMINI_KEY && prevNotes && isFollowupQ(incoming, prevNotes.topic)) {
     const cov = coverageOf(incoming, prevNotes.material);
     if (cov >= 0.4) {
       const a = await answerFromNotes(incoming, prevNotes, false);
@@ -671,7 +671,7 @@ async function composeDraft(incoming, force, chatId, opts) {
   }
   const g = await gatherSources(incoming, 8);
   if (!g.sources.length) return CANNOT_ANSWER;
-  const ans = await composeFromSource(incoming, g.sources, cid);
+  const ans = GEMINI_KEY ? await composeFromSource(incoming, g.sources, cid) : null;
   const srcLines = await shortSources(g.sources);
   if (!ans) {
     const snip = cleanSnippet(g.sources[0] && g.sources[0].text);
@@ -759,6 +759,7 @@ async function fetchVoiceBuffer(p) {
   return null;
 }
 async function transcribeBuffer(buf, mime) {
+  if (!GEMINI_KEY) return null;
   const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
@@ -1050,29 +1051,25 @@ async function handleMessage(p) {
   if (!p.from || !p.id || blockedChat(p.from) || extraBlocked(p.from) || p.source === 'api') return;
   const plainTextEvent = (vk === 'chat' || vk === 'text' || vk === '') && typeof p.body === 'string' && !p.hasMedia && !p.media;
   if (!plainTextEvent && !(p.fromMe === true && OWN_IDS.has(p.from))) return;
-  if (!p.body && vk === 'image') {
-    try {
-      const m = await fetchMediaBuffer(p);
-      if (m) {
-        const d = await visionOn(m.buf, m.type, 'اوصف الصورة بالتفصيل. لو فيها كلام مكتوب اكتبه حرفيًا زي ما هو بنفس اللغة والترتيب. لو فيها منتج أو ورقة أو شاشة، قول إيه المهم فيها.');
-        if (d) { p.body = '[صورة] ' + d; await audit(p.from || 'image', d.slice(0, 200), 'image_in', 'vision ' + m.buf.length + ' bytes'); console.log('[vision] image ok chat=' + p.from + ' | ' + d.slice(0, 80)); }
-      }
-    } catch (e) { console.log('[vision] image failed: ' + e.message); }
-  }
-  if (!p.body && vk === 'video') {
-    try {
-      const m = await fetchMediaBuffer(p);
-      if (m && m.buf.length < 18 * 1024 * 1024) {
-        const d = await visionOn(m.buf, m.type || 'video/mp4', 'لخّص الفيديو ده في نقاط قصيرة، واكتب أي كلام مسموع أو مكتوب فيه. لو مش واضح قول كده.');
-        if (d) { p.body = '[فيديو] ' + d; await audit(p.from || 'video', d.slice(0, 200), 'video_in', 'vision ' + m.buf.length + ' bytes'); console.log('[vision] video ok chat=' + p.from); }
-      } else if (m) { p.body = '[فيديو] الفيديو كبير (' + Math.round(m.buf.length / 1048576) + 'MB) ومش هينفع أفرّغه هنا.'; }
-    } catch (e) { console.log('[vision] video failed: ' + e.message); }
-  }
-  if (!p.body && (vk === 'ptt' || vk === 'audio' || vk === 'voice')) {
-    try {
-      const tr = await transcribeVoice(p);
-      if (tr) { p.body = tr; if (p.from) VOICE_IN.add(p.from); console.log('[voice] stt ok chat=' + p.from + ' | ' + tr.slice(0, 120)); }
-    } catch (e) { console.log('[voice] stt failed: ' + e.message); }
+  if (!plainTextEvent && p.fromMe === true && OWN_IDS.has(p.from)) {
+    const stamp=Number(p.timestamp||0); const ts=stamp>1e12?stamp:stamp*1000;
+    if (!ts || Date.now()-ts>STALE_MS || ts>Date.now()+60000 || !(await seen(p.id))) return;
+    let result='';
+    if (vk === 'image' && (await getSettings()).feat_ocr === '1') {
+      const m=await fetchMediaBuffer(p,MAX_OCR_BYTES);
+      if(m) result=await readRasterText(m.buf);
+      if (result) result='نص مقروء من الصورة محليًا (مش وصف للمشهد، وممكن تكون فيه أخطاء):\n'+result;
+      else result='مقدرتش أقرأ نص واضح. جرّب لقطة أوضح بصيغة JPG أو PNG أقل من 4 ميجا.';
+    } else if (['ptt','audio','voice','video'].includes(vk) && !GEMINI_KEY) {
+      result='تفريغ الصوت وفهم الفيديو متوقفين مؤقتًا.';
+    } else if (['ptt','audio','voice'].includes(vk)) {
+      const t=await transcribeVoice(p); if(t) result='نص الفويس:\n'+t;
+    } else if (vk==='video') {
+      const m=await fetchMediaBuffer(p); const t=m ? await visionOn(m.buf,m.type,'لخّص الفيديو واكتب اللي واضح بس.') : null;
+      if(t) result='ملخص الفيديو:\n'+t;
+    }
+    if(result) await send(p.from, result.slice(0,3500));
+    return;
   }
   const chatId = p.from, text = (p.body || '').trim(), waId = p.id, fromMe = p.fromMe === true, source = p.source;
   if (!chatId || !waId) return;
@@ -1841,6 +1838,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/admin/gemini') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
+      if (!GEMINI_KEY) { res.writeHead(503, {'Content-Type':'application/json'}); return res.end(JSON.stringify({status:'disabled'})); }
       const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'قول تمام' }] }], generationConfig: { maxOutputTokens: 10 } }) });
       const t = await r.text();
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
