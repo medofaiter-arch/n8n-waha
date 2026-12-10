@@ -60,7 +60,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v60-productprice';
+const BUILD = 'v62-newsresearch';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1268,6 +1268,208 @@ async function composeFromSource(incoming, sources, cid) {
   return out;
 }
 
+// ===== أخبار وأبحاث =====
+async function fetchText(url, ms) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms || 10000);
+  try {
+    const r = await fetch(url, { signal: ctl.signal, headers: { 'User-Agent': 'RaqeemWhatsAppBot/1.0 (personal assistant)' } });
+    if (!r.ok) { console.log('[news] http ' + r.status + ' ' + url.slice(0, 60)); return null; }
+    return await r.text();
+  } catch (e) { console.log('[news] fetch failed: ' + e.message); return null; }
+  finally { clearTimeout(t); }
+}
+function looksLikeNewsQ(t) { const n = norm(t); return /(اخبار|اخر اخبار|خبر|الاخبار|ايه اللي حصل|الجديد في)/.test(n); }
+function looksLikeResearchQ(t) { const n = norm(t); return /(ابحاث|بحث علمي|دراسه|دراسات|ورقه بحثيه|اوراق بحثيه|research|paper)/.test(n); }
+function shortDate(x) { const d = new Date(x); if (isNaN(d.getTime())) return ''; return new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', day: '2-digit', month: '2-digit', year: 'numeric' }).format(d); }
+async function newsReply(text) {
+  const q = String(text).replace(/^(?:اخر|آخر)\s+اخبار\s*/i, '').replace(/النهارده|اليوم|الاسبوع ده|الأسبوع ده|الشهر ده/g, '').trim() || String(text);
+  const days = /(الشهر|شهر)/.test(norm(text)) ? 30 : 7;
+  let list = [];
+  if (TAVILY_KEY) {
+    try {
+      const r = await fetch('https://api.tavily.com/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key: TAVILY_KEY, query: String(text), topic: 'news', days: days, search_depth: 'advanced', include_raw_content: false, max_results: 8 }) });
+      if (r.ok) {
+        const j = await r.json();
+        list = (j.results || []).map((x) => ({ title: String(x.title || ''), url: String(x.url || ''), when: String(x.published_date || x.published || ''), src: String((x.url || '').replace(/^https?:\/\//, '').split('/')[0].replace(/^www\./, '')) })).filter((x) => x.url);
+      } else console.log('[news] tavily http ' + r.status);
+    } catch (e) { console.log('[news] tavily failed: ' + e.message); }
+  }
+  if (!list.length) {
+    const xml = await fetchText('https://news.google.com/rss/search?q=' + encodeURIComponent(q) + '&hl=ar&gl=EG&ceid=EG:ar', 12000);
+    if (xml) {
+      const items = xml.split('<item>').slice(1, 9);
+      list = items.map((it) => {
+        const g = (re) => { const m = it.match(re); return m ? m[1].replace(/<!\[CDATA\[|\]\]>/g, '').trim() : ''; };
+        const t = g(/<title>([\s\S]*?)<\/title>/);
+        const l = g(/<link>([\s\S]*?)<\/link>/);
+        const pd = g(/<pubDate>([\s\S]*?)<\/pubDate>/);
+        const src = g(/<source[^>]*>([\s\S]*?)<\/source>/);
+        return { title: t, url: l, when: pd, src: src || 'Google News' };
+      }).filter((x) => x.title && x.url);
+    }
+  }
+  if (!list.length) { console.log('[news] no results'); return null; }
+  list.sort((a, b) => new Date(b.when || 0) - new Date(a.when || 0));
+  const now = cairoStamp(Date.now());
+  const lines = list.slice(0, 6).map((x, i) => (i + 1) + ') ' + x.title + '\n   ' + (x.src || '') + (x.when ? ' — ' + shortDate(x.when) : '') + '\n   ' + x.url);
+  await audit('news', text.slice(0, 200), 'news', 'news results ' + list.length);
+  return 'آخر الأخبار عن «' + String(text).slice(0, 60) + '» (مرتبة من الأحدث):\n' + lines.join('\n') + '\nالمصادر: Tavily news + Google News RSS — قراءة ' + now + ' بتوقيت القاهرة.';
+}
+async function translateQuery(q) {
+  try {
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'حوّل السؤال ده لكلمات مفتاحية إنجليزية للبحث الأكاديمي، سطر واحد بس، من غير شرح:\n' + q }] }], generationConfig: { maxOutputTokens: 60, temperature: 0 } }) });
+    const j = await r.json();
+    const out = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map((x) => x.text).filter(Boolean).join(' ').trim();
+    return out || q;
+  } catch (e) { return q; }
+}
+function openAlexAbstract(inv) {
+  if (!inv) return '';
+  const pos = [];
+  for (const w of Object.keys(inv)) for (const i of inv[w]) pos[i] = w;
+  return pos.filter(Boolean).join(' ').slice(0, 400);
+}
+async function researchReply(text) {
+  let q = String(text);
+  if (/[\u0600-\u06FF]/.test(q)) q = await translateQuery(q);
+  console.log('[research] english query: ' + q);
+  const out = [];
+  const oa = await fetchJson('https://api.openalex.org/works?search=' + encodeURIComponent(q) + '&per-page=5', 12000);
+  for (const w of (oa && oa.results) || []) {
+    const authors = (w.authorships || []).slice(0, 3).map((a) => a.author && a.author.display_name).filter(Boolean).join('، ');
+    const url = (w.primary_location && w.primary_location.landing_page_url) || w.doi || ('https://openalex.org/' + String(w.id || '').split('/').pop());
+    const abs = openAlexAbstract(w.abstract_inverted_index);
+    out.push({ title: String(w.title || '').slice(0, 160), year: w.publication_year || '', authors: authors, url: url, abs: abs });
+  }
+  if (out.length < 3) {
+    const xml = await fetchText('https://export.arxiv.org/api/query?search_query=all:%22' + encodeURIComponent(q) + '%22&max_results=5&sortBy=submittedDate&sortOrder=descending', 12000);
+    if (xml) {
+      for (const it of xml.split('<entry>').slice(1, 6)) {
+        const g = (re) => { const m = it.match(re); return m ? m[1].replace(/\s+/g, ' ').trim() : ''; };
+        const title = g(/<title>([\s\S]*?)<\/title>/);
+        const id = g(/<id>([\s\S]*?)<\/id>/);
+        const pub = g(/<published>([\s\S]*?)<\/published>/);
+        const names = [...it.matchAll(/<name>([\s\S]*?)<\/name>/g)].slice(0, 3).map((m) => m[1].trim()).join('، ');
+        const summary = g(/<summary>([\s\S]*?)<\/summary>/).slice(0, 300);
+        if (title && id) out.push({ title: title, year: (pub || '').slice(0, 4), authors: names, url: id, abs: summary });
+      }
+    }
+  }
+  if (!out.length) { console.log('[research] no results'); return null; }
+  const now = cairoStamp(Date.now());
+  const lines = out.slice(0, 5).map((x, i) => (i + 1) + ') ' + x.title + '\n   ' + (x.year ? x.year : '') + (x.authors ? ' — ' + x.authors : '') + '\n   ' + x.url + (x.abs ? '\n   ' + x.abs.slice(0, 220) + '…' : ''));
+  await audit('research', text.slice(0, 200), 'research', 'papers ' + out.length + ' q=' + q.slice(0, 60));
+  return 'أبحاث عن «' + String(text).slice(0, 60) + '» (بحث بالإنجليزي: ' + q.slice(0, 60) + '):\n' + lines.join('\n') + '\nالمصادر: OpenAlex + arXiv — قراءة ' + now + ' بتوقيت القاهرة.';
+}
+
+// ===== بيانات مباشرة: صلاة / تاريخ هجري / طقس =====
+const CITY_EN = { 'القاهره': 'Cairo', 'القاهرة': 'Cairo', 'المنصوره': 'Mansoura', 'المنصورة': 'Mansoura', 'الاسكندريه': 'Alexandria', 'الاسكندرية': 'Alexandria', 'طنطا': 'Tanta', 'المنيا': 'Minya', 'اسيوط': 'Asyut', 'اسوان': 'Aswan', 'الاقصر': 'Luxor', 'الجيزه': 'Giza', 'بورسعيد': 'Port Said', 'السويس': 'Suez', 'دمياط': 'Damietta', 'الزقازيق': 'Zagazig', 'بنها': 'Banha', 'شبين': 'Shebin el-Kom', 'المحله': 'Mahalla', 'كفر الشيخ': 'Kafr el-Sheikh', 'الاسماعيليه': 'Ismailia', 'العريش': 'Arish', 'مرسي مطروح': 'Marsa Matruh' };
+const CITY_COORDS = { 'Mansoura': [31.0364, 31.3807], 'Cairo': [30.0444, 31.2357] };
+const CITY_AR = { 'Mansoura': 'المنصورة', 'Cairo': 'القاهرة', 'Alexandria': 'الإسكندرية', 'Tanta': 'طنطا', 'Minya': 'المنيا', 'Asyut': 'أسيوط', 'Aswan': 'أسوان', 'Luxor': 'الأقصر', 'Giza': 'الجيزة', 'Port Said': 'بورسعيد', 'Suez': 'السويس', 'Damietta': 'دمياط', 'Zagazig': 'الزقازيق', 'Banha': 'بنها', 'Shebin el-Kom': 'شبين الكوم', 'Mahalla': 'المحلة', 'Kafr el-Sheikh': 'كفر الشيخ', 'Ismailia': 'الإسماعيلية', 'Arish': 'العريش', 'Marsa Matruh': 'مرسى مطروح' };
+function cityAr(c) { return CITY_AR[c.en] || c.ar || c.en; }
+function stripTashkeel(x) { return String(x || '').replace(/[\u064B-\u0652\u0670]/g, ''); }
+function cityFrom(text) {
+  const n = norm(text);
+  const m = n.match(/(?:في|ب|فى)\s+([\u0621-\u064A]{3,}(?:\s+[\u0621-\u064A]{3,})?)/);
+  if (m && m[1]) {
+    const cand = m[1].trim();
+    for (const k of Object.keys(CITY_EN)) if (cand.startsWith(k) || cand.includes(k)) return { ar: cand, en: CITY_EN[k] };
+  }
+  return { ar: 'المنصورة', en: 'Mansoura' };
+}
+function looksLikePrayerQ(t) { const n = norm(t); return /(صلاه|مواعيد الصلاه|وقت الصلاه|الفجر|الظهر|العصر|المغرب|العشاء|الاذان|اذان)/.test(n) && !/(صلاه.*(كم ركعه|ازاي))/ .test(n); }
+function looksLikeHijriQ(t) { const n = norm(t); return /(هجري|هجريه|التاريخ الهجري|رمضان|عيد الفطر|عيد الاضحي|العيد|الشهر الهجري)/.test(n); }
+function looksLikeTodayQ(t) { const n = norm(t); return /(النهارده كام|كام النهارده|انهارده كام|تاريخ اليوم|يوم ايه|ايه اليوم|اليوم ايه|احنا في شهر|شهر ايه|الشهر كام|كام التاريخ|تاريخ النهارده)/.test(n); }
+async function todayReply(text, cid) {
+  // تاريخ القاهرة النهارده من نفس مصدر الهجري
+  const nowParts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date());
+  const [dd, mm, yy] = nowParts.split('/');
+  const dmy = dd + '-' + mm + '-' + yy;
+  const j = await fetchJson('https://api.aladhan.com/v1/gToH?date=' + dmy, 10000);
+  const d = j && j.data;
+  const h = d && d.hijri, g = d && d.gregorian;
+  const now = cairoStamp(Date.now());
+  if (!h || !g) { console.log('[today] aladhan gToH failed'); return 'مش لاقي تاريخ موثوق دلوقتي، جرّب تاني بعد شوية.'; }
+  const weekday = new Intl.DateTimeFormat('ar-EG', { timeZone: 'Africa/Cairo', weekday: 'long' }).format(new Date());
+  const gMonthAr = new Intl.DateTimeFormat('ar-EG', { timeZone: 'Africa/Cairo', month: 'long' }).format(new Date());
+  await audit(cid, String(text).slice(0, 200), 'today', 'aladhan gToH ' + dmy);
+  return 'النهارده ' + weekday + ' ' + Number(g.day) + ' ' + gMonthAr + ' ' + g.year + ' (' + dmy + ').\nبالهجري: ' + h.day + ' ' + stripTashkeel(h.month && h.month.ar) + ' ' + h.year + ' هـ — يعني يوم ' + h.day + ' في الشهر الهجري ويوم ' + Number(g.day) + ' في الشهر الميلادي.\nالمصدر: Aladhan (api.aladhan.com) — قراءة ' + now + ' بتوقيت القاهرة.';
+}
+function looksLikeWeatherQ(t) { const n = norm(t); return /(طقس|الجو|حراره|درجه الحراره|مطر|امطار|رياح|weather)/.test(n); }
+async function prayerReply(text, cid) {
+  const c = cityFrom(text);
+  const j = await fetchJson('https://api.aladhan.com/v1/timingsByCity?city=' + encodeURIComponent(c.en) + '&country=Egypt&method=5', 10000);
+  const t = j && j.data && j.data.timings;
+  if (!t) { console.log('[prayer] aladhan failed for ' + c.en); return 'مش لاقي بيانات الصلاة دلوقتي، جرّب تاني بعد شوية.'; }
+  const pick = (k) => String(t[k] || '').split(' ')[0];
+  const h = j.data.date && j.data.date.hijri;
+  const now = cairoStamp(Date.now());
+  await audit(cid, String(text).slice(0, 200), 'prayer', 'aladhan ' + c.en);
+  return 'مواعيد الصلاة النهارده في ' + cityAr(c) + ' (توقيت محلي، طريقة الحساب المصرية):\nالفجر ' + pick('Fajr') + ' — الشروق ' + pick('Sunrise') + ' — الظهر ' + pick('Dhuhr') + '\nالعصر ' + pick('Asr') + ' — المغرب ' + pick('Maghrib') + ' — العشاء ' + pick('Isha') + (h ? '\nالتاريخ الهجري: ' + h.day + ' ' + stripTashkeel(h.month && h.month.ar) + ' ' + h.year + ' هـ' : '') + '\nالمصدر: Aladhan (api.aladhan.com) — قراءة ' + now + ' بتوقيت القاهرة.';
+}
+function hijriDaysTo(targetG) {
+  const m = String(targetG || '').match(/^(\d{2})-(\d{2})-(\d{4})$/);
+  const iso = m ? (m[3] + '-' + m[2] + '-' + m[1]) : String(targetG || '');
+  const t = new Date(iso + 'T00:00:00+02:00').getTime();
+  if (!isFinite(t)) return null;
+  return Math.ceil((t - Date.now()) / 86400000);
+}
+async function hijriReply(text, cid) {
+  const n = norm(text);
+  const d = new Date(Date.now() + 2 * 3600 * 1000);
+  const dmy = String(d.getUTCDate()).padStart(2, '0') + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + d.getUTCFullYear();
+  const j = await fetchJson('https://api.aladhan.com/v1/gToH?date=' + dmy, 10000);
+  const h = j && j.data && j.data.hijri;
+  if (!h) { console.log('[hijri] aladhan gToH failed'); return 'مش لاقي التاريخ الهجري دلوقتي، جرّب تاني بعد شوية.'; }
+  const now = cairoStamp(Date.now());
+  let out = 'التاريخ الهجري النهارده: ' + h.day + ' ' + stripTashkeel(h.month && h.month.ar) + ' ' + h.year + ' هـ.';
+  const wantRamadan = /رمضان/.test(n);
+  const wantEid = /(العيد|عيد الفطر|عيد الاضحي)/.test(n);
+  const year = Number(h.year), month = Number(h.month && h.month.number);
+  if (wantRamadan) {
+    const y = month >= 9 ? year + 1 : year;
+    const g = await fetchJson('https://api.aladhan.com/v1/hToG?date=01-09-' + y, 10000);
+    const gd = g && g.data && g.data.gregorian;
+    const dd = gd && hijriDaysTo(gd.date);
+    if (dd !== null && dd !== undefined) out += '\nباقي ' + dd + ' يوم على ١ رمضان ' + y + ' هـ (' + gd.date + ').';
+  }
+  if (wantEid) {
+    const adha = /(اضحي|الاضحي)/.test(n);
+    const hm = adha ? '10-12-' : '01-10-';
+    const y = (adha ? (month > 12 || (month === 12 && Number(h.day) > 10)) : (month > 10 || (month === 10 && Number(h.day) > 1))) ? year + 1 : year;
+    const g = await fetchJson('https://api.aladhan.com/v1/hToG?date=' + hm + y, 10000);
+    const gd = g && g.data && g.data.gregorian;
+    const de = gd && hijriDaysTo(gd.date);
+    if (de !== null && de !== undefined) out += '\nباقي ' + de + ' يوم على ' + (adha ? 'عيد الأضحى' : 'عيد الفطر') + ' (' + gd.date + ').';
+  }
+  await audit(cid, String(text).slice(0, 200), 'hijri', 'aladhan gToH');
+  return out + '\nالمصدر: Aladhan (api.aladhan.com) — قراءة ' + now + ' بتوقيت القاهرة.';
+}
+async function weatherReply(text, cid) {
+  const c = cityFrom(text);
+  let latlon = CITY_COORDS[c.en];
+  if (!latlon) {
+    const g = await fetchJson('https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(c.en) + '&count=1&language=ar', 10000);
+    const r = g && g.results && g.results[0];
+    if (r) latlon = [r.latitude, r.longitude];
+  }
+  if (!latlon) latlon = CITY_COORDS.Mansoura;
+  const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + latlon[0] + '&longitude=' + latlon[1] + '&current=temperature_2m,apparent_temperature,precipitation_probability,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Africa%2FCairo&forecast_days=4';
+  const j = await fetchJson(url, 10000);
+  const cur = j && j.current, day = j && j.daily;
+  if (!cur || !day) { console.log('[weather] open-meteo failed'); return 'مش لاقي بيانات الطقس دلوقتي، جرّب تاني بعد شوية.'; }
+  const now = cairoStamp(Date.now());
+  const threeDay = /(٣|3|تلات|ثلاث|توقعات|بكره|بكرة|الاسبوع)/.test(norm(text));
+  let out = 'الطقس في ' + cityAr(c) + ' دلوقتي: ' + Math.round(cur.temperature_2m) + '° (محسوسة ' + Math.round(cur.apparent_temperature) + '°).\nالنهارده من ' + Math.round(day.temperature_2m_min[0]) + '° لـ ' + Math.round(day.temperature_2m_max[0]) + '°، احتمال المطر ' + (day.precipitation_probability_max[0] == null ? '—' : day.precipitation_probability_max[0] + '%') + '، الرياح ' + Math.round(cur.wind_speed_10m) + ' كم/س.';
+  if (threeDay) {
+    out += '\nالتوقعات:';
+    for (let i = 1; i <= 3; i++) { const dt = String(day.time[i] || '').split('-'); out += '\n' + (dt.length === 3 ? (dt[2] + '/' + dt[1]) : day.time[i]) + ': ' + Math.round(day.temperature_2m_min[i]) + '° – ' + Math.round(day.temperature_2m_max[i]) + '°، مطر ' + (day.precipitation_probability_max[i] == null ? '—' : day.precipitation_probability_max[i] + '%'); }
+  }
+  await audit(cid, String(text).slice(0, 200), 'weather', 'open-meteo ' + c.en);
+  return out + '\nالمصدر: Open-Meteo (api.open-meteo.com) — قراءة ' + now + ' بتوقيت القاهرة.';
+}
+
 // ===== أسعار منتجات من متاجر مصرية =====
 // ترتيب المصادر في مكان واحد — زوّد أو شيل من هنا وبس.
 const PRICE_SOURCES = [
@@ -1519,6 +1721,11 @@ async function composeDraft(incoming, force, chatId, opts) {
   if (facts.length) out = await composeFromFacts(incoming, facts, cid);
   else console.log('[draft] no facts stored -> fixed safe reply chat=' + cid);
   if (out !== CANNOT_ANSWER) return out;
+  // بيانات مباشرة: صلاة / هجري / طقس
+  if (looksLikeTodayQ(incoming)) return await todayReply(incoming, cid);
+  if (looksLikePrayerQ(incoming)) return await prayerReply(incoming, cid);
+  if (looksLikeHijriQ(incoming)) return await hijriReply(incoming, cid);
+  if (looksLikeWeatherQ(incoming)) return await weatherReply(incoming, cid);
   // سعر/صرف/ذهب/عملة رقمية: واجهة لحظية قبل أي بحث، ولو وقعت نرجع للبحث ونقول إن الرقم مش لحظي
   let priceFailed = false;
   if (looksLikePriceQuestion(incoming)) {
@@ -1544,6 +1751,17 @@ async function composeDraft(incoming, force, chatId, opts) {
   // رسالة أولى فورية: «ببحث» — وبعدها الخلاصة في رسالة تانية
   if (opts && opts.notify && String(cid).indexOf('@') > 0) {
     try { await send(cid, 'ببحث دلوقتي، هبعتلك الخلاصة ومعاها المصادر أول ما ألاقيها.'); console.log('[search] interim notice sent to ' + cid); } catch (e) { console.log('[search] interim notice failed: ' + e.message); }
+  }
+  // أخبار أو أبحاث: مسار مخصص بدل البحث العام
+  if (looksLikeNewsQ(incoming)) {
+    const nr = await newsReply(incoming);
+    if (nr) return nr;
+    console.log('[news] no news results -> general search');
+  }
+  if (looksLikeResearchQ(incoming)) {
+    const rr = await researchReply(incoming);
+    if (rr) return rr;
+    console.log('[research] no papers -> general search');
   }
   const g = await gatherSources(incoming, 8);
   if (!g.sources.length) return CANNOT_ANSWER;
@@ -1752,7 +1970,7 @@ async function handleMessage(p) {
       return;
     }
     // سؤال معلومات عامة: استئذان قبل البحث، ومفيش بحث غير بعد موافقته
-    if (looksLikeSearchQuestion(text) || looksLikePriceQuestion(text)) {
+    if (looksLikeSearchQuestion(text) || looksLikePriceQuestion(text) || looksLikePrayerQ(text) || looksLikeHijriQ(text) || looksLikeWeatherQ(text) || looksLikeTodayQ(text)) {
       const gate = await composeDraft(text, true, chatId, { notify: false });
       if (gate === SEARCH_ASK) { await cmdSay(chatId, SEARCH_ASK); return; }
       if (gate && gate !== CANNOT_ANSWER) { await cmdSay(chatId, gate); return; }
