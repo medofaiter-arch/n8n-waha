@@ -60,7 +60,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v74-sourcerank';
+const BUILD = 'v75-rankweights';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1173,7 +1173,7 @@ const SOURCE_QUALITY = {
     'jumia.com.eg', 'noon.com', 'amazon.eg', 'diffen.com', 'investopedia.com', 'statista.com'],
   tier3: ['blogspot.com', 'medium.com', 'wordpress.com', 'blogger.com', 'scribd.com', 'quora.com', 'reddit.com',
     'facebook.com', 'pinterest.com', 'tumblr.com', 'weebly.com', 'wixsite.com'],
-  scores: { tier1: 100, tier2: 70, tier3: 30, gov: 95, edu: 95, org: 80, wiki: 60, unknown: 50 },
+  scores: { tier1: 100, tier2: 70, tier3: 30, gov: 95, edu: 95, org: 80, wiki: 60, unknown: 35 },
 };
 function hostOf(u) { return String(u || '').replace(/^https?:\/\//, '').split('/')[0].toLowerCase().replace(/^www\./, ''); }
 function tierOf(url) {
@@ -1217,10 +1217,12 @@ function recencyScore(when) {
 }
 function agreementScores(list) {
   const toks = list.map((x) => new Set((String(x.text || '').toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) || [])));
+  const script = list.map((x) => (/[\u0600-\u06FF]/.test(String(x.text || '').slice(0, 600)) ? 'ar' : 'lat'));
   return list.map((_, i) => {
-    if (toks.length < 2 || !toks[i].size) return 40;
+    const peers = toks.map((_, j) => j).filter((j) => j !== i && script[j] === script[i]);
+    if (!peers.length || !toks[i].size) return 40;
     let shared = 0;
-    for (const w of toks[i]) { for (let j = 0; j < toks.length; j++) { if (j !== i && toks[j].has(w)) { shared++; break; } } }
+    for (const w of toks[i]) { if (peers.some((j) => toks[j].has(w))) shared++; }
     return Math.min(100, Math.round((shared / toks[i].size) * 250));
   });
 }
@@ -1232,7 +1234,7 @@ function searchKind(q) {
 }
 function rankSources(list, q) {
   const kind = searchKind(q);
-  const w = kind === 'news' ? { q: 0.3, r: 0.45, c: 0.1, a: 0.15 } : kind === 'science' ? { q: 0.5, r: 0.2, c: 0.15, a: 0.15 } : { q: 0.45, r: 0.25, c: 0.15, a: 0.15 };
+  const w = kind === 'news' ? { q: 0.35, r: 0.45, c: 0.05, a: 0.15 } : kind === 'science' ? { q: 0.6, r: 0.15, c: 0.1, a: 0.15 } : { q: 0.55, r: 0.2, c: 0.1, a: 0.15 };
   const agree = agreementScores(list);
   const scored = list.map((x, i) => {
     const t = tierOf(x.url);
