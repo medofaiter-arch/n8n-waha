@@ -1290,6 +1290,11 @@ async function handleMessage(p) {
     const rep0 = await returnReport(false);
     if (rep0) { await cmdSay(chatId, rep0); }
 
+    const gcmd = parseGrantCommand(text);
+    if (gcmd) {
+      const gr = await grantCommand(gcmd, chatId, false);
+      if (gr && gr.text) { await cmdSay(chatId, gr.text); return; }
+    }
     const factsReply = await factsCommand(text);
     if (factsReply) { await cmdSay(chatId, factsReply); return; }
     const pend = await getPending(chatId);
@@ -1547,6 +1552,34 @@ const server = http.createServer(async (req, res) => {
       const q = String(url.searchParams.get('q') || '');
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ q: q, urgent: isUrgentText(q), word: urgentWord(q), window_s: Math.round(WINDOW_MS / 1000) }));
+    }
+    if (url.pathname === '/admin/grant') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const q = String(url.searchParams.get('q') || '');
+      const dry = url.searchParams.get('dry') === '1';
+      const cmd = parseGrantCommand(q);
+      const r = cmd ? await grantCommand(cmd, selfChatId(), dry) : null;
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ q: q, dry: dry, parsed: cmd, result: r }));
+    }
+    if (url.pathname === '/admin/money') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const q = String(url.searchParams.get('q') || '');
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ q: q, pay: moneyPayWord(q), info: moneyInfoWord(q), guard: moneyGuard(q) }));
+    }
+    if (url.pathname === '/admin/disclosure') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const chat = String(url.searchParams.get('chat') || '');
+      const q = String(url.searchParams.get('q') || '');
+      const d = await disclosureBody(chat, q);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ chat: chat, q: q, would_send: d.body, blocked_money: d.blocked_money, grants: (d.grants || []).map((g) => ({ id: g.id, person: g.person, kind: g.kind })) }));
+    }
+    if (url.pathname === '/admin/grants') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ list: await activeGrants(String(url.searchParams.get('chat') || '')) }));
     }
     if ((req.method === 'POST' || req.method === 'GET') && url.pathname === '/admin/cover') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
