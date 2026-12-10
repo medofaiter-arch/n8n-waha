@@ -47,7 +47,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v21-noguess';
+const BUILD = 'v22-sendgate';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -63,6 +63,7 @@ async function init() {
   await pool.query('create table if not exists cover_intro (chat_id text primary key, sent_at timestamptz default now())');
   await pool.query('create table if not exists chat_activity (chat_id text primary key, last_me_at timestamptz, updated_at timestamptz default now())');
   await pool.query('create table if not exists pending_sends (chat_id text primary key, stage text not null, wa_id text, name text, draft text not null, candidates jsonb, created_at timestamptz default now())');
+  await pool.query('create table if not exists outbox_sim (id bigserial primary key, chat_id text, text text, blocked boolean default false, reason text, created_at timestamptz default now())');
   await pool.query('create table if not exists wa_groups (group_id text primary key, name text, size int, opted_in int default 0, first_seen timestamptz default now(), updated_at timestamptz default now())');
   await pool.query("insert into app_settings (key, value) values ('paused','0') on conflict (key) do nothing");
   console.log('[db] tables ready');
@@ -88,7 +89,20 @@ async function seen(waId) {
 }
 // آخر نص بعتناه لكل شات - حماية من اللفة اللانهائية لو رسالتنا رجعت كأنها داخلة
 const sentRecent = new Map();
+// قاعدة صارمة: مفيش إرسال لأي شات إلا لو هو بعت فيه قبل كده. وبنمرّ على وضع المحاكاة الأول.
+async function heWroteBefore(chatId) {
+  if (OWN_IDS.has(chatId)) return true;
+  const r = await pool.query('select last_me_at from chat_activity where chat_id=$1', [chatId]);
+  return !!(r.rows.length && r.rows[0].last_me_at);
+}
+async function recordOutbox(chatId, text, blocked, reason) {
+  await pool.query('insert into outbox_sim (chat_id, text, blocked, reason) values ($1,$2,$3,$4)', [chatId, text, !!blocked, reason || null]).catch(() => {});
+  console.log((blocked ? '[blocked] ' : '[sim] ') + chatId + ' | ' + (reason || '') + ' | ' + String(text).slice(0, 100).replace(/\n/g, ' | '));
+}
 async function send(chatId, text) {
+  if ((await getSetting('paused', '0')) === '1') { await recordOutbox(chatId, text, true, 'paused'); return false; }
+  if ((await getSetting('simulate', '0')) === '1') { await recordOutbox(chatId, text, false, 'simulate'); return false; }
+  if (!(await heWroteBefore(chatId))) { await recordOutbox(chatId, text, true, 'no prior fromMe message in this chat'); return false; }
   const r = await fetch(WAHA + '/api/sendText', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY },
@@ -96,6 +110,7 @@ async function send(chatId, text) {
   });
   if (!r.ok) throw new Error('sendText ' + r.status + ' ' + (await r.text()).slice(0, 200));
   sentRecent.set(chatId, { text, ts: Date.now() });
+  return true;
 }
 
 // ================= إرسال لحد تاني بأمر من «رسائل لنفسه» =================
@@ -290,8 +305,8 @@ async function run(chatId) {
   timers.delete(chatId);
   if ((await getSetting('paused', '0')) === '1') { console.log('[run] paused, skipping'); return; }
   const reply = await askGemini(chatId, text);
-  await send(chatId, reply);
-  await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3),($1,$4,$5)', [chatId, 'user', text, 'assistant', reply]);
+  const ok = await send(chatId, reply);
+  await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3),($1,$4,$5)', [chatId, 'user', text, ok ? 'assistant' : 'sim', reply]);
   console.log('[run] replied to ' + chatId);
 }
 
@@ -561,8 +576,8 @@ async function handlePending(chatId, job) {
   const withIntro = first.rowCount === 1;
   const reply = withIntro ? IDENTITY + '\n' + body : body;
   try {
-    await send(chatId, reply);
-    await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [chatId, 'assistant', reply]);
+    const ok = await send(chatId, reply);
+    await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [chatId, ok ? 'assistant' : 'sim', reply]);
     console.log('[cover] sent to ' + chatId + ' | quiet ' + Math.round((Date.now() - activityAt) / 1000) + 's | intro=' + withIntro);
   } catch (e) {
     await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [chatId, 'send_failed', reply]);
@@ -571,8 +586,8 @@ async function handlePending(chatId, job) {
 }
 
 async function cmdSay(chatId, text) {
-  await send(chatId, text);
-  await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [chatId, 'assistant', text]).catch(() => {});
+  const ok = await send(chatId, text);
+  await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [chatId, ok ? 'assistant' : 'sim', text]).catch(() => {});
   console.log('[self] reply: ' + String(text).slice(0, 120).replace(/\n/g, ' | '));
 }
 
@@ -605,6 +620,8 @@ async function handleMessage(p) {
   const isSelf = fromMe && OWN_IDS.has(chatId);
 
   if (fromMe && !isSelf) {
+    const lastSentE = sentRecent.get(chatId);
+    if (lastSentE && lastSentE.text === text && Date.now() - lastSentE.ts < 120000) { console.log('[skip] echo of our own send, not his activity: ' + chatId); return; }
     activityAt = Date.now();
     await markMe(chatId).catch(() => {});
     console.log('[skip] fromMe in non-self chat: ' + chatId + ' (activity noted)');
@@ -807,6 +824,16 @@ const server = http.createServer(async (req, res) => {
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify(info));
+    }
+    if (url.pathname === '/admin/outbox') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      if (req.method === 'POST') {
+        const v = url.searchParams.get('simulate');
+        if (v !== null) await setSetting('simulate', v === '1' ? '1' : '0');
+      }
+      const rows = (await pool.query('select id, chat_id, text, blocked, reason, created_at from outbox_sim order by id desc limit 100')).rows;
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ simulate: await getSetting('simulate', '0'), paused: await getSetting('paused', '0'), count: rows.length, rows }));
     }
     if (url.pathname === '/admin/groups') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
