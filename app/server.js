@@ -186,7 +186,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v151-identity';
+const BUILD = 'v152-instant';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -1811,10 +1811,14 @@ function stripOwnerIntro(t) {
 
 const timers = new Map();
 const latest = new Map();
-function schedule(chatId, text) {
+async function schedule(chatId, text) {
   latest.set(chatId, text);
   clearTimeout(timers.get(chatId));
-  timers.set(chatId, setTimeout(() => { run(chatId).catch((e) => console.error('[run]', e.message)); }, DEBOUNCE_MS));
+  let wait = DEBOUNCE_MS;
+  if (OWN_IDS.has(chatId)) wait = 0;
+  else { try { if ((await getSetting('instant', '0')) === '1') wait = 0; } catch (e) {} }
+  if (!wait) { timers.delete(chatId); console.log('[schedule] immediate run chat=' + chatId); run(chatId).catch((e) => console.error('[run]', e.message)); return; }
+  timers.set(chatId, setTimeout(() => { run(chatId).catch((e) => console.error('[run]', e.message)); }, wait));
 }
 async function run(chatId) {
   const text = latest.get(chatId);
