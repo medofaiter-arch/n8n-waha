@@ -53,7 +53,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v24-canned';
+const BUILD = 'v25-cannedonly';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -70,6 +70,7 @@ async function init() {
   await pool.query('create table if not exists chat_activity (chat_id text primary key, last_me_at timestamptz, updated_at timestamptz default now())');
   await pool.query('create table if not exists pending_sends (chat_id text primary key, stage text not null, wa_id text, name text, draft text not null, candidates jsonb, created_at timestamptz default now())');
   await pool.query('create table if not exists canned_replies (id bigserial primary key, label text unique, text text not null, is_default boolean default false, created_at timestamptz default now())');
+  await pool.query('create table if not exists cover_sent (chat_id text primary key, sent_at timestamptz default now())');
   await pool.query('create table if not exists scheduled_sends (id bigserial primary key, chat_id text not null, text text not null, send_at timestamptz not null, status text default \'pending\', created_at timestamptz default now())');
   await pool.query('create table if not exists outbox_sim (id bigserial primary key, chat_id text, text text, blocked boolean default false, reason text, created_at timestamptz default now())');
   await pool.query('create table if not exists wa_groups (group_id text primary key, name text, size int, opted_in int default 0, first_seen timestamptz default now(), updated_at timestamptz default now())');
@@ -614,13 +615,17 @@ async function handlePending(chatId, job) {
     ? 'مجموعة «' + (await groupName(chatId)) + '»'
     : (job.name || waLabel(chatId)) + ' (' + waLabel(chatId) + ')';
   await send(selfChatId(), '📩 من ' + label + ':\n«' + (joined || '(مرفق)') + '»\n\nهرد عليه بـ:\n«' + body + '»');
-  const first = await pool.query('insert into cover_intro (chat_id) values ($1) on conflict do nothing returning chat_id', [chatId]);
-  const withIntro = first.rowCount === 1;
-  const reply = withIntro ? IDENTITY + '\n' + body : body;
+  const last = await pool.query('select sent_at from cover_sent where chat_id=$1', [chatId]);
+  if (last.rows.length && Date.now() - new Date(last.rows[0].sent_at).getTime() < 12 * 60 * 60 * 1000) {
+    console.log('[cover] rate limited (12h) ' + chatId + ', staying silent');
+    return;
+  }
+  const reply = body;
   try {
     const ok = await send(chatId, reply);
     await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [chatId, ok ? 'assistant' : 'sim', reply]);
-    console.log('[cover] sent to ' + chatId + ' | quiet ' + Math.round((Date.now() - activityAt) / 1000) + 's | intro=' + withIntro);
+    if (ok) await pool.query('insert into cover_sent (chat_id, sent_at) values ($1, now()) on conflict (chat_id) do update set sent_at=now()', [chatId]);
+    console.log('[cover] sent to ' + chatId + ' | quiet ' + Math.round((Date.now() - activityAt) / 1000) + 's | ok=' + ok);
   } catch (e) {
     await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [chatId, 'send_failed', reply]);
     console.log('[cover] send failed to ' + chatId + ': ' + e.message);
