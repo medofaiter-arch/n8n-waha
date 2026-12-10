@@ -1339,6 +1339,18 @@ async function handleMessage(p) {
       await cmdSay(chatId, 'شلت الوقف. رجعت شغال.');
       return;
     }
+    // وضع فوري: أوامر التفعيل/الإلغاء
+    const nInst = norm(text).trim();
+    const instOn = /^(?:شغل|فعّل|فعل)\s*(?:الآن|الان|حالا|حالاً|بسرعة|فورا|فوراً|دلوقتي)$/.test(nInst);
+    const instOff = /^(?:رجع الانتظار|شغل عادي|الغاء الوضع الفوري|إلغاء الوضع الفوري|وقف الوضع الفوري|شغل بالراحة)$/.test(nInst);
+    if (instOn || instOff) {
+      const val = instOn ? '1' : '0';
+      await setSetting('instant', val);
+      await audit(chatId, String(text).slice(0, 80), 'instant_mode', 'instant=' + val).catch(() => {});
+      await cmdSay(chatId, instOn ? 'تمام، الوضع الفوري شغال: أي رسالة بتتنفذ على طول من غير انتظار.' : 'رجعنا للوضع العادي: الغرباء بيستنوا ٨ دقايق، ورسايلك بتتنفذ فوراً.');
+      console.log('[instant] mode=' + val);
+      return;
+    }
     // v144: أسئلة عن رسايله وناسه بتتجاوب من السجل المحلي — مش بحث
     if (isInboxQ(text)) { await cmdSay(chatId, await inboxReply()); return; }
     if ((await getSetting('mode', 'collect')) === 'collect') {
@@ -1425,7 +1437,7 @@ async function handleMessage(p) {
       if (gate && gate !== CANNOT_ANSWER) { await cmdSay(chatId, gate); return; }
     }
     console.log('[self] not a command -> AI reply');
-    schedule(chatId, text);
+    await schedule(chatId, text);
     return;
   }
 
@@ -1443,7 +1455,7 @@ async function handleMessage(p) {
   }
   console.log('[skip] busy mode off, not replying to ' + chatId);
   if (SELF_CHAT_ONLY) { console.log('[skip] self-chat-only mode, ignoring chat: ' + chatId); return; }
-  schedule(chatId, text);
+  await schedule(chatId, text);
 }
 
 async function wahaJson(path) {
@@ -1542,7 +1554,7 @@ const server = http.createServer(async (req, res) => {
       const now = await masterState();
       if (state !== 'on' && state !== 'off') {
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(JSON.stringify({ state: now.master === '1' ? 'on' : 'off', now }));
+        return res.end(JSON.stringify({ state: now.master === '1' ? 'on' : 'off', now, instant: await getSetting('instant', '0') }));
       }
       if (dry) {
         const would = state === 'on'
