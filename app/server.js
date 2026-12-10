@@ -53,7 +53,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v29-watchdog';
+const BUILD = 'v30-watchdog2';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -104,6 +104,8 @@ const sentRecent = new Map();
 // ===== وقف أمان: أي خطأ أو حالة مش مفهومة بتوقف كل حاجة وتبلّغه في شات نفسه =====
 let watchdogTripped = null;
 let sendFailures = [];
+const BOOT_AT = Date.now();
+let notWorking = 0;
 async function emergencyNotify(text) {
   try {
     const r = await fetch(WAHA + '/api/sendText', {
@@ -125,9 +127,19 @@ async function trip(reason) {
 async function watchdogCheck() {
   try {
     if (watchdogTripped) return;
-    const s2 = await wahaJson('/api/sessions/' + SESSION);
-    const st = (s2.body && s2.body.status) || 'unknown';
-    if (st !== 'WORKING') { await trip('واتساب مش شغال (الحالة: ' + st + ')'); return; }
+    if (Date.now() - BOOT_AT < 120000) return; // مهلة بعد التشغيل، واتساب بياخد وقت يشتغل
+    let st = 'unknown';
+    try {
+      const s2 = await wahaJson('/api/sessions/' + SESSION);
+      st = (s2.body && s2.body.status) || 'unknown';
+    } catch (e) { st = 'unreachable'; }
+    if (st !== 'WORKING') {
+      notWorking++;
+      console.log('[watchdog] waha ' + st + ' (' + notWorking + '/3)');
+      if (notWorking >= 3) await trip('واتساب مش شغال (الحالة: ' + st + ')');
+      return;
+    }
+    notWorking = 0;
     await pool.query('select 1 from canned_replies limit 1');
     await pool.query('select 1 from drafts limit 1');
     await pool.query('select 1 from collected limit 1');
