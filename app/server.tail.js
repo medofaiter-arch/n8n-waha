@@ -545,6 +545,38 @@ async function composeDraft(incoming, force, chatId, opts) {
   const hint = { zeroEmoji: !!(tc && tc.zero_emoji) };
   return await finalizeReply(cid, incoming, out, async () => await composeDraftRaw(incoming, force, chatId, Object.assign({}, opts || {}, { nostyle: true })), hint);
 }
+// ===== v134: قواعد حتمية ضيقة قبل الموديل =====
+const COLD_ONE = /^(?:ماشي|تمام|طيب|اوك|اوكي|اوكيه|حسنا|حاضر|ok|okay|fine)$/;
+const MONTH_GREET = /(مبروك عليك الشهر|رمضان كريم|رمضان مبارك|الشهر الكريم|كل عام وانت بخير)/;
+const SARCASM_IN = /^(?:شغل عظيم|شغل جامد والله|برافو عليك|تسلم علي المجهود|شكرا علي الاهتمام)/;
+const PERSON_HURT = /(بيضايقني|بيزعجني|مضايقني|بيتنمر|بيستفزني|بيكلمني وحش)/;
+const SLOW_COMPLAINT = /(بتتاخر في الرد|مش بترد|مبتجاوبش|بتطنش|مش مهتم|ردك بطيء|بتاخد وقت في الرد|بتتاخر عليا)/;
+const ASK_UNDERSTAND = /(هو انت فاهم|انت فاهم اللي بقوله|فاهم اللي بقوله)/;
+const BARE_DEF = /^(?:يعني ايه|ايه ده|ايه دا|معني ايه)(?: |$)/;
+function workAsk(t, nIn) {
+  if (/[?؟]/.test(t)) return null;
+  if (SEARCHISH.test(nIn)) return null;
+  if (!/(ابعت|ابعته|ابعتهولي|ابعتهالي|جهز|جهزلي|رتب|رتبلي|فكرني|سجل|اعمل|حضر)/.test(nIn)) return null;
+  if (!/(تقرير|ملف|ورقه|ورقة|شيت|جدول|ليسته|لستة|قايمه|قائمة|مهمه|مهمة|اجتماع|فاتوره|فاتورة|ايميل|رساله|رسالة|مكالمه|مكالمة|طلب)/.test(t)) return null;
+  const what = String(t).replace(/^(?:لو سمحت|ممكن|يا ريت|من فضلك|ارجوك|أرجوك)\s*/, '').replace(/[\s🙏✅⏰]+$/, '').trim();
+  return 'تمام، سجلت الطلب: ' + what.slice(0, 120) + '. 🙏';
+}
+async function ruleFirst(incoming, nIn, cid) {
+  const t = String(incoming || '').trim();
+  const say = async (kind, text, why) => { await audit(cid, t.slice(0, 150), kind, why); console.log('[rule] ' + kind + ' chat=' + cid); return text; };
+  const letters = nIn.replace(/[^\u0600-\u06FF]/g, '');
+  if (/^ه{3,}$/.test(letters) || (/^[\u2600-\u27BF\uD83C-\uDBFF\uDC00-\uDFFF\s]+$/.test(t) && /[\uD83D\uDE00-\uDE4F\uD83E\uDD23]/.test(t) && t.length <= 30)) return await say('laugh', 'هههههه 😄', 'laughed back');
+  if (MONTH_GREET.test(nIn)) return await say('month', 'وأنت بخير وسعادة 🌙 رمضان كريم', 'month greeting');
+  if (SLOW_COMPLAINT.test(nIn)) return await say('complaint_self', 'حقك عليا، كان لازم أرد أسرع. مش هتكرر.', 'complaint about slow replies');
+  if (PERSON_HURT.test(nIn)) return await say('complaint_person', 'ده مش مقبول. تحب أساعدك تقوله يتوقف؟', 'complaint about a person');
+  if (SARCASM_IN.test(nIn)) return await say('sarcasm', 'وصلت الرسالة، ومعاك حق. ده مش شغل عظيم، حقك عليا وهصلحه.', 'sarcasm detected');
+  if (ASK_UNDERSTAND.test(nIn)) return await say('understand_check', 'معلش، خليني أتأكد إني فهمت صح: إنت قصدك إيه بالظبط؟', 'asked to confirm understanding');
+  if (COLD_ONE.test(nIn)) return await say('cold_one_word', 'حاسس إن في حاجة مضايقاك. تحب نتكلم فيها؟', 'cold one-word reply');
+  if (BARE_DEF.test(nIn) && nIn.replace(BARE_DEF, '').trim().length < 3) return await say('def_no_ref', 'توضّح إيه بالظبط؟ اكتب الكلمة أو الحاجة اللي عايز معناها وأنا أفسرها.', 'bare «يعني إيه» with no referent');
+  const wa = workAsk(t, nIn);
+  if (wa) return await say('workask', wa, 'direct work request acknowledged, no handoff');
+  return null;
+}
 async function composeDraftRaw(incoming, force, chatId, opts) {
   const cid = chatId || 'admin-compose';
   if (!OWN_IDS.has(cid)) return await applyStyle(cid, (await pickCannedReply(incoming)) || CANNOT_ANSWER, null);
@@ -593,6 +625,9 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
     console.log('[identity] answered whoami chat=' + cid);
     return IDENTITY_TEXT;
   }
+  // v134: قواعد حتمية ضيقة (سخرية، برود، هزار، تحية شهر، شكوى، طلب شغل، «يعني إيه» بلا مرجع)
+  const rf = await ruleFirst(incoming, nIn, cid);
+  if (rf) return rf;
   // كلام عادي/سوشيال: محادثة طبيعية بذاكرة نفس الشات
   // رسالة إيموجي بس: مفيش حروف ولا أرقام بعد التنظيف، فبتتحسب كلام اجتماعي ويترد عليها
   const emojiInfo = emojiScan(incoming);
@@ -604,7 +639,8 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
   const modelSocial = !!(tc && !tc.needs_search && tc.tone !== 'سؤال_معلومات');
   const zeroHint = !!(tc && tc.zero_emoji);
   if (isSocialMsg(nIn) || emojiOnly || modelSocial || (toneCue && !explicitSearch)) {
-    const sHint = stylePrompt(await styleRules(cid));
+    const toneHint = (tc && tc.tone === 'سخرية') ? '\nالرسالة دي سخرية مش مدح: متاخدهاش كلام حلو، اعترف بالمشكلة واعتذر وقول هتصلحها.' : '';
+    const sHint = stylePrompt(await styleRules(cid)) + toneHint;
     const social = zeroHint ? stripAllEmoji(await askGemini(cid, incoming, 'auto', sHint)) : polishEmoji(await askGemini(cid, incoming, 'auto', sHint), incoming);
     if (social) {
       try {
