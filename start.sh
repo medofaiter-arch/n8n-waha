@@ -55,7 +55,7 @@ echo "[start] app owns Render's PORT ($APP_PORT); WAHA is pinned to internal por
 
 export NODE_OPTIONS="--max-old-space-size=100"
 echo "[start] launching app on port $APP_PORT"
-( node /app/server.js 2>&1; echo $? > /tmp/app.code ) | tee /tmp/app.log
+( node /srv/app/server.js 2>&1; echo $? > /tmp/app.code ) | tee /tmp/app.log
 code=$(cat /tmp/app.code 2>/dev/null || echo 1)
 echo "[start] app exited with code $code"
 echo "[start] ---- last 40 lines of app output ----"
