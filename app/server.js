@@ -57,7 +57,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v49-searchvariants';
+const BUILD = 'v50-fullextract';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1105,9 +1105,18 @@ async function webLookup(q) {
         const u = p && p.content_urls && p.content_urls.desktop && p.content_urls.desktop.page;
         if (!ex || !u) continue;
         if (!(relevant(ex) || relevant(title))) { dbg.steps.push({ q: qv, via: 'wikipedia-' + lang, skip: title }); continue; }
+        // بنجيب نص المقال كامل (أول 2500 حرف) عشان الإجابة تبقى من المضمون مش من أول سطر بس
+        let full = ex;
+        try {
+          const fx = await fetchJson('https://' + lang + '.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&redirects=1&format=json&utf8=1&titles=' + encodeURIComponent(title));
+          const pages = (fx && fx.query && fx.query.pages) || {};
+          const first = Object.values(pages)[0];
+          const fe = first && String(first.extract || '').trim();
+          if (fe && fe.length > ex.length) full = fe.slice(0, 2500);
+        } catch (e) { console.log('[search] full extract failed: ' + e.message); }
         console.log('[search] wiki hit (' + lang + '): ' + u);
-        dbg.hit = { q: qv, title: title, url: u };
-        return { text: ex.slice(0, 900), url: u, via: 'wikipedia-' + lang };
+        dbg.hit = { q: qv, title: title, url: u, chars: full.length };
+        return { text: full, url: u, via: 'wikipedia-' + lang };
       }
     }
   }
