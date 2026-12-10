@@ -76,7 +76,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v92-tilawa-adhkar-books';
+const BUILD = 'v93-adhkarfix';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -2533,7 +2533,9 @@ async function hisnDoors() {
   if (HISN) return HISN;
   const r = await fetch('https://www.hisnmuslim.com/api/ar/husn_ar.json');
   if (!r.ok) { console.log('[adhkar] doors http ' + r.status); return []; }
-  const j = await r.json().catch(() => ({}));
+  const raw = (await r.text()).replace(/^\uFEFF/, '');
+  let j = {};
+  try { j = JSON.parse(raw); } catch (e) { console.log('[adhkar] doors parse failed: ' + e.message); return []; }
   HISN = (j['العربية'] || []).map((x) => ({ id: x.ID, title: x.TITLE, text: x.TEXT }));
   console.log('[adhkar] doors cached: ' + HISN.length);
   return HISN;
@@ -2552,9 +2554,11 @@ async function adhkarReply(text) {
   if (!door) door = doors.find((d) => /دعاء/.test(d.title)) || doors[0];
   const r = await fetch(door.text);
   if (!r.ok) { console.log('[adhkar] door http ' + r.status); return null; }
-  const j = await r.json().catch(() => ({}));
-  const arr = j['العربية'] || j['Array'] || [];
-  const items = arr.map((x) => ({ text: String(x.TEXT || '').trim(), count: x.COUNT || '', ref: x.REFERENCE || '' })).filter((x) => x.text);
+  const rawDoor = (await r.text()).replace(/^\uFEFF/, '');
+  let j = {};
+  try { j = JSON.parse(rawDoor); } catch (e) { console.log('[adhkar] door parse failed: ' + e.message); return null; }
+  const arr = Object.values(j)[0] || [];
+  const items = arr.map((x) => ({ text: String(x.ARABIC_TEXT || x.TEXT || '').trim(), count: x.REPEAT || x.COUNT || '', ref: x.REFERENCE || '' })).filter((x) => x.text);
   if (!items.length) return null;
   const top = items.slice(0, 12);
   const body = top.map((x, i) => (i + 1) + '. ' + x.text.replace(/\s+/g, ' ') + (x.count ? '\n   (التكرار: ' + x.count + ')' : '') + (x.ref ? '\n   [' + x.ref + ']' : '')).join('\n\n');
