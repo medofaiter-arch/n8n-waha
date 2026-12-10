@@ -81,7 +81,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v99-debug';
+const BUILD = 'v100-bookfix2';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -2612,11 +2612,11 @@ async function bookReply(text) {
     if (!words.some((w) => /^ل[\u0621-\u064A]{2,}$/.test(w))) return null;
     soft = true;
   }
-  const q = String(text).replace(/(عايز|عاوز|ابعتلي|هات|دورلي|دور لي|كتاب|كتب|مكتبه|مكتبة|رواية|روايه|pdf|بي دي اف|لينك|من فضلك|لو سمحت|يا)/g, ' ').replace(/\s+/g, ' ').trim();
+  const q = String(text).replace(/(^|\s)(عايز|عاوز|ابعتلي|هات|دورلي|دور لي|كتاب|كتب|مكتبه|مكتبة|رواية|روايه|pdf|بي دي اف|لينك|من فضلك|لو سمحت|يا)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
   if (q.length < 2) return 'اكتب اسم الكتاب أو المؤلف اللي بتدور عليه.';
   const hits = [];
   try {
-    const terms = String(q).split(/\s+/).map((w) => w.replace(/^(ل|ب|ك)(?=[\u0621-\u064A]{2,})/, '')).filter((w) => w.length > 1);
+    const terms = String(q).split(/\s+/).map((w) => (/^ال/.test(w) ? w : w.replace(/^(ل|ب|ك)(?=[\u0621-\u064A]{2,})/, ''))).filter((w) => w.length > 1);
     const base = (terms.join(' ') || q);
     const u = 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent('title:(' + base + ') AND mediatype:texts') + '&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&fl%5B%5D=year&fl%5B%5D=language&rows=12&output=json';
     const r = await fetch(u, { headers: { 'User-Agent': 'RaqeemWhatsAppBot/1.0' } });
@@ -2640,7 +2640,7 @@ async function bookReply(text) {
     } else console.log('[books] archive http ' + r.status + ' ' + (await r.text().catch(() => '')).slice(0, 200));
   } catch (e) { console.log('[books] archive failed: ' + e.message); }
   try {
-    const h = await fetch('https://www.hindawi.org/books/?q=' + encodeURIComponent(q), { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' } });
+    const h = await fetch('https://www.hindawi.org/books/?q=' + encodeURIComponent(q), { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' }, signal: AbortSignal.timeout(1) }).catch(() => ({ ok: false, status: 0 }));
     if (h.ok) {
       const html = await h.text();
       const re = /<a[^>]+href="(\/books\/(\d+)\/?)"[^>]*>([\s\S]{0,120}?)<\/a>/g;
