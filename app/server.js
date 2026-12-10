@@ -2161,7 +2161,7 @@ async function coverTick() {
 }
 
 async function deliverToChat(chatId, job, joined, body) {
-  const label = String(chatId).endsWith('@g.us') ? 'مجموعة «' + (await groupName(chatId)) + '»' : ((job && job.name) || waLabel(chatId)) + ' (' + waLabel(chatId) + ')';
+  const label = String(chatId).endsWith('@g.us') ? 'مجموعة «' + (await groupName(chatId)) + '»' : (await personLine(chatId, job && job.name)).line;
   await send(selfChatId(), '📩 من ' + label + ': «' + String(joined).slice(0, 300) + '»\n\nالرد اللي بعته: «' + body + '»');
   try {
     const ok = await send(chatId, body);
@@ -2200,7 +2200,7 @@ async function handlePending(chatId, job) {
   if (payW) {
     await audit(chatId, joined.slice(0, 150), 'money_block', 'payment request «' + payW + '» — refused, no auto reply, collected only').catch(() => {});
     console.log('[money] payment request blocked chat=' + chatId + ' | word «' + payW + '»');
-    await send(selfChatId(), '💸 ' + (job.name || waLabel(chatId)) + ' طلب دفع/تحويل: «' + String(joined).slice(0, 200) + '»\n\nمش هيتنفذ ولا هيرد عليه تلقائي. لو عايز ترد انت، ابعتلي النص.');
+    await send(selfChatId(), '💸 ' + (await personLine(chatId, job.name)).line + ' طلب دفع/تحويل: «' + String(joined).slice(0, 200) + '»\n\nمش هيتنفذ ولا هيرد عليه تلقائي. لو عايز ترد انت، ابعتلي النص.');
     await collectOnly(chatId, job, joined);
     return;
   }
@@ -2213,14 +2213,14 @@ async function handlePending(chatId, job) {
     console.log('[grant] disclosure used chat=' + chatId + ' grants=' + dsc.grants.map((g) => g.id).join(','));
   }
   if (!body) {
-    await send(selfChatId(), '📩 من ' + (await groupName(chatId)) + ':\n«' + (joined || '(مرفق)') + '»\n\nمفيش رد محفوظ من كلامك يناسب الرسالة دي، فمبعتش حاجة. لو عايز، ابعتلي الرد وأنا أحفظه.');
+    await send(selfChatId(), '📩 من ' + (await personLine(chatId, job.name)).line + ':\n«' + (joined || '(مرفق)') + '»\n\nمفيش رد محفوظ من كلامك يناسب الرسالة دي، فمبعتش حاجة. لو عايز، ابعتلي الرد وأنا أحفظه.');
     console.log('[cover] no canned reply fits, nothing sent to ' + chatId);
     return;
   }
   const isGroup = String(chatId).endsWith('@g.us');
   const label = isGroup
     ? 'مجموعة «' + (await groupName(chatId)) + '»'
-    : (job.name || waLabel(chatId)) + ' (' + waLabel(chatId) + ')';
+    : (await personLine(chatId, job.name)).line;
   await send(selfChatId(), '📩 من ' + label + ':\n«' + (joined || '(مرفق)') + '»\n\nهرد عليه بـ:\n«' + body + '»');
   const last = await pool.query('select sent_at from cover_sent where chat_id=$1', [chatId]);
   if (!granted && last.rows.length && Date.now() - new Date(last.rows[0].sent_at).getTime() < 12 * 60 * 60 * 1000) {
@@ -2300,40 +2300,60 @@ async function applyMaster(on) {
   console.log('[master] ' + (on ? 'ON' : 'OFF') + ' | ' + JSON.stringify(after));
   return after;
 }
-async function returnReport(dry) {
-  const rows = (await pool.query('select chat_id, chat_name, incoming, at from collected where digested=false order by at')).rows;
-  const since = String(await getSetting('report_since', ''));
-  const sentRows = (await pool.query("select chat_id, text, created_at from audit_log where kind='sent' and ($1 = '' or created_at > $1::timestamptz) order by id desc limit 200", [since])).rows
-    .filter((r) => !OWN_IDS.has(String(r.chat_id)) && !String(r.chat_id).endsWith('@g.us'));
-  const pendDrafts = (await pool.query("select count(*)::int as n from drafts where status='pending'")).rows[0].n;
-  const pendSends = (await pool.query('select count(*)::int as n from pending_sends')).rows[0].n;
+async function personLine(chatId, fallbackName) {
+  const id = String(chatId || '');
+  const raw = id.split('@')[0].replace(/\D/g, '');
+  const isLid = id.endsWith('@lid');
+  let name = '';
+  try { const c = await pool.query('select name from contacts where wa_id=$1', [id]); if (c.rows[0] && c.rows[0].name) name = displayName(c.rows[0]); } catch (e) {}
+  if (!name && fallbackName) name = String(fallbackName).trim();
+  const num = isLid ? (raw + ' (معرّف LID، مش رقم تليفون)') : ('+' + raw);
+  const known = !!(name && norm(name) !== raw && norm(name) !== '');
+  return { line: known ? (name + ' — ' + num) : (num + ' — مش في جهاتك'), name: known ? name : '', num: num };
+}
+async function reportBody(rows, since) {
   const byChat = new Map();
   for (const r of rows) { const k = r.chat_id; if (!byChat.has(k)) byChat.set(k, { name: r.chat_name, items: [] }); byChat.get(k).items.push(r); }
   const parts = [];
-  if (rows.length) {
+  if (byChat.size) {
     const lines = [];
     let i = 0;
     for (const [cid, g] of byChat) {
       i++;
-      const last = g.items[g.items.length - 1];
-      const when = new Date(last.at).toLocaleTimeString('ar-EG', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' });
-      lines.push(i + ') ' + g.name + ' — ' + g.items.length + ' رسالة، آخرها ' + when + ':\n' + g.items.map((x) => '«' + x.incoming + '»').join(' '));
+      const p = await personLine(cid, g.name);
+      const said = g.items.map((x) => '«' + String(x.incoming || '').replace(/\s+/g, ' ').slice(0, 160) + '»').join(' ');
+      const sent = (await pool.query("select text from audit_log where kind='sent' and chat_id=$1 and ($2 = '' or created_at > $2::timestamptz) order by id desc limit 3", [cid, since])).rows;
+      const dr = (await pool.query("select count(*)::int as n from drafts where chat_id=$1 and status='pending'", [cid])).rows[0].n;
+      const sc = (await pool.query('select count(*)::int as n from scheduled_sends where chat_id=$1', [cid])).rows[0].n;
+      const blk = [i + ') ' + p.line];
+      blk.push('• اللي قاله: ' + said);
+      blk.push('• اللي اترد: ' + (sent.length ? sent.map((s) => '«' + String(s.text).replace(/\s+/g, ' ').slice(0, 140) + '»').join(' ') : 'مردتش عليه'));
+      const pend = [];
+      if (dr) pend.push(dr + ' مسودة رد مستنية موافقتك');
+      if (sc) pend.push(sc + ' رسالة مجدولة مستنية «أيوه»');
+      if (pend.length) blk.push('• مستني قرارك: ' + pend.join(' و '));
+      lines.push(blk.join('\n'));
     }
     parts.push('📥 *' + rows.length + ' رسالة من ' + byChat.size + ' حد*');
-    parts.push(lines.join('\n'));
+    parts.push(lines.join('\n\n'));
   }
-  if (sentRows.length) {
-    const sl = sentRows.slice(0, 10).map((r) => '• ' + waLabel(r.chat_id) + ': «' + String(r.text).replace(/\n/g, ' ').slice(0, 120) + '»');
-    parts.push('📤 *ردود اتبعتت وانت غايب (' + sentRows.length + ')*');
-    parts.push(sl.join('\n'));
+  const pendDraftsAll = (await pool.query("select count(*)::int as n from drafts where status='pending'")).rows[0].n;
+  const pendSendsAll = (await pool.query('select count(*)::int as n from pending_sends')).rows[0].n;
+  if (!byChat.size && (pendDraftsAll || pendSendsAll)) {
+    const w = [];
+    if (pendDraftsAll) w.push(pendDraftsAll + ' مسودة رد مستنية موافقتك');
+    if (pendSendsAll) w.push(pendSendsAll + ' رسالة لرقم معين مستنية «أيوه» منك');
+    parts.push('⏳ *مستني قرارك*');
+    parts.push(w.map((x) => '• ' + x).join('\n'));
   }
-  const waiting = [];
-  if (pendDrafts) waiting.push(pendDrafts + ' مسودة رد مستنية موافقتك');
-  if (pendSends) waiting.push(pendSends + ' رسالة لرقم معين مستنية «أيوه» منك');
-  if (waiting.length) { parts.push('⏳ *مستني قرارك*'); parts.push(waiting.map((x) => '• ' + x).join('\n')); }
   if (!parts.length) return '';
-  const body = '*ملخص غيابك*\n\n' + parts.join('\n\n');
-  if (!dry) {
+  return '*ملخص غيابك*\n\n' + parts.join('\n\n');
+}
+async function returnReport(dry) {
+  const rows = (await pool.query('select chat_id, chat_name, incoming, at from collected where digested=false order by at')).rows;
+  const since = String(await getSetting('report_since', ''));
+  const body = await reportBody(rows, since);
+  if (body && !dry) {
     await pool.query('update collected set digested=true where digested=false').catch(() => {});
     await setSetting('report_since', new Date().toISOString());
   }
