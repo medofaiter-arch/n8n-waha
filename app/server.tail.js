@@ -1286,6 +1286,25 @@ async function handleMessage(p) {
     return;
   }
   if (fromMe && !isSelf) {
+    {
+      const nT0 = norm(text || '');
+      const CS0 = await getSettings();
+      const words0 = String(CS0.call_words || '').split(/[,\s]+/).filter((w) => w.length > 2).map((w) => norm(w));
+      const called0 = !!text && words0.some((w) => nT0.includes(w));
+      if (called0) {
+        if (blockedChat(chatId)) {
+          console.log('[call] owner call in a blocklisted chat, not answering: ' + chatId);
+          await audit(chatId, text.slice(0, 120), 'call_blocked', 'blocklisted chat').catch(() => {});
+        } else {
+          try {
+            const q0 = stripCallWord(text);
+            const ans0 = await askGemini(chatId, q0, 'auto', 'إنت ليث، مساعد محمد الآلي، وبترد في شات خاص بين محمد وصاحبه. رد قصير جدًا بالمصري: جملة أو اتنين. لو حد سأل مين إنت قول إنك مساعد محمد الآلي. ممنوع أي بيانات شخصية عن محمد أو عن أي حد.');
+            if (ans0) { await send(chatId, String(ans0).slice(0, 500)); console.log('[call] owner call answered in ' + chatId); }
+            await audit(chatId, text.slice(0, 120), 'call', 'owner call word in 1:1 chat').catch(() => {});
+          } catch (e) { console.log('[call] reply failed: ' + e.message); }
+        }
+      }
+    }
     const quietGap = Date.now() - activityAt;
     const lastSentE = sentRecent.get(chatId);
     if (lastSentE && lastSentE.text === text && Date.now() - lastSentE.ts < 120000) { console.log('[skip] echo of our own send, not his activity: ' + chatId); return; }
