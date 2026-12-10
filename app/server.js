@@ -60,7 +60,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v84-tokens';
+const BUILD = 'v85-nothink';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1450,11 +1450,38 @@ async function saveNotes(chatId, topic, material, sources) {
     console.log('[notes] saved ' + String(material).length + ' chars for ' + chatId);
   } catch (e) { console.log('[notes] save failed: ' + e.message); }
 }
+function cleanModelText(j) {
+  const parts = (j && j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
+  return parts.filter((p) => p && !p.thought).map((p) => p.text).filter(Boolean).join('\n').trim();
+}
+async function geminiCall(sys, user, maxTok, tag) {
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent';
+  const build = (withThinking) => {
+    const g = { maxOutputTokens: maxTok || 2500, temperature: 0.2 };
+    if (withThinking) g.thinkingConfig = { thinkingBudget: 0 };
+    return JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: g });
+  };
+  const send = async (withThinking) => {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY }, body: build(withThinking) });
+    const j = await r.json().catch(() => ({}));
+    return { r, j };
+  };
+  let { r, j } = await send(true);
+  const js = JSON.stringify(j);
+  if (r.status === 400 && /thinking/i.test(js)) {
+    console.log('[gemini] thinkingBudget rejected -> retry without (' + (tag || '') + ')');
+    ({ r, j } = await send(false));
+  }
+  const fr = (j.candidates && j.candidates[0] && j.candidates[0].finishReason) || 'none';
+  const text = cleanModelText(j);
+  if (!text) console.log('[gemini] empty tag=' + (tag || '') + ' status=' + r.status + ' finish=' + fr + ' body=' + JSON.stringify(j).slice(0, 300));
+  else if (fr !== 'STOP') console.log('[gemini] tag=' + (tag || '') + ' finish=' + fr + ' chars=' + text.length);
+  return { text, finishReason: fr, status: r.status };
+}
 async function geminiText(sys, user, maxTok) {
   try {
-    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY }, body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { maxOutputTokens: maxTok || 2500, temperature: 0.2 } }) });
-    const j = await res.json();
-    return (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map((x) => x.text).filter(Boolean).join('\n').trim();
+    const g = await geminiCall(sys, user, maxTok, 'text');
+    return g.text || '';
   } catch (e) { console.log('[notes] model failed: ' + e.message); return ''; }
 }
 async function notesFromSources(question, sources) {
@@ -1556,10 +1583,18 @@ function notesSourceLines(notes) {
   try { arr = Array.isArray(notes.sources) ? notes.sources : JSON.parse(notes.sources || '[]'); } catch (e) { arr = []; }
   return arr.map((x, i) => (i + 1) + ') ' + (x.title ? String(x.title).slice(0, 70) + ' — ' : '') + x.url + (x.when ? ' (' + String(x.when).slice(0, 10) + ')' : '') + (x.weak ? ' — مصدر ضعيف' : '')).join('\n');
 }
+function cleanSnippet(t) {
+  let s = String(t || '');
+  s = s.replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/\[[^\]]*\]\([^)]*\)/g, ' ');
+  s = s.replace(/https?:\/\/\S+/g, ' ').replace(/[#*_>`|~]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const parts = s.split(/(?<=[.!?؟])\s+/).filter((x) => x.length > 45);
+  const out = parts.slice(0, 3).join(' ');
+  return (out || s.slice(0, 240)).trim();
+}
 async function composeFromSource(incoming, sources, cid) {
   const list = Array.isArray(sources) ? sources : [sources];
   if (!list.length) return null;
-  const blocks = list.map((x, i) => '[' + (i + 1) + '] ' + x.title + ' — ' + x.url + (x.when ? ' — ' + x.when : '') + '\n<<<\n' + x.text + '\n>>>').join('\n\n');
+  const blocks = list.map((x, i) => '[' + (i + 1) + '] ' + x.title + ' — ' + x.url + (x.when ? ' — ' + x.when : '') + '\n<<<\n' + String(x.text || '').slice(0, 4000) + '\n>>>').join('\n\n');
   const sys = [
     'إنت خالد، مساعد محمد على واتساب، وبترد بالمصري.',
     'قدامك ' + list.length + ' مصادر. المصادر دي هي الوحيدة المسموح بيها، ومتضيفش أي معلومة من عندك.',
@@ -1572,14 +1607,9 @@ async function composeFromSource(incoming, sources, cid) {
     'متكتبش لينكات ولا أرقام مصادر في وسط الكلام — المصادر بتتضاف في الآخر.',
     'متتكلمش عن محمد.',
   ].join('\n');
-  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
-    body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: 'السؤال: ' + String(incoming) + '\n\n' + blocks }] }], generationConfig: { maxOutputTokens: 4096, temperature: 0.2 } }),
-  });
-  const j = await res.json();
-  const out = fixArabicSpacing(fixScript((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map((x) => x.text).filter(Boolean).join(' ').trim()));
-  if (!out) { console.log('[gemini] compose empty status=' + res.status + ' body=' + JSON.stringify(j).slice(0, 300)); return null; }
+  const gres = await geminiCall(sys, 'السؤال: ' + String(incoming) + '\n\n' + blocks, 3000, 'compose');
+  const out = fixArabicSpacing(fixScript(String(gres.text || '').trim()));
+  if (!out) { if (gres.finishReason === 'SAFETY') console.log('[gemini] compose blocked by SAFETY chat=' + cid); return null; }
   if (out.includes('مش متأكد')) { console.log('[search] model says sources do not answer chat=' + cid); return null; }
   const pM = out.match(PROMISE_RE), nM = out.match(/\d{7,}/), bM = out.match(OUT_BAD_RE);
   if (pM || nM || bM) { console.log('[search] unsafe web answer chat=' + cid + ' hit=' + (pM ? 'promise:' + pM[0] : nM ? 'longnum:' + nM[0] : 'bad:' + bM[0])); return null; }
@@ -2240,11 +2270,11 @@ async function composeDraft(incoming, force, chatId, opts) {
   const ans = await composeFromSource(incoming, g.sources, cid);
   const srcLines = await shortSources(g.sources);
   if (!ans) {
-    const first = g.sources[0];
-    const snip = String(first.text || '').replace(/\s+/g, ' ').trim().slice(0, 320);
+    const snip = cleanSnippet(g.sources[0] && g.sources[0].text);
     await audit(cid, srcLines.replace(/\n/g, ' | '), 'web_source', 'fallback line from ' + g.sources.length + ' sources');
-    console.log('[search] compose failed -> one-line fallback chat=' + cid);
-    return 'مقدرتش أرتّب إجابة كاملة، بس ده أهم اللي لقيته:\n' + (snip ? snip + '…\n' : '') + 'المصادر:\n' + srcLines;
+    console.log('[search] compose failed -> fallback chat=' + cid + ' snip=' + snip.length);
+    if (snip.length < 80) return 'مش لاقي إجابة واضحة في المصادر اللي فتحتها. دي المصادر اللي لقيتها:\n' + srcLines;
+    return 'مقدرتش أرتّب إجابة كاملة، بس ده أهم اللي لقيته:\n' + snip + '\nالمصادر:\n' + srcLines;
   }
   const weakNote = g.weakTop ? 'أفضل مصدر لقيته ضعيف، خد بالك.\n' : '';
   await audit(cid, srcLines.replace(/\n/g, ' | '), 'web_source', 'answered from ' + g.sources.length + ' web sources');
