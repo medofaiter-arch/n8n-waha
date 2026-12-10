@@ -167,7 +167,10 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v134-rules';
+const BUILD = 'v135-fallback';
+// رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
+const MODEL_DOWN = 'معلش، في مشكلة عندي دلوقتي، هرد عليك حالًا.';
+let MODEL_DOWN_UNTIL = 0;
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1262,7 +1265,7 @@ function emojiCheck(incoming, reply, rules, hint) {
   out = out.replace(/[ \t]{2,}/g, ' ').replace(/^[\s،,.!?؟]+/, '').trim();
   return { verdict: reasons.length ? 'strip' : 'pass', text: out, reasons: reasons };
 }
-const HANDOFF_RE = /(محمد هو اللي هيرد|محمد اللي هيرد|محمد هيرد عليك|هو اللي يرد عليك بنفسه|هو اللي هيرد عليك بنفسه)/;
+const HANDOFF_RE = /(محمد هو اللي هيرد|محمد اللي هيرد|محمد هيرد عليك|محمد هيتابع|محمد هيبص|محمد هيتصرف|محمد هيراجع|محمد يتابع|محمد يبص|محمد يتصرف|محمد هو اللي يتابع|محمد هو اللي يبص|محمد هو اللي يتصرف|محمد هو اللي يأكد|محمد هو اللي يقدر يؤكد|محمد يقدر يؤكد|هو اللي يرد عليك بنفسه|هو اللي هيرد عليك بنفسه)/;
 const HANDOFF_OK = /(فلوس|دفع|مبلغ|جنيه|دولار|قرض|سلف|التزام|وعد|عقد|ميعاد محدد|موعد محدد|بيانات شخصيه|بياناتي|قرار شخصيه|قرار شخصي|هسيب|هستقيل|هسافر|هتجوز|هشتري|هبيع|هستلف)/;
 // ===== v134: قاموس عربي لكشف الكلمة المقطوعة + حارس الطمأنة الفاضية =====
 // كلمات عربية قصيرة حقيقية بتقف لوحدها (عشان مانفتكرش كلمة سليمة إنها مقطوعة)
@@ -1310,6 +1313,18 @@ function stripHandoff(t) {
   const out = keep.join('\n').trim();
   return out || '';
 }
+// شيل جملة التحويل من جوه سطر واحد من غير ما نمسح الرد كله
+function stripHandoffClause(t) {
+  const src = String(t || '');
+  let out = src
+    .replace(/[،,]?\s*(?:و)?محمد\s*(?:هو اللي\s*)?(?:هيتابع|هيبص|هيتصرف|هيراجع|يتابع|يبص|يتصرف|هيأكد|يأكد|هيرد|يقدر يؤكد)[^.\n!؟]*/g, '')
+    .replace(/[،,]?\s*(?:و)?هو اللي\s*(?:هيرد|يرد|يتابع|يبص|يتصرف)[^.\n!؟]*/g, '')
+    .replace(/\s+([،.!؟])/g, '$1')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+  if (out.length < 15) return '';
+  return out;
+}
 async function finalizeReply(chatId, incoming, reply, regen, hint) {
   let rules = [];
   try { rules = await styleRules(chatId); } catch (e) { rules = []; }
@@ -1334,7 +1349,11 @@ async function finalizeReply(chatId, incoming, reply, regen, hint) {
         if (again) { const v2 = emojiCheck(incoming, again, rules, hint); out = v2.verdict === 'regenerate' ? stripAllEmoji(v2.text) : v2.text; }
       } catch (e) { console.log('[handoff] regen failed: ' + e.message); }
     }
-    if (HANDOFF_RE.test(out)) { const st = stripHandoff(out); if (st) { out = st; console.log('[handoff] removed handoff line chat=' + chatId); } }
+    if (HANDOFF_RE.test(out)) {
+      const st = stripHandoff(out) || stripHandoffClause(out);
+      if (st) { out = st; console.log('[handoff] removed handoff chat=' + chatId); }
+      else { out = 'حقك عليا على اللي حصل، وهبص على المشكلة بنفسي وأرجعلك بالحل.'; console.log('[handoff] replaced whole reply chat=' + chatId); }
+    }
   }
   // v134: كلمة عربية مقطوعة -> إعادة توليد مرة، وبعدين إصلاح بالموديل
   if (tornSuspect(out)) {
@@ -1621,6 +1640,7 @@ async function rulesList() {
 }
 async function askGemini(chatId, text, mode, extra) {
   if (!GEMINI_KEY) return '';
+  if (Date.now() < MODEL_DOWN_UNTIL) throw new Error('model cooling down');
   const rules = (await rulesList()).join('\n') || '(مفيش)';
   const SET = await getSettings();
   const LV = { humor: SET.humor, emoji: SET.emoji };
@@ -1704,9 +1724,10 @@ async function askGemini(chatId, text, mode, extra) {
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
     body: JSON.stringify({ systemInstruction: { parts: [{ text: sysFull }] }, contents, generationConfig: { maxOutputTokens: 500, temperature: 0.6 } }),
   });
+  if (res.status === 429 || res.status === 500 || res.status === 503) { MODEL_DOWN_UNTIL = Date.now() + 60000; console.log('[model] http ' + res.status + ' -> cooling down 60s'); throw new Error('gemini http ' + res.status); }
   const j = await res.json();
   const out = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map((p) => p.text).filter(Boolean).join(' ').trim();
-  if (!out) throw new Error('gemini empty: ' + JSON.stringify(j).slice(0, 300));
+  if (!out) { if (j && j.error && j.error.code === 429) { MODEL_DOWN_UNTIL = Date.now() + 60000; console.log('[model] quota 429 -> cooling down 60s'); } throw new Error('gemini empty: ' + JSON.stringify(j).slice(0, 300)); }
   return fixArabicSpacing(fixScript(out));
 }
 
