@@ -60,7 +60,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v75-rankweights';
+const BUILD = 'v76-arabnews';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1170,7 +1170,12 @@ const SOURCE_QUALITY = {
   tier2: ['theverge.com', 'arstechnica.com', 'wired.com', 'techcrunch.com', 'cnet.com', 'zdnet.com', 'engadget.com',
     'theguardian.com', 'nytimes.com', 'cnn.com', 'washingtonpost.com', 'economist.com', 'forbes.com', 'hbr.org',
     'proton.me', 'mawdoo3.com', 'almasryalyoum.com', 'elwatannews.com', 'mubasher.info', 'wuzzuf.net', 'btech.com',
-    'jumia.com.eg', 'noon.com', 'amazon.eg', 'diffen.com', 'investopedia.com', 'statista.com'],
+    'jumia.com.eg', 'noon.com', 'amazon.eg', 'diffen.com', 'investopedia.com', 'statista.com',
+    'elbalad.news', 'albawabhnews.com', 'akhbarelyom.com', 'dostor.org', 'vetogate.com', 'wataninet.com', 'sadaelbalad.news',
+    'almalnews.com', 'amwalalghad.com', 'asharqbusiness.com', 'alarabiya.net', 'skynewsarabia.com', 'arabnews.com',
+    'egypttoday.com', 'dailynewsegypt.com', 'egyptindependent.com', 'madamasr.com', 'sis.gov.eg',
+    'gate.ahram.org.eg', 'nile.news', 'extra-news.com', 'middleeastmonitor.com',
+    'middleeasteye.net', 'haaretz.com', 'jpost.com', 'timesofisrael.com'],
   tier3: ['blogspot.com', 'medium.com', 'wordpress.com', 'blogger.com', 'scribd.com', 'quora.com', 'reddit.com',
     'facebook.com', 'pinterest.com', 'tumblr.com', 'weebly.com', 'wixsite.com'],
   scores: { tier1: 100, tier2: 70, tier3: 30, gov: 95, edu: 95, org: 80, wiki: 60, unknown: 35 },
