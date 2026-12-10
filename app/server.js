@@ -178,7 +178,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v143-people';
+const BUILD = 'v144-inbox';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -2300,16 +2300,67 @@ async function applyMaster(on) {
   console.log('[master] ' + (on ? 'ON' : 'OFF') + ' | ' + JSON.stringify(after));
   return after;
 }
+async function ensurePeopleTable() {
+  await pool.query("create table if not exists people (wa_id text primary key, push_name text, first_seen timestamptz default now(), last_seen timestamptz default now(), msg_count int default 0, name_log text default '')").catch((e) => console.log('[people] table: ' + e.message));
+}
+// سجل المرسلين: أول رسالة بتسجّل الاسم والرقم، وبعدها بيتعرف عليه ويكمّل العد.
+async function notePerson(chatId, pushName) {
+  const id = String(chatId || '');
+  if (!id || id.endsWith('@g.us') || id.endsWith('@broadcast') || id.endsWith('@newsletter')) return;
+  await ensurePeopleTable();
+  const nm = String(pushName || '').trim();
+  const cur = (await pool.query('select wa_id, push_name, msg_count from people where wa_id=$1', [id])).rows[0];
+  if (!cur) {
+    await pool.query('insert into people (wa_id, push_name, msg_count, name_log) values ($1,$2,1,$3)', [id, nm, nm ? ('first: ' + nm) : '']);
+    console.log('[people] new ' + id + ' | ' + (nm || '(no name)'));
+    return;
+  }
+  if (nm && cur.push_name && nm !== cur.push_name) {
+    const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
+    await pool.query("update people set push_name=$2, last_seen=now(), msg_count=coalesce(msg_count,0)+1, name_log=coalesce(name_log,'') || ' | ' || $3 where wa_id=$1", [id, nm, stamp + ' rename: ' + cur.push_name + ' -> ' + nm]);
+    await audit(id, nm.slice(0, 60), 'person_rename', 'was «' + cur.push_name + '», now «' + nm + '»').catch(() => {});
+    console.log('[people] rename ' + id + ' | ' + cur.push_name + ' -> ' + nm);
+    return;
+  }
+  await pool.query("update people set last_seen=now(), msg_count=coalesce(msg_count,0)+1, push_name=coalesce(nullif($2,''), push_name) where wa_id=$1", [id, nm]);
+}
 async function personLine(chatId, fallbackName) {
   const id = String(chatId || '');
   const raw = id.split('@')[0].replace(/\D/g, '');
   const isLid = id.endsWith('@lid');
-  let name = '';
-  try { const c = await pool.query('select name from contacts where wa_id=$1', [id]); if (c.rows[0] && c.rows[0].name) name = displayName(c.rows[0]); } catch (e) {}
-  if (!name && fallbackName) name = String(fallbackName).trim();
+  let contact = '';
+  try { const c = await pool.query('select name from contacts where wa_id=$1', [id]); if (c.rows[0] && c.rows[0].name) contact = displayName(c.rows[0]); } catch (e) {}
+  let ppl = null;
+  try { ppl = (await pool.query('select push_name, msg_count, last_seen from people where wa_id=$1', [id])).rows[0] || null; } catch (e) {}
+  const waName = (ppl && ppl.push_name) ? String(ppl.push_name).trim() : '';
+  const fb = String(fallbackName || '').trim();
+  const name = contact || waName || fb;
   const num = isLid ? (raw + ' (معرّف LID، مش رقم تليفون)') : ('+' + raw);
-  const known = !!(name && norm(name) !== raw && norm(name) !== '');
-  return { line: known ? (name + ' — ' + num) : (num + ' — مش في جهاتك'), name: known ? name : '', num: num };
+  const known = !!(name && norm(name) !== raw);
+  const extra = [];
+  if (ppl && ppl.msg_count) extra.push(ppl.msg_count + ' رسالة');
+  if (ppl && ppl.last_seen) extra.push('آخر ظهور ' + new Date(ppl.last_seen).toLocaleTimeString('ar-EG', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' }));
+  const suffix = extra.length ? ' (' + extra.join('، ') + ')' : '';
+  const line = known ? (name + ' — ' + num + suffix) : (num + ' — مش في جهاتك' + suffix);
+  return { line: line, name: known ? name : '', num: num };
+}
+const INBOX_RE = /(مين (بعت|كلمني|راسلني|كتب)|فيه ايه|ايه الاخبار|اخبار ايه|ايه اللي (جه|وصل|وصلني|فات)|كام واحد (بعت|كلمني)|كام رساله|قوللي الرسايل|الرسايل|في رسايل|ايه الجديد|مين اللي بعت)/;
+function isInboxQ(t) { const n = norm(String(t || '')); return INBOX_RE.test(n); }
+async function inboxReply() {
+  const rows = (await pool.query('select chat_id, chat_name, incoming, at from collected order by at desc limit 80')).rows;
+  if (!rows.length) return 'مفيش رسايل جديدة.';
+  const byChat = new Map();
+  for (const r of rows) { if (!byChat.has(r.chat_id)) byChat.set(r.chat_id, { name: r.chat_name, items: [] }); byChat.get(r.chat_id).items.push(r); }
+  const lines = [];
+  let i = 0;
+  for (const [cid, g] of byChat) {
+    i++;
+    const pl = await personLine(cid, g.name);
+    const last = g.items[0];
+    const when = new Date(last.at).toLocaleTimeString('ar-EG', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' });
+    lines.push(i + ') ' + pl.line + '\n   آخر رسالة ' + when + ': «' + String(last.incoming || '').replace(/\s+/g, ' ').slice(0, 140) + '»');
+  }
+  return '📥 *اللي وصلك (' + rows.length + ' رسالة من ' + byChat.size + ' حد)*\n\n' + lines.join('\n\n');
 }
 async function reportBody(rows, since) {
   const byChat = new Map();
