@@ -56,7 +56,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v37-facts';
+const BUILD = 'v38-smartcollect';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -650,6 +650,8 @@ function selfChatId() { for (const id of OWN_IDS) if (String(id).endsWith('@lid'
 let activityAt = Date.now();
 const pendingChats = new Map();
 async function coverOn() { return (await getSetting('cover', '0')) === '1'; }
+// أي وضع غير «الرد المباشر» بيجمع الرسايل. collect/draft/smart كلهم بيجمعوا.
+async function collectModeOn() { return ['collect', 'draft', 'smart'].includes(await getSetting('mode', 'collect')); }
 
 // بعض الردود بتطلع فيها حروف عبرية شكلها زي العربي (ד بدل د) — بنصلحها قبل الإرسال
 const HEB_MAP = { 'א':'ا','ב':'ب','ג':'ج','ד':'د','ה':'ه','ו':'و','ז':'ز','ח':'ح','ט':'ط','י':'ي','כ':'ك','ך':'ك','ל':'ل','מ':'م','ם':'م','נ':'ن','ן':'ن','ס':'س','ע':'ع','פ':'ف','ף':'ف','צ':'ص','ץ':'ص','ק':'ق','ר':'ر','ש':'س','ת':'ت' };
@@ -724,7 +726,7 @@ async function scheduledTick() {
 
 async function coverTick() {
   try {
-    if (!(await coverOn()) && (await getSetting('mode', 'collect')) !== 'collect') return;
+    if (!(await coverOn()) && !(await collectModeOn())) return;
     if (pendingChats.size === 0) return;
     if (Date.now() - activityAt < WINDOW_MS) return;
     for (const [chatId, job] of [...pendingChats.entries()]) {
@@ -738,7 +740,7 @@ async function coverTick() {
 
 async function handlePending(chatId, job) {
   // وضع «الجمع بس» بيجمع حتى لو الردود مقفولة: صفر إرسال لحد، والمحتوى بيتسجل.
-  if (!(await coverOn()) && (await getSetting('mode', 'collect')) !== 'collect') { console.log('[cover] off, dropping ' + chatId); return; }
+  if (!(await coverOn()) && !(await collectModeOn())) { console.log('[cover] off, dropping ' + chatId); return; }
   const r = await pool.query('select last_me_at from chat_activity where chat_id=$1', [chatId]);
   const lastMe = r.rows.length && r.rows[0].last_me_at ? new Date(r.rows[0].last_me_at).getTime() : 0;
   if (lastMe > job.incomingAt) { console.log('[cover] he answered himself, staying silent ' + chatId); return; }
@@ -1067,7 +1069,7 @@ async function handleMessage(p) {
   const isMedia = !text && ['image', 'video', 'ptt', 'audio', 'document', 'sticker', 'location', 'vcard'].includes(kind);
   if (!text && !isMedia) return;
   if (ALLOW_CHATS.length && !ALLOW_CHATS.includes(chatId)) { console.log('[skip] chat not in allow list: ' + chatId); return; }
-  if ((await coverOn()) || (await getSetting('mode', 'collect')) === 'collect') {
+  if ((await coverOn()) || (await collectModeOn())) {
     if (text) await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [chatId, 'user', text]);
     queueIncoming(chatId, text, kind, pushName);
     return;
