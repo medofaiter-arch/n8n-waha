@@ -56,7 +56,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v38-smartcollect';
+const BUILD = 'v39-store';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1266,6 +1266,36 @@ const server = http.createServer(async (req, res) => {
       const gs = await allGroups();
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ refreshed: n, known: gs.length, cover_all: (await getSetting('group_cover_all', '0')) === '1', groups: gs }));
+    }
+    if (url.pathname === '/admin/session-store') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      // تشغيل مخزن الجلسة: بيحفظ الشاتات وجهات الاتصال. إعادة تشغيل بس، الدخول في Postgres.
+      if (req.method === 'POST') {
+        const body = JSON.stringify({ name: SESSION, config: { noweb: { store: { enabled: true, fullSync: true } } } });
+        const put = await fetch(WAHA + '/api/sessions/' + SESSION, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY }, body });
+        const putBody = (await put.text()).slice(0, 300);
+        console.log('[store] PUT session ' + put.status + ' ' + putBody.replace(/\n/g, ' '));
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ put: put.status, putBody }));
+      }
+      const st = await wahaJson('/api/sessions/' + SESSION);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ session: st.status, body: st.body }));
+    }
+    if (url.pathname === '/admin/inventory') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const c = await wahaJson('/api/' + SESSION + '/contacts/all?limit=5000');
+      const ch = await wahaJson('/api/' + SESSION + '/chats?limit=5000');
+      const cs = Array.isArray(c.body) ? c.body : [];
+      const hs = Array.isArray(ch.body) ? ch.body : [];
+      const named = cs.filter((x) => x && (x.name || x.shortName || x.pushname)).length;
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({
+        contacts_status: c.status, contacts_count: cs.length, contacts_named: named,
+        chats_status: ch.status, chats_count: hs.length,
+        contacts_sample: cs.slice(0, 5).map((x) => ({ id: x.id, name: x.name || x.shortName || x.pushname || '' })),
+        chats_sample: hs.slice(0, 5).map((x) => ({ id: x.id, name: x.name || '' })),
+      }));
     }
     if (req.method === 'POST' && url.pathname === '/admin/waha') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
