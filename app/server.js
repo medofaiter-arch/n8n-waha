@@ -82,7 +82,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v106-delay';
+const BUILD = 'v107-sticker';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -3481,6 +3481,30 @@ const server = http.createServer(async (req, res) => {
     }
 
 
+
+    if (url.pathname === '/admin/sticker') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const chat = String(url.searchParams.get('chat') || selfChatId());
+      if (!OWN_IDS.has(chat)) { res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ error: 'own chats only' })); }
+      const u = String(url.searchParams.get('url') || 'https://www.gstatic.com/webp/gallery/1.webp');
+      const tries = [];
+      const bodies = [
+        ['/api/sendSticker', { session: SESSION, chatId: chat, file: { url: u, mimetype: 'image/webp', filename: 'sticker.webp' } }],
+        ['/api/' + SESSION + '/sendSticker', { session: SESSION, chatId: chat, file: { url: u, mimetype: 'image/webp', filename: 'sticker.webp' } }],
+        ['/api/sendFile', { session: SESSION, chatId: chat, file: { url: u, mimetype: 'image/webp', filename: 'sticker.webp' } }],
+      ];
+      for (const [path, body] of bodies) {
+        try {
+          const r = await fetch(WAHA + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY }, body: JSON.stringify(body) });
+          const t = (await r.text()).slice(0, 200);
+          tries.push(path + ' -> ' + r.status + ' ' + t);
+          console.log('[sticker] ' + path + ' -> ' + r.status + ' ' + t.slice(0, 160));
+          if (r.ok) { await audit(chat, 'sticker ' + u, 'sticker_out', path); res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ ok: true, via: path, tries })); }
+        } catch (e) { tries.push(path + ' -> ' + e.message); }
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ ok: false, tries }));
+    }
     if (url.pathname === '/admin/ocr') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const u = String(url.searchParams.get('url') || '');
