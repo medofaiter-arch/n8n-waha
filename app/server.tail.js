@@ -537,19 +537,36 @@ async function searchTurn(chatId, text, opts) {
   return { state: 'new', body: null };
 }
 
+const START_LINE = 'ببحث وأرجعلك.';
 async function composeDraft(incoming, force, chatId, opts) {
   let out;
+  const cidS = chatId || 'admin-compose';
+  let saidStart = false;
+  const sayStart = async () => {
+    if (saidStart) return;
+    saidStart = true;
+    if (!OWN_IDS.has(String(cidS))) return;
+    try { await send(cidS, START_LINE); console.log('[start] line sent to ' + cidS); await audit(cidS, String(incoming).slice(0, 120), 'start_line', 'sent the start line'); } catch (e) { console.log('[start] line failed: ' + e.message); }
+  };
+  let startTimer = null;
+  if (OWN_IDS.has(String(cidS))) startTimer = setTimeout(() => { sayStart().catch(() => {}); }, 5000);
   try {
-    out = await composeDraftRaw(incoming, force, chatId, opts);
+    out = await composeDraftRaw(incoming, force, chatId, Object.assign({}, opts || {}, { sayStart: sayStart }));
   } catch (e) {
     console.log('[draft] compose failed chat=' + (chatId || 'admin') + ' | ' + e.message);
     try { await audit(chatId || 'admin-compose', String(incoming).slice(0, 150), 'model_down', 'compose failed: ' + String(e.message).slice(0, 80)); } catch (e2) {}
     return MODEL_DOWN;
+  } finally {
+    if (startTimer) clearTimeout(startTimer);
   }
   const cid = chatId || 'admin-compose';
   if (opts && opts.nostyle) return out;
   // سرعة: الردود القصيرة تعدي على طول من غير تصنيف نبرة ولا إعادة صياغة بالموديل
-  if (String(out || '').trim().length <= 160) { console.log('[speed] short reply passthrough chat=' + cid + ' len=' + String(out || '').length); return out; }
+  if (String(out || '').trim().length <= 160) {
+    const fixed = await presendPass(cid, incoming, out, async () => await composeDraftRaw(incoming, force, chatId, Object.assign({}, opts || {}, { nostyle: true })));
+    console.log('[speed] short reply presend chat=' + cid + ' len=' + String(fixed || '').length);
+    return fixed;
+  }
   const tc = await toneClassify(incoming).catch(() => null);
   const hint = { zeroEmoji: !!(tc && tc.zero_emoji) };
   return await finalizeReply(cid, incoming, out, async () => await composeDraftRaw(incoming, force, chatId, Object.assign({}, opts || {}, { nostyle: true })), hint);
@@ -751,9 +768,10 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
       if (a) {
         await audit(cid, String(incoming).slice(0, 200), 'notes_answer', 'from stored notes, coverage ' + cov.toFixed(2));
         const srcArr = Array.isArray(prevNotes.sources) ? prevNotes.sources : (() => { try { return JSON.parse(prevNotes.sources || '[]'); } catch (e) { return []; } })();
-        const nl = (opts && opts.fast) ? srcArr.slice(0, 2).map((s, i) => (i + 1) + '. ' + String((s && s.title) || '') + ' — ' + String((s && s.url) || '')).join('\n') : await shortSources(srcArr);
-        console.log('[notes] follow-up answered from notes chat=' + cid + ' coverage=' + cov.toFixed(2));
-        return a + (nl ? '\n\nالمصادر:\n' + nl : '');
+        let nl = (opts && opts.fast) ? srcArr.slice(0, 2).map((s, i) => (i + 1) + '. ' + String((s && s.title) || '') + ' — ' + String((s && s.url) || '')).join('\n') : await shortSources(srcArr);
+        if (!String(nl || '').trim()) nl = notesSourceLines(prevNotes);
+        console.log('[notes] follow-up answered from notes chat=' + cid + ' coverage=' + cov.toFixed(2) + ' srcs=' + srcArr.length + ' line=' + (String(nl || '').trim() ? 'yes' : 'no'));
+        return withSourcesLine(a, nl);
       }
       console.log('[notes] notes could not answer, falling through chat=' + cid);
     } else console.log('[notes] coverage low ' + cov.toFixed(2) + ' -> new search');
@@ -787,6 +805,7 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
     console.log('[search] ask-first sent to ' + cid + ' | ' + String(incoming).slice(0, 60).replace(/\n/g, ' '));
     return priceFailed ? 'مفيش سعر لحظي من الواجهة دلوقتي. تحب أدور على النت وأرجعلك؟' : SEARCH_ASK;
   }
+  if (deepQ && opts && typeof opts.sayStart === 'function') { await opts.sayStart(); }
   // رسالة أولى فورية: «ببحث» — وبعدها الخلاصة في رسالة تانية
   if (opts && opts.notify && String(cid).indexOf('@') > 0) {
     try { await send(cid, 'ببحث دلوقتي، هبعتلك الخلاصة ومعاها المصادر أول ما ألاقيها.'); console.log('[search] interim notice sent to ' + cid); } catch (e) { console.log('[search] interim notice failed: ' + e.message); }
@@ -814,7 +833,7 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
         const lines = gs.slice(0, 2).map((s, i) => (i + 1) + '. ' + String((s && s.title) || '') + ' — ' + String((s && s.url) || '')).join('\n');
         try { await audit(cid, String(incoming).slice(0, 150), 'web_source_fast', 'fast path ' + gs.length + ' sources in ' + (Date.now() - t0) + 'ms'); } catch (e) {}
         console.log('[fast] answered in ' + (Date.now() - t0) + 'ms sources=' + gs.length);
-        return a2 + (lines ? '\n\nالمصادر:\n' + lines : '');
+        return withSourcesLine(a2, lines);
       }
     }
     console.log('[fast] fell through to full search after ' + (Date.now() - t0) + 'ms');
@@ -843,7 +862,7 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
       await saveNotes(cid, wasFollow ? prev.topic : incoming, material, prevSrc.concat(g.sources).slice(0, 12));
     }
   } catch (e) { console.log('[notes] post-search save failed: ' + e.message); }
-  return (priceFailed ? 'مفيش سعر لحظي من الواجهة دلوقتي، فده من البحث على النت (ممكن يكون مش محدّث):\n' : '') + weakNote + ans + '\nالمصادر:\n' + srcLines;
+  return withSourcesLine((priceFailed ? 'مفيش سعر لحظي من الواجهة دلوقتي، فده من البحث على النت (ممكن يكون مش محدّث):\n' : '') + weakNote + ans, srcLines);
 }
 async function pendingDraft(chatId) {
   const r = await pool.query("select * from drafts where status='pending' and created_at > now() - interval '12 hours' order by id desc limit 1");
@@ -894,7 +913,6 @@ async function handleGroupMessage(p, chatId, text, fromMe) {
       await audit(chatId, rawG.slice(0, 120), 'switch_on', 'summon in group').catch(() => {});
       console.log('[switch] on in group ' + chatId);
     } else if (await isChatOn(chatId) && rawG.trim()) {
-      if (!hasName(rawG)) { console.log('[switch] silent in on-group, no name: ' + chatId); await audit(chatId, rawG.slice(0, 120), 'switch_skip', 'no name in on-group').catch(() => {}); return; }
       try {
         const q0 = stripCallWord(rawG);
         const ansG = await askGemini(chatId, q0, 'auto', 'إنت ليث، مساعد محمد الآلي، في جروب واتساب. رد قصير جدًا بالمصري. ممنوع أي بيانات شخصية عن محمد أو عن أي حد.');
@@ -904,7 +922,6 @@ async function handleGroupMessage(p, chatId, text, fromMe) {
     return;
   }
   if (await isChatOn(chatId)) {
-    if (text && !hasName(String(p.body || text || ''))) { console.log('[switch] silent in on-group, no name: ' + chatId); await audit(chatId, String(p.body || text || '').slice(0, 120), 'switch_skip', 'no name in on-group').catch(() => {}); return; }
     if (text) {
       try {
         const ansG2 = await askGemini(chatId, text, 'auto', 'إنت ليث، مساعد محمد الآلي، في جروب واتساب. رد قصير جدًا بالمصري. ممنوع أي بيانات شخصية عن محمد أو عن أي حد.');
@@ -1327,14 +1344,11 @@ async function handleMessage(p) {
         await audit(chatId, text.slice(0, 120), 'switch_on', 'summon word').catch(() => {});
         console.log('[switch] on in ' + chatId);
       } else if (await isChatOn(chatId)) {
-        if (!hasName(textRaw)) { console.log('[switch] silent in on-chat, no name: ' + chatId); await audit(chatId, textRaw.slice(0, 120), 'switch_skip', 'no name in on-chat').catch(() => {}); }
-        else {
         try {
           const q0 = stripCallWord(text);
           const ans0 = await askGemini(chatId, q0, 'auto', 'إنت ليث، مساعد محمد الآلي، في شات بين محمد وصاحبه. رد قصير جدًا بالمصري. ممنوع أي بيانات شخصية.');
           if (ans0) { await sendInChat(chatId, String(ans0).slice(0, 400)); console.log('[switch] answered him in on-chat ' + chatId); }
         } catch (e) { console.log('[switch] reply failed: ' + e.message); }
-        }
       }
     }
     const quietGap = Date.now() - activityAt;
@@ -1537,7 +1551,6 @@ async function handleMessage(p) {
   if (!text && !isMedia) return;
   if (ALLOW_CHATS.length && !ALLOW_CHATS.includes(chatId)) { console.log('[skip] chat not in allow list: ' + chatId); return; }
   if (await isChatOn(chatId)) {
-    if (text && !hasName(textRaw)) { console.log('[switch] silent in on-chat, no name: ' + chatId); await audit(chatId, textRaw.slice(0, 120), 'switch_skip', 'no name in on-chat').catch(() => {}); return; }
     if (text) {
       try {
         const ansC = await askGemini(chatId, text, 'auto', 'إنت ليث، مساعد محمد الآلي، في شات بين محمد وصاحبه. رد قصير جدًا بالمصري على آخر رسالة. ممنوع أي بيانات شخصية عن محمد أو عن أي حد.');
@@ -1991,6 +2004,30 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ chat: gc, sent: gs, expected: 'false for any non-self chat' }));
     }
+    if (url.pathname === '/admin/onchat') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const oc = String(url.searchParams.get('chat') || 'admin-onchat');
+      const oq = String(url.searchParams.get('q') || '');
+      const t0 = Date.now();
+      const ans = await askGemini(oc, oq, 'auto', 'إنت ليث، مساعد محمد الآلي، في شات بين محمد وصاحبه. رد قصير جدًا بالمصري. ممنوع أي بيانات شخصية.');
+      const ms = Date.now() - t0;
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ chat: oc, q: oq, ms: ms, answer: ans }));
+    }
+    if (url.pathname === '/admin/presend') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const q = String(url.searchParams.get('q') || '');
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ q: q, issues: presendIssues(q), fixed: presendFix(q) }));
+    }
+    if (url.pathname === '/admin/wahachats') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const r = await wahaJson('/api/' + SESSION + '/chats?limit=2000');
+      const arr = Array.isArray(r.body) ? r.body : [];
+      const hits = arr.filter((c) => /meta\s*ai|metai|ميتا/i.test(String((c && (c.name || c.id)) || ''))).map((c) => ({ id: c.id, name: c.name || '' }));
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ status: r.status, total: arr.length, meta: hits }));
+    }
     if (url.pathname === '/admin/remparse') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const q = String(url.searchParams.get('q') || '');
@@ -2008,9 +2045,10 @@ const server = http.createServer(async (req, res) => {
       else if (route === 'quick') raw = await composeDraft(q, true, chat, { notify: false, approved: true, fast: true });
       else if (route === 'research') raw = await composeDraft(q, true, chat, { notify: false });
       else raw = await askGemini(chat, q, 'auto');
-      const final = await emojiFix(chat, raw);
+      const pre = await presendPass(chat, q, raw, null);
+      const final = await emojiFix(chat, pre);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify({ q: q, route: route, raw: raw, final: final }));
+      return res.end(JSON.stringify({ q: q, route: route, raw: raw, raw_issues: presendIssues(raw), presend: pre, final: final }));
     }
     if (url.pathname === '/admin/compose') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
