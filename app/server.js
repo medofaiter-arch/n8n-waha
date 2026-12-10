@@ -186,11 +186,11 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v164-chatbrain';
+const BUILD = 'v165-say';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
-const MODEL_CHAT = process.env.GEMINI_CHAT_MODEL || 'gemini-3.5-pro';
+const MODEL_CHAT = process.env.GEMINI_CHAT_MODEL || MODEL;
 let CHAT_MODEL_DOWN = 0;
 const ONCHAT_PROMPT = [
   'إنت ليث، مساعد محمد الآلي، وانت اللي بترد هنا بنفسك. اسمك ليث وده اسمك في كل رد، ومتقولش ولا تلمح إن في حاجة تانية بترد مكانك، وممنوع أي كلام عن موديلات أو أنظمة أو إنك بوت بيتطور.',
