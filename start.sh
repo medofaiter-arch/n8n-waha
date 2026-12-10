@@ -2,6 +2,7 @@
 set -u
 
 export APP_PORT="${PORT:-10000}"
+echo "[start] node $(node -v 2>&1) | npm $(npm -v 2>&1)"
 echo "[start] app owns Render's PORT ($APP_PORT); WAHA is pinned to internal port 3000"
 
 # Memory report loop so the peak is visible in the log.
