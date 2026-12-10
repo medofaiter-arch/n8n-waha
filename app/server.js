@@ -341,6 +341,7 @@ const server = http.createServer(async (req, res) => {
       let body = {};
       try { body = JSON.parse(raw); } catch (e) { return; }
       const p = body.payload || {};
+      console.log('[hook] event=' + (body.event || '?') + ' from=' + (p.from || '?') + ' fromMe=' + (p.fromMe === true) + ' source=' + (p.source || '-') + ' type=' + (p.type || '-'));
       if (!p.from || !p.id) return;
       handleMessage(p).catch((e) => console.error('[webhook]', e.message));
       return;
