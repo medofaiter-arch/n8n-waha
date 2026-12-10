@@ -17,6 +17,9 @@ const DEBOUNCE_MS = Number(process.env.DEBOUNCE_MS || 8000);
 const HISTORY = Number(process.env.HISTORY || 10);
 // أي رسالة أقدم من كده بتتسجل ومش بيترد عليها (رسايل الاوفلاين اللي بتوصل بعد ما الخدمة تصحى)
 const STALE_MS = Number(process.env.STALE_MS || 10 * 60 * 1000);
+// لو فيه أرقام هنا، البوت بيرد على الشاتات دي بس (فاضي = يرد على الكل)
+const ALLOW_CHATS = (process.env.ALLOW_CHATS || '').split(',').map((x) => x.trim()).filter(Boolean);
+const RETENTION_DAYS = Number(process.env.RETENTION_DAYS || 90);
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
@@ -31,6 +34,13 @@ async function init() {
   await pool.query('create table if not exists settings (key text primary key, value text not null)');
   await pool.query("insert into settings (key, value) values ('paused','0') on conflict (key) do nothing");
   console.log('[db] tables ready');
+  await prune();
+  setInterval(() => { prune().catch((e) => console.error('[prune]', e.message)); }, 24 * 60 * 60 * 1000).unref();
+}
+
+async function prune() {
+  const r = await pool.query("delete from messages where created_at < now() - ($1 || ' days')::interval", [String(RETENTION_DAYS)]);
+  console.log('[prune] removed ' + r.rowCount + ' messages older than ' + RETENTION_DAYS + ' days');
 }
 
 async function getSetting(k, d) {
@@ -137,6 +147,10 @@ async function handleMessage(p) {
     if (ACK.some((a) => text.startsWith(a))) return;
     const reply = await rulesCommand(text);
     await send(chatId, reply);
+    return;
+  }
+  if (ALLOW_CHATS.length && !ALLOW_CHATS.includes(chatId)) {
+    console.log('[skip] chat not in allow list: ' + chatId);
     return;
   }
   schedule(chatId, text);
@@ -289,5 +303,9 @@ const server = http.createServer(async (req, res) => {
 });
 
 init()
-  .then(() => server.listen(PORT, '0.0.0.0', () => console.log('[app] listening on ' + PORT)))
+  .then(() => server.listen(PORT, '0.0.0.0', () => {
+    console.log('[app] listening on ' + PORT);
+    console.log('[app] allow list: ' + (ALLOW_CHATS.length ? ALLOW_CHATS.join(',') : 'ALL chats'));
+    console.log('[app] retention: ' + RETENTION_DAYS + ' days');
+  }))
   .catch((e) => { console.error('[app] startup failed', (e && (e.stack || e.message)) || String(e)); process.exit(1); });
