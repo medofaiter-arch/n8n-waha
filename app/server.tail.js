@@ -1640,7 +1640,7 @@ const server = http.createServer(async (req, res) => {
       let reply = null;
       if (route === 'own') reply = await inboxReply();
       else if (route === 'context') reply = await contextReply(selfChatId(), q);
-      else if (route === 'quick') reply = await composeDraft(q, true, selfChatId(), { notify: false, approved: true });
+      else if (route === 'quick') reply = await composeDraft(q, true, selfChatId(), { notify: false, approved: true, fast: true });
       else if (route === 'research') reply = await composeDraft(q, true, selfChatId(), { notify: false });
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ q: q, route: route, reply: reply }));
