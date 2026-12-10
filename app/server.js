@@ -56,7 +56,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v33-console';
+const BUILD = 'v34-audit';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -79,6 +79,8 @@ async function init() {
   await pool.query('create table if not exists scheduled_sends (id bigserial primary key, chat_id text not null, text text not null, send_at timestamptz not null, status text default \'pending\', created_at timestamptz default now())');
   await pool.query('create table if not exists outbox_sim (id bigserial primary key, chat_id text, text text, blocked boolean default false, reason text, created_at timestamptz default now())');
   await pool.query('create table if not exists wa_groups (group_id text primary key, name text, size int, opted_in int default 0, first_seen timestamptz default now(), updated_at timestamptz default now())');
+  await pool.query("create table if not exists audit_log (id bigserial primary key, chat_id text, text text, kind text, reason text, build text, created_at timestamptz default now())");
+  await pool.query("create index if not exists audit_log_created_idx on audit_log (created_at desc)");
   await pool.query("insert into app_settings (key, value) values ('paused','0') on conflict (key) do nothing");
   await pool.query("insert into app_settings (key, value) values ('mode','collect') on conflict (key) do nothing");
   console.log('[db] tables ready');
@@ -88,7 +90,8 @@ async function init() {
 
 async function prune() {
   const r = await pool.query("delete from messages where created_at < now() - ($1 || ' days')::interval", [String(RETENTION_DAYS)]);
-  console.log('[prune] removed ' + r.rowCount + ' messages older than ' + RETENTION_DAYS + ' days');
+  const a = await pool.query('select count(*)::int as n from audit_log');
+  console.log('[prune] removed ' + r.rowCount + ' messages older than ' + RETENTION_DAYS + ' days; audit_log kept: ' + a.rows[0].n + ' rows (never pruned)');
 }
 
 async function getSetting(k, d) {
@@ -174,19 +177,22 @@ async function heWroteBefore(chatId) {
     return false;
   }
 }
+async function audit(chatId, text, kind, reason) {
+  await pool.query('insert into audit_log (chat_id, text, kind, reason, build) values ($1,$2,$3,$4,$5)', [String(chatId), String(text).slice(0, 4000), String(kind), reason ? String(reason).slice(0, 300) : null, BUILD]).catch((e) => console.log('[audit] write failed: ' + e.message));
+}
 async function recordOutbox(chatId, text, blocked, reason) {
   await pool.query('insert into outbox_sim (chat_id, text, blocked, reason) values ($1,$2,$3,$4)', [chatId, text, !!blocked, reason || null]).catch(() => {});
   console.log((blocked ? '[blocked] ' : '[sim] ') + chatId + ' | ' + (reason || '') + ' | ' + String(text).slice(0, 100).replace(/\n/g, ' | '));
 }
 async function send(chatId, text) {
-  if (blockedChat(chatId)) { await recordOutbox(chatId, text, true, 'BLOCKED NUMBER (hardcoded)'); console.log('[blocked] hardcoded blocklist refused send to ' + chatId); return false; }
+  if (blockedChat(chatId)) { await recordOutbox(chatId, text, true, 'BLOCKED NUMBER (hardcoded)'); await audit(chatId, text, 'blocked', 'BLOCKED NUMBER (hardcoded)'); console.log('[blocked] hardcoded blocklist refused send to ' + chatId); return false; }
   // «الوقف» بيمنع الإرسال لحد تاني بس. شات نفسه (الكونسول) بيفضل شغال دايمًا.
   if ((await getSetting('paused', '0')) === '1') {
-    if (!isConsole(chatId)) { await recordOutbox(chatId, text, true, 'paused'); return false; }
+    if (!isConsole(chatId)) { await recordOutbox(chatId, text, true, 'paused'); await audit(chatId, text, 'blocked', 'paused'); return false; }
     console.log('[console] paused=1, console reply allowed');
   }
-  if ((await getSetting('simulate', '0')) === '1') { await recordOutbox(chatId, text, false, 'simulate'); return false; }
-  if (!(await heWroteBefore(chatId))) { await recordOutbox(chatId, text, true, 'no prior fromMe message in this chat'); return false; }
+  if (!(await heWroteBefore(chatId))) { await recordOutbox(chatId, text, true, 'no prior fromMe message in this chat'); await audit(chatId, text, 'blocked', 'no prior fromMe message in this chat'); return false; }
+  if ((await getSetting('simulate', '0')) === '1') { await recordOutbox(chatId, text, false, 'simulate'); await audit(chatId, text, 'sim', 'simulate'); return false; }
   const r = await fetch(WAHA + '/api/sendText', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY },
@@ -194,9 +200,12 @@ async function send(chatId, text) {
   });
   if (!r.ok) {
     sendFailures.push(Date.now());
-    throw new Error('sendText ' + r.status + ' ' + (await r.text()).slice(0, 200));
+    const body = (await r.text()).slice(0, 200);
+    await audit(chatId, text, 'failed', 'sendText ' + r.status + ' ' + body);
+    throw new Error('sendText ' + r.status + ' ' + body);
   }
   sentRecent.set(chatId, { text, ts: Date.now() });
+  await audit(chatId, text, 'sent', null);
   return true;
 }
 
@@ -786,6 +795,12 @@ async function digest() {
 
 const PROMISE_RE = /(هبعت|هبلغ|هوصّل|هوصل|هكلم|هتابع|هجهز|هخلصلك|أوعدك|اوعدك|هرد عليك بنفسي|هيبقى|هعملك)/;
 async function composeDraft(incoming) {
+  // الموديل هنا بيشوف كلام شخص تاني. مقفول افتراضيًا: المسودة بتتكتب من الرد المحفوظ بس
+  // لحد ما يتفتح draft_model=1 بقرار من صاحب الرقم.
+  if ((await getSetting('draft_model', '0')) !== '1') {
+    console.log('[draft] draft_model off, using canned reply as draft (no model sees the message)');
+    return await pickCannedReply(incoming);
+  }
   const sys = [
     'إنت بتكتب مسودة رد على رسالة وصلت لمحمد شريف إسماعيل على واتساب. المسودة مش هتتبعت لحد غير لما هو يوافق عليها بنفسه.',
     'اكتب رد قصير بالمصري، جملة أو اتنين، يرد على اللي اتقال فعلاً.',
@@ -1172,6 +1187,13 @@ const server = http.createServer(async (req, res) => {
       const rows = (await pool.query('select id, chat_id, text, send_at, status, created_at from scheduled_sends order by id desc limit 50')).rows;
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ count: rows.length, rows }));
+    }
+    if (url.pathname === '/admin/audit') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const rows = (await pool.query('select id, created_at, chat_id, kind, reason, left(text,120) as text, build from audit_log order by id desc limit 100')).rows;
+      const total = (await pool.query('select count(*)::int as n from audit_log')).rows[0].n;
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ total, count: rows.length, rows }));
     }
     if (req.method === 'POST' && url.pathname === '/admin/testsend') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
