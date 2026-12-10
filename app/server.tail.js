@@ -801,6 +801,23 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
     if (rr) return rr;
     console.log('[research] no papers -> general search');
   }
+  // مسار سريع للأسئلة البسيطة: مصدرين بالكتير، من غير تحقق لينكات، وبسقف زمن
+  if (opts && opts.fast) {
+    const t0 = Date.now();
+    let gf = { sources: [] };
+    try { gf = await Promise.race([gatherSources(incoming, 2), new Promise((r) => setTimeout(() => r({ sources: [] }), 3500))]); } catch (e) { gf = { sources: [] }; }
+    const gs = (gf && gf.sources) || [];
+    if (gs.length) {
+      const a2 = GEMINI_KEY ? await composeFromSource(incoming, gs, cid) : null;
+      if (a2) {
+        const lines = gs.slice(0, 2).map((s, i) => (i + 1) + '. ' + String((s && s.title) || '') + ' — ' + String((s && s.url) || '')).join('\n');
+        try { await audit(cid, String(incoming).slice(0, 150), 'web_source_fast', 'fast path ' + gs.length + ' sources in ' + (Date.now() - t0) + 'ms'); } catch (e) {}
+        console.log('[fast] answered in ' + (Date.now() - t0) + 'ms sources=' + gs.length);
+        return a2 + (lines ? '\n\nالمصادر:\n' + lines : '');
+      }
+    }
+    console.log('[fast] fell through to full search after ' + (Date.now() - t0) + 'ms');
+  }
   const g = await gatherSources(incoming, 8);
   if (!g.sources.length) return CANNOT_ANSWER;
   const ans = GEMINI_KEY ? await composeFromSource(incoming, g.sources, cid) : null;
@@ -1429,7 +1446,7 @@ async function handleMessage(p) {
     console.log('[route] ' + route + ' | ' + String(text).slice(0, 60));
     if (route === 'context') { await cmdSay(chatId, await contextReply(chatId, text)); return; }
     if (route === 'quick') {
-      const q = await composeDraft(text, true, chatId, { notify: false, approved: true });
+      const q = await composeDraft(text, true, chatId, { notify: false, approved: true, fast: true });
       await cmdSay(chatId, (q && q !== SEARCH_ASK) ? q : CANNOT_ANSWER);
       return;
     }
