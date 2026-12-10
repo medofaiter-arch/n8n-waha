@@ -167,7 +167,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v133-guards';
+const BUILD = 'v134-rules';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1097,10 +1097,10 @@ async function applyStyle(chatId, reply, regen) {
 // ===== مدقق الإيموجي: ترتيب الفحوصات زي المواصفة، وكل فحص بيرجع pass/strip/regenerate =====
 const EMOJI12_MAX = new Set(['🥲','🫠','🫶','🥹','🫡','🫣','🫢','🫨','🫸','🫷','🩷','🩵','🩶','🫎','🫏','🪿','🪼','🪻','🫛','🫚','🫙','🩻','🩼','🪭','🪮','🪇','🪈','🪯','😮‍💨','🫤','🥸','🫥','🥷','🫃','🫄','🧌','🪸','🪷','🪹','🪺','🫘','🫗','🪨','🪵','🛖','🛻','🛼','🪩','🪫','🫧','🩸','🫀']);
 const EMOJI12_SWAP = { '🥲': '😢', '🫠': '😅', '🫶': '🤍', '🥹': '😊', '🫡': '🙏', '😮‍💨': '😔', '🫤': '😕', '🩸': '❤️' };
-const COLD_EMOJI = new Set(['🙂','🙃','🙄','😒','👍']);
+const COLD_EMOJI = new Set(['🙂','🙃','🙄','😒','👍','😡','😠','😤','😩','😫','😖','😣','😞','😔','😢','😭','💔','🙁','☹️']);
 const NEG_EMOJI = new Set(['😢','😞','😔','😭','💔','😡','😠','😩','😫']);
 const POS_EMOJI = new Set(['😄','😀','😁','😂','🥰','😍','❤️','✨','🎉','🔥','🎊']);
-const ZERO_CTX = /(توفي|مات |ماتت|وفاه|وفاة|عزاء|جنازه|جنازة|يرحمه|يرحمها|البقاء لله|مرض|مريض|مريضه|كيمياوي|مصيبه|فصلوني|اتطردت|اعتذر|غلطت غلط|مستعجل|ضروري جدا|حالا|سلامتك|تعبان|مش قادر اكمل|مش قادر اكمل|مش قادر)/;
+const ZERO_CTX = /(توفي|مات |ماتت|وفاه|وفاة|عزاء|جنازه|جنازة|يرحمه|يرحمها|البقاء لله|مرض|مريض|مريضه|كيمياوي|مصيبه|فصلوني|اتطردت|اعتذر|غلطت غلط|مستعجل|ضروري جدا|حالا|سلامتك|تعبان|مش قادر اكمل|مش قادر|عايز اخلص|لازم اخلص|ضروري|مضغوط)/;
 const TONE_CUE = /(معلش|اسف|آسف|غلطه مني|غلطة مني|شكرا|شكراً|متشكر|تسلم|ربنا يكرمك|مبروك|البقاء لله|وفاه|وفاة|توفي|مات |عزاء|سلامتك|تعبان|مش قادر|زهقت|زهقان|مضايق|مخنوق|مش زعلان|زعلان|مبسوط|فرحان|مكسوف|خلاص تمام|كلامك صح|مش فاهم|يعني ايه|بتتكلم جد|عايز اخلص|ضروري|مش محتاج|لا لا خلاص|هو انت فاهم|شغل عظيم|ههههه|جامد|يلا بينا|بموت في|بيضايقني|بتتاخر في الرد|الامتحان|النت فصل|التطبيق وقع|حاسس|خير فيه ايه|وحشتني|ربنا يخليك|اللهم بارك|تسلم ايدك|عظيم|تحفه|مبسوطه|مبسوط جداً|بجد)/;
 const EXPLICIT_SEARCH = /^(?:ابحث|دور|دورلي|هات لي|هاتلي|جيب لي|جيبلي|عايز اعرف سعر|عايز اعرف اسعار|قولي سعر|كام سعر)/;
 function emojiCore(c) { return String(c == null ? '' : c).replace(/[\uFE0F\u200D]/g, ''); }
@@ -1161,7 +1161,8 @@ function emojiTooNew(core) {
   return EMOJI12_MAX.has(core);
 }
 // ===== تصنيف النبرة بالنموذج (مخرج صغير) والقوايم fallback =====
-const TONE_SET = ['اعتذار','شكر','شكوى','تعب_مرض','عزاء','تهنئة','هزار','طلب_قرار','طلب_شغل','سؤال_معلومات','كلام_عادي'];
+const TONE_SET = ['اعتذار','شكر','شكوى','تعب_مرض','عزاء','تهنئة','هزار','سخرية','طلب_قرار','طلب_شغل','سؤال_معلومات','كلام_عادي'];
+const SARCASM_RE = /^(?:شغل عظيم|شغل جامد والله|برافو عليك|تسلم علي المجهود|شكرا علي الاهتمام|شكرا علي المتابعه)/;
 const toneCache = new Map();
 let toneFails = 0;
 let toneSkipUntil = 0;
@@ -1170,6 +1171,7 @@ async function toneClassify(text) {
   if (toneCache.has(key)) return toneCache.get(key);
   const fb = () => {
     const n = norm(key);
+    if (SARCASM_RE.test(n)) return { tone: 'سخرية', zero_emoji: true, needs_search: false, src: 'fallback' };
     if (ZERO_CTX.test(n)) return { tone: 'عزاء', zero_emoji: true, needs_search: false, src: 'fallback' };
     if (SEARCHISH.test(n) || EXPLICIT_SEARCH.test(n)) return { tone: 'سؤال_معلومات', zero_emoji: false, needs_search: true, src: 'fallback' };
     if (TONE_CUE.test(n) || emojiScan(key).count) return { tone: 'كلام_عادي', zero_emoji: false, needs_search: false, src: 'fallback' };
@@ -1179,7 +1181,8 @@ async function toneClassify(text) {
   const ask = ['صنّف رسالة واتساب دي ورجّع JSON بس من غير أي كلام تاني بالمفاتيح دي:',
     '{"tone":"...","zero_emoji":true,"needs_search":true}',
     'tone واحدة بس من: ' + TONE_SET.join(' | '),
-    'zero_emoji=true لو الرسالة عزاء أو وفاة أو مرض أو تعب شديد أو اعتذار عن غلطة كبيرة أو خبر وحش أو استعجال أو حد زعلان منك.',
+    'zero_emoji=true لو الرسالة عزاء أو وفاة أو مرض أو تعب شديد أو اعتذار عن غلطة كبيرة أو خبر وحش أو استعجال أو غضب أو إحباط أو حد زعلان منك أو شكوى.',
+    'سخرية = مدح شكله حلو بس النبرة فيها تهكم أو بيشتكي من حاجة (زي «شغل عظيم والله» بعد مشكلة، أو «تسلم على المجهود» بسخرية). لو فيها تهكم خليها سخرية مش شكر ولا تهنئة.',
     'needs_search=true بس لو الرسالة محتاجة معلومة من النت (سعر، خبر، معلومة عامة، مقارنة). أي كلام إنساني أو طلب شخصي أو قرار = false.',
     'الرسالة: ' + key].join('\n');
   try {
@@ -1261,6 +1264,46 @@ function emojiCheck(incoming, reply, rules, hint) {
 }
 const HANDOFF_RE = /(محمد هو اللي هيرد|محمد اللي هيرد|محمد هيرد عليك|هو اللي يرد عليك بنفسه|هو اللي هيرد عليك بنفسه)/;
 const HANDOFF_OK = /(فلوس|دفع|مبلغ|جنيه|دولار|قرض|سلف|التزام|وعد|عقد|ميعاد محدد|موعد محدد|بيانات شخصيه|بياناتي|قرار شخصيه|قرار شخصي|هسيب|هستقيل|هسافر|هتجوز|هشتري|هبيع|هستلف)/;
+// ===== v134: قاموس عربي لكشف الكلمة المقطوعة + حارس الطمأنة الفاضية =====
+// كلمات عربية قصيرة حقيقية بتقف لوحدها (عشان مانفتكرش كلمة سليمة إنها مقطوعة)
+const AR_SMALL = new Set(('من في هو هي هما ما لا لأ لو قد كل عن ان أن ثم بل يا و ب ل ك ف ال الي إلى على مع ده دي دا مش بس زي لي له بك كم هم هن انا أنا انت أنت احنا إحنا او أو ولا وما كي هت هح حتي حتى بعد قبل تحت فوق بين غير عند ايه إيه كده كدا اوي أوي جدا قوي بقي بقى صح اي أي نا لك فيك بيك ليك يو بو حو فيا ويا منه منها فيه فيها عليه عليها اليه كمان برضه برضو نعم لا ايوه لأ اه آه خد حق رب دم اب اخ ام ابوي دادا ماما عمو خالو').split(/\s+/).filter(Boolean));
+// علامة كلمة مقطوعة: قطعة 1-2 حرف مش كلمة حقيقية، أو «ال» + كلمة بعدها
+function tornSuspect(t) {
+  const toks = String(t || '').split(/\s+/).map((x) => x.replace(/[^\u0600-\u06FF]/g, ''));
+  for (let i = 0; i < toks.length; i++) {
+    const w = toks[i];
+    if (!w) continue;
+    const n = norm(w);
+    if (w.length <= 2 && !AR_SMALL.has(n)) return true;
+    if (n === 'الم' && toks[i + 1] && toks[i + 1].length >= 4) return true;
+  }
+  return false;
+}
+// إصلاح الكلمة المقطوعة بالموديل (نداء صغير، بس لما تكون فيه علامة)
+async function repairTorn(text) {
+  if (!GEMINI_KEY) return null;
+  try {
+    const ask = ['في النص العربي المصري ده ممكن تكون كلمة متقطعة بمسافة جوّاها بالغلط (زي «نا يم» بدل «نايم»).',
+      'رجّع النص كامل مصلّح زي ما هو بالظبط: نفس الكلام ونفس الإيموجي ونفس التنسيق، من غير أي شرح ولا إضافة ولا حذف.',
+      'لو مفيش كلمة متقطعة رجّع النص زي ما هو.',
+      'النص: ' + String(text)].join('\n');
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: ask }] }], generationConfig: { maxOutputTokens: 400, temperature: 0 } }),
+      signal: AbortSignal.timeout(15000),
+    });
+    const j = await res.json();
+    const txt = ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).map((x) => x.text).filter(Boolean).join(' ').trim();
+    return txt || null;
+  } catch (e) { console.log('[word] repair failed: ' + e.message); return null; }
+}
+const EMPTY_REASS = /^(?:فاهمك|فاهمك طبعا|فاهم طبعا|فاهم|متابع معاك|متابعك|تمام فاهمك|ايوه فاهمك|ايوه فاهم)(?: |$)/;
+function isEmptyReassurance(reply) {
+  const t = String(reply || '').trim();
+  if (!t || t.length > 70) return false;
+  return EMPTY_REASS.test(norm(t));
+}
 function stripHandoff(t) {
   const lines = String(t || '').split('\n');
   const keep = lines.filter((l) => !HANDOFF_RE.test(l));
@@ -1292,6 +1335,41 @@ async function finalizeReply(chatId, incoming, reply, regen, hint) {
       } catch (e) { console.log('[handoff] regen failed: ' + e.message); }
     }
     if (HANDOFF_RE.test(out)) { const st = stripHandoff(out); if (st) { out = st; console.log('[handoff] removed handoff line chat=' + chatId); } }
+  }
+  // v134: كلمة عربية مقطوعة -> إعادة توليد مرة، وبعدين إصلاح بالموديل
+  if (tornSuspect(out)) {
+    let ok = false;
+    if (typeof regen === 'function') {
+      try {
+        const again = await regen();
+        if (again) {
+          const v5 = emojiCheck(incoming, again, rules, hint);
+          const cand = v5.verdict === 'regenerate' ? stripAllEmoji(v5.text) : v5.text;
+          if (cand && !tornSuspect(cand)) { out = cand; ok = true; console.log('[word] regenerated clean chat=' + chatId); }
+        }
+      } catch (e) { console.log('[word] regen failed: ' + e.message); }
+    }
+    if (!ok) {
+      const fixed = await repairTorn(out);
+      if (fixed) {
+        const vv = emojiCheck(incoming, fixed, rules, hint);
+        const cand = vv.verdict === 'regenerate' ? stripAllEmoji(vv.text) : vv.text;
+        if (cand && !tornSuspect(cand) && Math.abs(cand.length - out.length) <= Math.max(12, Math.round(out.length * 0.3))) { out = cand; ok = true; console.log('[word] repaired by model chat=' + chatId); }
+      }
+    }
+    if (!ok) console.log('[word] torn word still present chat=' + chatId + ' | ' + out.slice(0, 60));
+  }
+  // v134: ممنوع طمأنة فاضية من غير محتوى
+  if (isEmptyReassurance(out)) {
+    let fixed = false;
+    if (typeof regen === 'function') {
+      try {
+        const again = await regen();
+        if (again) { const v6 = emojiCheck(incoming, again, rules, hint); const cand = v6.verdict === 'regenerate' ? stripAllEmoji(v6.text) : v6.text; if (cand && !isEmptyReassurance(cand)) { out = cand; fixed = true; } }
+      } catch (e) { console.log('[guard] reassure regen failed: ' + e.message); }
+    }
+    if (!fixed) out = 'معلش، خليني أتأكد إني فهمت صح: إنت قصدك «' + String(incoming).trim().slice(0, 100) + '»؟ قولي إيه اللي محتاج أوضحه وأنا أوضحه.';
+    console.log('[guard] empty reassurance replaced chat=' + chatId);
   }
   return await applyStyle(chatId, out, null);
 }
