@@ -2124,7 +2124,7 @@ const server = http.createServer(async (req, res) => {
 
     if (url.pathname === '/admin/voice') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
-      const text = String(url.searchParams.get('text') || 'أهلاً بيك، أنا ميسرة مساعد محمد الشخصي.');
+      const text = String(url.searchParams.get('text') || 'أهلاً بيك، أنا ليث مساعد محمد الشخصي.');
       const sendTo = url.searchParams.get('send') === '1' ? selfChatId() : null;
       let sent = false;
       if (sendTo) sent = await voiceNote(sendTo, text);
@@ -2133,7 +2133,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/admin/tts') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
-      const text = String(url.searchParams.get('text') || 'أهلاً بيك، أنا ميسرة مساعد محمد الشخصي.');
+      const text = String(url.searchParams.get('text') || 'أهلاً بيك، أنا ليث مساعد محمد الشخصي.');
       const mp3 = await ttsMp3(text);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ script: voiceScript(text), bytes: mp3 ? mp3.length : 0, b64: mp3 ? mp3.toString('base64') : null }));
