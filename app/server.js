@@ -82,7 +82,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v109-tools2';
+const BUILD = 'v110-stems';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -512,6 +512,53 @@ async function reminderTick() {
       console.log('[remind] fired #' + row.id + ' ' + row.chat_id);
     }
   } catch (e) { console.log('[remind] tick failed: ' + e.message); }
+}
+
+
+// ===== إزالة الموسيقى (مساحات HuggingFace مجانية، بدون مفتاح) =====
+const STEM_SPACES = [
+  { base: 'https://eziamachukwu-spleeter-ht-demucs-stem-separation-2025.hf.space', api: '/separate_selected_models', args: (f) => [{ path: f, meta: { _type: 'gradio.FileData' } }, true, false] },
+];
+async function hfUpload(base, buf, name) {
+  const fd = new FormData();
+  fd.append('files', new Blob([buf], { type: 'audio/mpeg' }), name || 'in.mp3');
+  const r = await fetch(base + '/gradio_api/upload', { method: 'POST', body: fd });
+  if (!r.ok) { console.log('[stems] upload ' + r.status); return null; }
+  const j = await r.json().catch(() => null);
+  return j && j[0] ? j[0] : null;
+}
+async function hfSeparate(buf, name) {
+  for (const sp of STEM_SPACES) {
+    try {
+      const up = await hfUpload(sp.base, buf, name);
+      if (!up) continue;
+      const r = await fetch(sp.base + '/gradio_api/call' + sp.api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data: sp.args(up) }) });
+      if (!r.ok) { console.log('[stems] call ' + r.status); continue; }
+      const j = await r.json().catch(() => null);
+      if (!j || !j.event_id) { console.log('[stems] no event id'); continue; }
+      const s2 = await fetch(sp.base + '/gradio_api/call' + sp.api + '/' + j.event_id);
+      const txt = await s2.text();
+      const lines = txt.split('\n').filter((l) => l.startsWith('data: '));
+      if (!lines.length) { console.log('[stems] empty stream ' + txt.slice(0, 150)); continue; }
+      const out = JSON.parse(lines[lines.length - 1].slice(6));
+      const files = (Array.isArray(out) ? out : []).filter((x) => x && x.url);
+      if (files.length) { console.log('[stems] got ' + files.length + ' files from ' + sp.base); return files; }
+    } catch (e) { console.log('[stems] ' + sp.base + ' failed: ' + e.message); }
+  }
+  return null;
+}
+async function stemsReply(chatId, buf, name) {
+  const files = await hfSeparate(buf, name);
+  if (!files) return { ok: false, error: 'separation failed' };
+  const want = files.filter((f) => /vocal|instrumental|no_vocal/i.test(String(f.url) + ' ' + String(f.orig_name || '')));
+  const pick = want.length ? want : files.slice(0, 1);
+  const sent = [];
+  for (const f of pick.slice(0, 3)) {
+    const nm = String(f.orig_name || 'stem.wav');
+    const res = await sendFileUrl(chatId, f.url, nm, 'audio/wav', 'مسار: ' + nm);
+    sent.push({ name: nm, ...res });
+  }
+  return { ok: sent.some((x) => x.ok), sent, total: files.length };
 }
 
 async function send(chatId, text) {
@@ -3576,6 +3623,22 @@ const server = http.createServer(async (req, res) => {
 
 
 
+
+    if (url.pathname === '/admin/stems') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const u = String(url.searchParams.get('url') || '');
+      try {
+        const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+        if (!r.ok) { res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ url: u, error: 'fetch ' + r.status })); }
+        const ab = Buffer.from(await r.arrayBuffer());
+        const out = await stemsReply(selfChatId(), ab, 'in.mp3');
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ url: u, bytes: ab.length, ...out }));
+      } catch (e) {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ url: u, error: e.message }));
+      }
+    }
     if (url.pathname === '/admin/fx') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const t = await fxReply();
