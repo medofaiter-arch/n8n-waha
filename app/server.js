@@ -60,7 +60,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v85-nothink';
+const BUILD = 'v86-400retry';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1467,9 +1467,8 @@ async function geminiCall(sys, user, maxTok, tag) {
     return { r, j };
   };
   let { r, j } = await send(true);
-  const js = JSON.stringify(j);
-  if (r.status === 400 && /thinking/i.test(js)) {
-    console.log('[gemini] thinkingBudget rejected -> retry without (' + (tag || '') + ')');
+  if (r.status === 400) {
+    console.log('[gemini] 400 with thinkingConfig -> retry without (' + (tag || '') + ') body=' + JSON.stringify(j).slice(0, 160));
     ({ r, j } = await send(false));
   }
   const fr = (j.candidates && j.candidates[0] && j.candidates[0].finishReason) || 'none';
