@@ -19,7 +19,7 @@ echo "[start] app owns Render's PORT ($APP_PORT); WAHA is pinned to internal por
 (
   export PORT=3000
   export WHATSAPP_API_PORT=3000
-  export NODE_OPTIONS="--max-old-space-size=200"
+  export NODE_OPTIONS="--max-old-space-size=240"
   echo "[start] waiting for the app to listen on 127.0.0.1:$APP_PORT"
   i=0
   while [ "$i" -lt 120 ]; do
@@ -39,7 +39,7 @@ echo "[start] app owns Render's PORT ($APP_PORT); WAHA is pinned to internal por
   done
 ) &
 
-export NODE_OPTIONS="--max-old-space-size=180"
+export NODE_OPTIONS="--max-old-space-size=100"
 echo "[start] launching app on port $APP_PORT"
 ( node /app/server.js 2>&1; echo $? > /tmp/app.code ) | tee /tmp/app.log
 code=$(cat /tmp/app.code 2>/dev/null || echo 1)
