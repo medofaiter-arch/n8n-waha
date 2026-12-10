@@ -82,7 +82,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v105-panelogin';
+const BUILD = 'v106-delay';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -236,7 +236,7 @@ async function recordOutbox(chatId, text, blocked, reason) {
 const SET_DEF = {
   bot_name: 'ميسرة', prefix_on: '1', prefix_text: '*ميسرة:*',
   humor: '2', emoji: '2', reply_len: 'short', max_sources: '4', voice_mode: 'long',
-  human_delay: '1', rate_hour: '40', rate_day: '300', kill: '0',
+  human_delay: '1', typing: '1', delay_min: '2', delay_max: '25', delay_per_char: '0.03', rate_hour: '40', rate_day: '300', kill: '0', panel_hash: '', panel_token: '',
   call_words: 'يا ميسرة,ميسرة,ميسره,مسيره', call_only: '0', extra_block: '',
   feat_tilawa: '1', feat_adhkar: '1', feat_books: '1', feat_search: '1', feat_prices: '1', feat_news: '1', feat_images: '1', feat_ocr: '1',
   prayer_on: '0', prayer_method: '5', prayer_city: 'المنصورة', prayer_phrases: 'يلا يا {name} قوم صلي {prayer} 🕌|حان الآن وقت صلاة {prayer} يا {name} 🕌|{name}، {prayer} دخلت، قوم صلّي ربنا يبارك فيك 🤍',
@@ -265,11 +265,17 @@ async function refreshExtraBlock() {
 async function typingOn(chatId) {
   try { await fetch(WAHA + '/api/' + SESSION + '/startTyping', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY }, body: JSON.stringify({ session: SESSION, chatId }) }); } catch (e) {}
 }
-async function humanDelay() {
+async function humanDelay(text) {
   const s = await getSettings();
-  if (s.human_delay !== '1') return;
-  const ms = 900 + Math.floor(Math.random() * 2600);
+  if (s.human_delay !== '1') return 0;
+  const chars = String(text || '').length;
+  const per = Number(s.delay_per_char || 0.03) * 1000;
+  const lo = Number(s.delay_min || 2) * 1000;
+  const hi = Number(s.delay_max || 25) * 1000;
+  const ms = Math.max(lo, Math.min(hi, Math.round(1500 + chars * per)));
+  console.log('[delay] chars=' + chars + ' ms=' + ms);
   await new Promise((r) => setTimeout(r, ms));
+  return ms;
 }
 async function rateOk() {
   const s = await getSettings();
@@ -344,14 +350,14 @@ function panelHtml(st, nums, logs) {
     + '<div class="card"><h2>الشخصية والرد</h2><div class="grid">' + inp('bot_name', 'اسم البوت') + inp('prefix_text', 'البادئة') + '</div>'
     + chk('prefix_on', 'البادئة على سطر لوحدها قبل كل رد') + inp('call_words', 'كلمات النداء (بفاصلة)')
     + '<div class="grid">' + inp('humor', 'مستوى الهزار 0-3') + inp('emoji', 'مستوى الإيموجي 0-3') + inp('reply_len', 'طول الرد short/normal/long') + inp('max_sources', 'عدد المصادر') + '</div>'
-    + chk('human_delay', 'تأخير بشري + مؤشر كتابة') + '</div>'
+    + chk('human_delay', 'تأخير بشري متناسب مع طول الرد') + chk('typing', 'مؤشر «بيكتب»') + '<div class="grid">' + inp('delay_min', 'أقل تأخير (ثانية)') + inp('delay_max', 'أقصى تأخير (ثانية)') + inp('delay_per_char', 'ثانية لكل حرف') + inp('reply_len', 'طول الرد الافتراضي') + '</div>' + '</div>'
     + '<div class="card"><h2>القدرات</h2>' + chk('feat_tilawa', 'تلاوات') + chk('feat_adhkar', 'أذكار') + chk('feat_books', 'كتب') + chk('feat_search', 'بحث') + chk('feat_prices', 'أسعار') + chk('feat_news', 'أخبار') + chk('feat_images', 'صور') + chk('feat_ocr', 'OCR') + '</div>'
     + '<div class="card"><h2>الصلاة</h2>' + chk('prayer_on', 'تنبيه الصلاة') + '<div class="grid">' + inp('prayer_method', 'طريقة الحساب') + inp('prayer_city', 'المدينة') + '</div><label>صيغ التنبيه (بـ|)<input id="s_prayer_phrases" value="' + esc(st.prayer_phrases) + '"></label></div>'
     + '<div class="card"><h2>الحماية</h2><div class="grid">' + inp('rate_hour', 'أقصى رد/ساعة') + inp('rate_day', 'أقصى رد/يوم') + '</div>' + chk('kill', 'إيقاف كل الردود فورًا') + inp('extra_block', 'أرقام ممنوعة (بفاصلة)') + '</div>'
     + '<div class="card"><h2>آخر السجل</h2><table>' + logRows + '</table></div>'
     + '<button id="save" onclick="save()">حفظ الإعدادات</button>'
     + '<script>const K=new URLSearchParams(location.search).get("k");'
-    + 'const F=["bot_name","prefix_text","call_words","humor","emoji","reply_len","max_sources","prayer_method","prayer_city","prayer_phrases","rate_hour","rate_day","extra_block","prefix_on","human_delay","feat_tilawa","feat_adhkar","feat_books","feat_search","feat_prices","feat_news","feat_images","feat_ocr","prayer_on","kill"];'
+    + 'const F=["bot_name","prefix_text","call_words","humor","emoji","reply_len","max_sources","prayer_method","prayer_city","prayer_phrases","rate_hour","rate_day","extra_block","prefix_on","human_delay","typing","delay_min","delay_max","delay_per_char","feat_tilawa","feat_adhkar","feat_books","feat_search","feat_prices","feat_news","feat_images","feat_ocr","prayer_on","kill"];'
     + 'async function save(){const p={};for(const f of F){const el=document.getElementById("s_"+f);if(!el)continue;p[f]=el.type==="checkbox"?(el.checked?"1":"0"):el.value;}'
     + 'const r=await fetch("/admin/settings?k="+K,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(p)});const j=await r.json();document.getElementById("save").textContent=j.saved?("تم الحفظ ("+j.saved+")"):"فشل";setTimeout(()=>location.reload(),700);}'
     + 'async function tog(id){const r=await fetch("/admin/block?k="+K,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat:id})});const j=await r.json();location.reload();}'
@@ -450,8 +456,8 @@ async function send(chatId, text) {
   if (extraBlocked(chatId)) { await recordOutbox(chatId, text, true, 'blocked from panel'); await audit(chatId, text, 'blocked', 'blocked from panel'); console.log('[blocked] panel blocklist refused send to ' + chatId); return false; }
   if (!(await rateOk())) { await recordOutbox(chatId, text, true, 'rate cap'); await audit(chatId, text, 'blocked', 'rate cap'); return false; }
   if (S2.prefix_on === '1' && S2.prefix_text && !String(text).startsWith(S2.prefix_text)) text = S2.prefix_text + '\n' + text;
-  await typingOn(chatId);
-  await humanDelay();
+  if (S2.typing === '1') await typingOn(chatId);
+  await humanDelay(text);
   const r = await fetch(WAHA + '/api/sendText', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY },
@@ -742,6 +748,7 @@ async function askGemini(chatId, text, mode) {
     'عربي مصري بس، ومتستخدمش أي حروف من لغات تانية، ومتكتبش مسافة جوه الكلمة (اكتب «بقرأ» مش «ب قرأ»).',
     'إيموجي: استخدم ١-٣ إيموجي مناسبين في الرسالة الواحدة (مش سطر إيموجي، ومش إيموجي في كل سطر)، واستخدمهم في العناوين والقوايم كمان. لو اللي بيكلمك بعت إيموجي اعتبره جزء من رسالته وافهمه (😂 هزار، 🙏 شكر، ❤️ تقدير، 😢 زعل)، ولو رسالته إيموجي بس افهم قصدها ورد عليها.',
     'روح دعابة: هزار خفيف طبيعي وردود فيها شخصية مش قوالب جافة، من غير سخرية من حد ومن غير مبالغة. ومفيش هزار خالص في المواضيع الجدية (مصيبة، فلوس، دين، مرض) — هناك تكون جدي ودافي.',
+    'أسلوب الرد: جمل قصيرة بالعامية المصرية، من غير مقدمات ولا حشو، وممنوع «بالتأكيد» و«بالطبع» و«طبعًا» و«أكيد» في أول الرد. متكررش نفس الافتتاحية، والرد على قد السؤال: سؤال قصير = رد قصير.',
     'مستوى الهزار المطلوب من اللوحة: ' + LV.humor + ' من 3 (0 = جدي تمامًا، 3 = هزار كتير). مستوى الإيموجي: ' + LV.emoji + ' من 3 (0 = بدون إيموجي).',
     'قواعد إضافية من محمد (نفّذها زي ما هي، واللي فوق أهم):',
     rules,
@@ -761,6 +768,7 @@ async function askGemini(chatId, text, mode) {
     'لو سألك عن حاجة قالها هو قبل كده في المحادثة دي، ارجع للرسايل اللي فوق واستخدمها في الرد — مين هو، بيحب إيه، شغله، أي تفصيل قاله. متقولش مش متأكد ولا مش مسجل لو المعلومة موجودة فوق.',
     'إيموجي: استخدم ١-٣ إيموجي مناسبين في الرسالة الواحدة (مش سطر إيموجي، ومش إيموجي في كل سطر)، واستخدمهم في العناوين والقوايم كمان. لو اللي بيكلمك بعت إيموجي اعتبره جزء من رسالته وافهمه (😂 هزار، 🙏 شكر، ❤️ تقدير، 😢 زعل)، ولو رسالته إيموجي بس افهم قصدها ورد عليها.',
     'روح دعابة: هزار خفيف طبيعي وردود فيها شخصية مش قوالب جافة، من غير سخرية من حد ومن غير مبالغة. ومفيش هزار خالص في المواضيع الجدية (مصيبة، فلوس، دين، مرض) — هناك تكون جدي ودافي.',
+    'أسلوب الرد: جمل قصيرة بالعامية المصرية، من غير مقدمات ولا حشو، وممنوع «بالتأكيد» و«بالطبع» و«طبعًا» و«أكيد» في أول الرد. متكررش نفس الافتتاحية، والرد على قد السؤال: سؤال قصير = رد قصير.',
     'قواعد إضافية من محمد (نفّذها زي ما هي، واللي فوق أهم):',
     rules,
   ].filter(Boolean).join('\n');
