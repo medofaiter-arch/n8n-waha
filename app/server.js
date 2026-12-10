@@ -17,6 +17,9 @@ const DEBOUNCE_MS = Number(process.env.DEBOUNCE_MS || 8000);
 const HISTORY = Number(process.env.HISTORY || 10);
 // أي رسالة أقدم من كده بتتسجل ومش بيترد عليها (رسايل الاوفلاين اللي بتوصل بعد ما الخدمة تصحى)
 const STALE_MS = Number(process.env.STALE_MS || 10 * 60 * 1000);
+// مصدر البحث قابل للتبديل بمتغير بيئة: wikipedia (الافتراضي، من غير مفتاح) أو tavily
+const SEARCH_PROVIDER = String(process.env.SEARCH_PROVIDER || 'wikipedia').trim().toLowerCase();
+const TAVILY_KEY = String(process.env.TAVILY_API_KEY || '').trim();
 // لو فيه أرقام هنا، البوت بيرد على الشاتات دي بس (فاضي = يرد على الكل)
 const ALLOW_CHATS = (process.env.ALLOW_CHATS || '').split(',').map((x) => x.trim()).filter(Boolean);
 const RETENTION_DAYS = Number(process.env.RETENTION_DAYS || 90);
@@ -57,7 +60,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v52-twostep';
+const BUILD = 'v53-searchswitch';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1124,6 +1127,26 @@ async function webLookup(q) {
   return null;
 }
 
+// Tavily: بحث ويب حقيقي بيرجع نص الصفحة مع النتيجة (محتاج مفتاح في متغير بيئة، مش في الكود)
+async function tavilySearch(query, maxN) {
+  if (!TAVILY_KEY) { console.log('[search] tavily selected but no TAVILY_API_KEY -> falling back to wikipedia'); return []; }
+  try {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 15000);
+    const r = await fetch('https://api.tavily.com/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ api_key: TAVILY_KEY, query: query, search_depth: 'advanced', include_raw_content: true, max_results: maxN || 8 }),
+      signal: ctl.signal,
+    });
+    clearTimeout(t);
+    if (!r.ok) { console.log('[search] tavily http ' + r.status); return []; }
+    const j = await r.json();
+    const list = Array.isArray(j.results) ? j.results : [];
+    return list.map((x) => ({ url: String(x.url || ''), title: String(x.title || ''), text: String(x.raw_content || x.content || '').slice(0, 3000), via: 'tavily' })).filter((x) => x.url && x.text);
+  } catch (e) { console.log('[search] tavily failed: ' + e.message); return []; }
+}
+
 // بحث عميق: بنجمع من أكتر من مصدر، وبنقرا محتوى كل مصدر مش مقتطف بس
 async function gatherSources(q, maxN) {
   const limit = maxN || 3;
@@ -1135,12 +1158,20 @@ async function gatherSources(q, maxN) {
   const tw = toks.slice();
   if (tw.length >= 2) variants.push(tw.slice(0, 2).join(' '));
   if (tw.length >= 1) variants.push(tw.slice(0, 1).join(' '));
-  const dbg = { raw: raw, cleaned: query, tokens: toks, variants: variants, steps: [] };
+  const dbg = { provider: SEARCH_PROVIDER, raw: raw, cleaned: query, tokens: toks, variants: variants, steps: [] };
   lastSearchDebug = dbg;
   const relevant = (txt) => { const n = norm(txt); return toks.length === 0 ? false : toks.some((t) => n.includes(t)); };
   const out = [];
   const seenUrls = new Set();
   const push = (o) => { if (!o || !o.url || seenUrls.has(o.url)) return; seenUrls.add(o.url); out.push(o); };
+
+  // لو المصدر المختار tavily، بنستخدمه الأول وبعدين نكمل من ويكيبيديا لو محتاجين
+  if (SEARCH_PROVIDER === 'tavily') {
+    const tv = await tavilySearch(query, limit);
+    dbg.steps.push({ via: 'tavily', got: tv.length });
+    tv.forEach(push);
+    if (out.length >= limit) { dbg.found = out.map((o) => ({ via: o.via, title: o.title, url: o.url, chars: o.text.length })); return { query: query, sources: out, debug: dbg }; }
+  }
 
   for (const qv of variants) {
     if (out.length >= limit) break;
@@ -1537,7 +1568,7 @@ const server = http.createServer(async (req, res) => {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const s = await wahaJson('/api/sessions/' + SESSION);
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ app: 'ok', build: BUILD, own_ids: [...OWN_IDS], waha_status_code: s.status, waha: s.body }));
+      return res.end(JSON.stringify({ app: 'ok', build: BUILD, search_provider: SEARCH_PROVIDER, tavily_key: !!TAVILY_KEY, own_ids: [...OWN_IDS], waha_status_code: s.status, waha: s.body }));
     }
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/admin')) {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
