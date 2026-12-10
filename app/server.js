@@ -82,7 +82,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v111-stemdbg';
+const BUILD = 'v112-stemstream';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -539,8 +539,23 @@ async function hfSeparate(buf, name) {
       const j = await r.json().catch(() => null);
       if (!j || !j.event_id) { console.log('[stems] no event id'); continue; }
       console.log('[stems] event ' + j.event_id + ', waiting for result');
-      const s2 = await fetch(sp.base + '/gradio_api/call' + sp.api + '/' + j.event_id, { signal: AbortSignal.timeout(300000) });
-      const txt = await s2.text();
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, 200000);
+      let txt = '';
+      try {
+        const s2 = await fetch(sp.base + '/gradio_api/call' + sp.api + '/' + j.event_id, { signal: ctrl.signal });
+        const reader = s2.body.getReader();
+        const dec = new TextDecoder();
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          txt += dec.decode(value, { stream: true });
+          if (txt.includes('event: complete') || txt.includes('event: error')) break;
+        }
+        try { await reader.cancel(); } catch (e) {}
+      } catch (e) { console.log('[stems] stream ' + e.message); }
+      clearTimeout(timer);
+      console.log('[stems] stream bytes=' + txt.length + ' complete=' + txt.includes('event: complete'));
       const lines = txt.split('\n').filter((l) => l.startsWith('data: '));
       if (!lines.length) { console.log('[stems] empty stream ' + txt.slice(0, 150)); continue; }
       const out = JSON.parse(lines[lines.length - 1].slice(6));
