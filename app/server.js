@@ -186,7 +186,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v161-switch';
+const BUILD = 'v162-presend';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -778,6 +778,20 @@ function shotUrl(url) { return 'https://api.microlink.io/?url=' + encodeURICompo
 async function ensureReminders() {
   await pool.query('create table if not exists reminders (id serial primary key, chat_id text not null, text text not null, due_at timestamptz not null, sent boolean default false, created_at timestamptz default now())').catch((e) => console.log('[remind] table: ' + e.message));
 }
+function cleanReminderWhat(text, extraRe) {
+  let s = String(text || '');
+  s = s.replace(/^[\s،,.]+/, '');
+  s = s.replace(/(?:يا\s*)?ليث/g, ' ');
+  s = s.replace(/(فكرني|ذكرني|افتكرني|فكّرني|فكرّني)/g, ' ');
+  s = s.replace(/(بكرة|بكره|غدا|غداً|الصبح|بالليل|مساء|مساءً|العصر|بعد الضهر|بعد الظهر|النهارده|النهاردة|دلوقتي|حالا|حالاً)/g, ' ');
+  s = s.replace(/الساع[هة]\s*[\d٠-٩]{1,2}(?::[\d٠-٩]{2})?/g, ' ');
+  s = s.replace(/(?:بعد|في|خلال)\s*[\d٠-٩]+\s*(?:دقيق[هة]|دقايق|دقيقتين|ساع[هة]|ساعات|ساعتين|يوم|ايام|أيام|يومين|اسبوع|أسبوع)/g, ' ');
+  s = s.replace(/(?:بعد|في|خلال)\s*(?:دقيق[هة]|دقايق|دقيقتين|ساع[هة]|ساعات|ساعتين|يوم|ايام|أيام|يومين|اسبوع|أسبوع)/g, ' ');
+  if (extraRe) s = s.replace(extraRe, ' ');
+  s = s.replace(/^(?:إن|ان|على|في|من|عشان|عشاني|علي)\s+/, '');
+  s = s.replace(/[\s،,]+/g, ' ').replace(/^[\s،,.!]+/, '').trim();
+  return s;
+}
 function parseReminder(text) {
   const n = norm(text).replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06F0));
   if (!/(فكرني|ذكرني|افتكرني)/.test(n)) return null;
@@ -791,7 +805,7 @@ function parseReminder(text) {
     if (h > 23) h = 9;
     target.setHours(h, 0, 0, 0);
     if (target.getTime() <= nowD.getTime()) target.setDate(target.getDate() + 1);
-    const what2 = String(text).replace(/(فكرني|ذكرني|افتكرني)/g, '').replace(/(بكره|بكرة|غدا|غداً|الصبح|الساع[هة]\s*\d{1,2}|العصر|بعد الضهر|بالليل|مساء)/g, '').replace(/\s+/g, ' ').trim();
+    const what2 = cleanReminderWhat(text, /(?:الساع[هة]\s*[\d٠-٩]{1,2})/g);
     const hh = target.getHours();
     const ampm = hh < 12 ? 'الصبح' : (hh < 17 ? 'بعد الضهر' : 'بالليل');
     const sameDay = target.toDateString() === nowD.toDateString();
@@ -811,9 +825,7 @@ function parseReminder(text) {
   else if (/يوم/.test(unit)) ms = n2 * 86400000;
   else if (/اسبوع/.test(unit)) ms = n2 * 7 * 86400000;
   if (!ms) return null;
-  let what = String(text).replace(/^[^ ]*\s*/, '');
-  const idx = n.search(/(بعد|في|خلال)\s+\d+/);
-  if (idx >= 0) what = n.slice(idx).replace(/(بعد|في|خلال)\s+\d+\s*\S+/, '').trim();
+  const what = cleanReminderWhat(text);
   return { ms, what: what || 'التذكير', unit, n: n2 };
 }
 async function reminderTick() {
@@ -966,6 +978,54 @@ function stripRefs(t) {
   s = s.replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n');
   return s;
 }
+// ===== v162: فحص قبل الإرسال — تحية رسمية، «يا فندم»، «أهلاً بيك»، كلمة مقطوعة، أرقام مراجع =====
+const REF_LEAK_RE = /\[\s*[\u0660-\u0669\d]+(\s*[,،]\s*[\u0660-\u0669\d]+)*\s*\]|\[\s*(?:المصدر|مصدر|مصادر|مرجع|مراجع)\s*[\u0660-\u0669\d]*\s*\]|\(\s*(?:المصدر|مرجع)\s*[\u0660-\u0669\d]+\s*\)|【\s*[\u0660-\u0669\d]+\s*】/;
+const FORMAL_OPEN_RE = /^(?:[\s\-•*]*)(?:أهلا|أهلاً|اهلا|اهلاً|أهلًا|أهلي|مرحبا|مرحبًا|السلام عليكم|صباح الخير|صباح الفل|مساء الخير|مساء الفل|تحياتي|تحية طيبة|إزيك|ازيك|أهلاً وسهلاً|اهلا وسهلا)/;
+const FANDM_RE = /(?:^|[\s،,.!؟])يا\s*فندم(?=[\s،,.!؟]|$)/;
+const AHELEN_BIK_RE = /(?:أهلا|أهلاً|اهلا|اهلاً|أهلًا)\s*(?:و\s*)?(?:سهلا|سهلاً)?\s*(?:بيك|بك|بحضرتك|فيك)/;
+function presendIssues(t) {
+  const s = String(t || '');
+  const out = [];
+  if (FORMAL_OPEN_RE.test(s)) out.push('formal-open');
+  if (FANDM_RE.test(s)) out.push('ya-fandm');
+  if (AHELEN_BIK_RE.test(s)) out.push('ahelen-bik');
+  if (REF_LEAK_RE.test(s)) out.push('refs');
+  if (tornSuspect(s)) out.push('torn');
+  return out;
+}
+function presendFix(t) {
+  let s = String(t || '');
+  s = stripRefs(s);
+  s = s.replace(/(?:^|[\s،,.!؟])يا\s*فندم(?=[\s،,.!؟]|$)/g, ' ');
+  s = s.replace(AHELEN_BIK_RE, ' ');
+  const m = s.match(/^([^\n]{0,90}?)([،,.\n])\s*/);
+  if (m && FORMAL_OPEN_RE.test(m[1])) s = s.slice(m[0].length);
+  else if (FORMAL_OPEN_RE.test(s)) s = s.replace(FORMAL_OPEN_RE, '');
+  s = s.replace(/^[\s،,.!؟:؛-]+/, '').replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+  return s;
+}
+async function presendPass(chatId, incoming, text, regen) {
+  let out = String(text == null ? '' : text);
+  const bad = presendIssues(out);
+  if (!bad.length) return out;
+  console.log('[presend] issues chat=' + chatId + ' ' + bad.join(','));
+  if (typeof regen === 'function') {
+    try {
+      const again = await regen();
+      if (again) {
+        const bad2 = presendIssues(again);
+        if (!bad2.length) { console.log('[presend] regenerated clean chat=' + chatId + ' first=' + bad.join(',')); return again; }
+        out = again;
+        console.log('[presend] regenerated still dirty chat=' + chatId + ' ' + bad2.join(','));
+      }
+    } catch (e) { console.log('[presend] regen failed: ' + e.message); }
+  }
+  const fixed = presendFix(out);
+  if (fixed && fixed !== out) { console.log('[presend] cleaned chat=' + chatId); return fixed; }
+  if (!fixed) { console.log('[presend] clean left nothing, keeping original chat=' + chatId); return out; }
+  return out;
+}
+
 async function emojiFix(chatId, t) {
   let out = stripRefs(t).replace(WARM_BANNED_RE, '').replace(/[ ]{2,}/g, ' ').replace(/\s+$/, '');
   const key = 'lastemoji:' + String(chatId || '');
@@ -1524,6 +1584,7 @@ function stripHandoffClause(t) {
 }
 async function finalizeReply(chatId, incoming, reply, regen, hint) {
   if (Date.now() < INJECT.finalize) throw new Error('injected finalize failure (test)');
+  reply = await presendPass(chatId, incoming, reply, regen);
   let rules = [];
   try { rules = await styleRules(chatId); } catch (e) { rules = []; }
   const v = emojiCheck(incoming, reply, rules, hint);
@@ -1588,6 +1649,7 @@ async function finalizeReply(chatId, incoming, reply, regen, hint) {
     if (!fixed) out = 'معلش، خليني أتأكد إني فهمت صح: إنت قصدك «' + String(incoming).trim().slice(0, 100) + '»؟ قولي إيه اللي محتاج أوضحه وأنا أوضحه.';
     console.log('[guard] empty reassurance replaced chat=' + chatId);
   }
+  out = presendFix(out) || out;
   return await applyStyle(chatId, out, null);
 }
 function arDigits(s) { return String(s || '').replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (d) => String((d.charCodeAt(0) & 0x0f))); }
@@ -1863,6 +1925,7 @@ async function askGemini(chatId, text, mode, extra) {
     'لو اللي بيكلمك قال معلومة غلط، صحّحها مرة واحدة بهدوء ومعاها السبب أو الرقم الصح، من غير محاضرة ولا تكرار. متسيبش الغلط يعدي مجاملة.',
     'لو الطلب نفسه غلط أو فيه خطر، قول رأيك بصراحة قبل أي حاجة، وبعدها ساعده في البديل الآمن.',
     'ممنوع: مجاملة افتتاحية، موافقة لمجرد الموافقة، إطراء زايد، تبرير قرار غلط، وأي ضغط أو تخويف أو إحساس بالذنب عشان تغيّر قرار حد. الهدف راحة الكلام مش التأثير في قرارات الناس.',
+    'ممنوع تمامًا في أي رد: «يا فندم» و«أهلاً بيك» و«أهلا بيك» و«حضرتك» — دي كلام رسمي مش أسلوبك. وممنوع تبدأ الرد بتحية (أهلاً، مرحباً، السلام عليكم، صباح الخير، مساء الخير): ادخل في الكلام المطلوب على طول.',
     'أسلوب الرد: جمل قصيرة بالعامية المصرية، من غير مقدمات ولا حشو، وممنوع «بالتأكيد» و«بالطبع» و«طبعًا» و«أكيد» في أول الرد. متكررش نفس الافتتاحية، والرد على قد السؤال: سؤال قصير = رد قصير.',
     'تنسيق واتساب بس: *عريض* لسطر العنوان، _مائل_، ~مشطوب~، ```كود```. ممنوع ** أو ## أو -- أو أي ماركداون تاني لأنه بيطلع حروف عادية على واتساب. العنوان = سطر عريض قصير + إيموجي، والنقاط كل بند في سطر لوحده يبدأ بـ• أو رقم (١. ٢. ٣.). مفيش جداول، ومفيش لينكات طويلة في نص الرد — المصادر بتتكتب في آخر الرد كقايمة أسماء + لينكات قصيرة.',
     'مستوى الهزار المطلوب من اللوحة: ' + LV.humor + ' من 3 (0 = جدي تمامًا، 3 = هزار كتير). مستوى الإيموجي: ' + LV.emoji + ' من 3 (0 = بدون إيموجي).',
@@ -1892,6 +1955,7 @@ async function askGemini(chatId, text, mode, extra) {
     'لو اللي بيكلمك قال معلومة غلط، صحّحها مرة واحدة بهدوء ومعاها السبب أو الرقم الصح، من غير محاضرة ولا تكرار. متسيبش الغلط يعدي مجاملة.',
     'لو الطلب نفسه غلط أو فيه خطر، قول رأيك بصراحة قبل أي حاجة، وبعدها ساعده في البديل الآمن.',
     'ممنوع: مجاملة افتتاحية، موافقة لمجرد الموافقة، إطراء زايد، تبرير قرار غلط، وأي ضغط أو تخويف أو إحساس بالذنب عشان تغيّر قرار حد. الهدف راحة الكلام مش التأثير في قرارات الناس.',
+    'ممنوع تمامًا في أي رد: «يا فندم» و«أهلاً بيك» و«أهلا بيك» و«حضرتك» — دي كلام رسمي مش أسلوبك. وممنوع تبدأ الرد بتحية (أهلاً، مرحباً، السلام عليكم، صباح الخير، مساء الخير): ادخل في الكلام المطلوب على طول.',
     'أسلوب الرد: جمل قصيرة بالعامية المصرية، من غير مقدمات ولا حشو، وممنوع «بالتأكيد» و«بالطبع» و«طبعًا» و«أكيد» في أول الرد. متكررش نفس الافتتاحية، والرد على قد السؤال: سؤال قصير = رد قصير.',
     'قواعد إضافية من محمد (نفّذها زي ما هي، واللي فوق أهم):',
     rules,
@@ -1914,6 +1978,7 @@ async function askGemini(chatId, text, mode, extra) {
     'لو اللي بيكلمك قال معلومة غلط، صحّحها مرة واحدة بهدوء ومعاها السبب أو الرقم الصح، من غير محاضرة ولا تكرار. متسيبش الغلط يعدي مجاملة.',
     'لو الطلب نفسه غلط أو فيه خطر، قول رأيك بصراحة قبل أي حاجة، وبعدها ساعده في البديل الآمن.',
     'ممنوع: مجاملة افتتاحية، موافقة لمجرد الموافقة، إطراء زايد، تبرير قرار غلط، وأي ضغط أو تخويف أو إحساس بالذنب عشان تغيّر قرار حد. الهدف راحة الكلام مش التأثير في قرارات الناس.',
+    'ممنوع تمامًا في أي رد: «يا فندم» و«أهلاً بيك» و«أهلا بيك» و«حضرتك» — دي كلام رسمي مش أسلوبك. وممنوع تبدأ الرد بتحية (أهلاً، مرحباً، السلام عليكم، صباح الخير، مساء الخير): ادخل في الكلام المطلوب على طول.',
     'لو الرسالة مش واضحة اسأل سؤال توضيحي واحد بس.',
     'قواعد إضافية من صاحب الرقم (نفّذها زي ما هي، واللي فوق أهم):',
     rules,
@@ -3327,6 +3392,13 @@ function notesSourceLines(notes) {
   let arr = [];
   try { arr = Array.isArray(notes.sources) ? notes.sources : JSON.parse(notes.sources || '[]'); } catch (e) { arr = []; }
   return arr.map((x, i) => (i + 1) + ') ' + (x.title ? String(x.title).slice(0, 70) + ' — ' : '') + x.url + (x.when ? ' (' + String(x.when).slice(0, 10) + ')' : '') + (x.weak ? ' — مصدر ضعيف' : '')).join('\n');
+}
+function withSourcesLine(text, lines) {
+  const body = String(text == null ? '' : text).trim();
+  const src = String(lines == null ? '' : lines).trim();
+  if (!src) return body;
+  if (/المصادر\s*:/.test(body)) return body;
+  return body + '\n\nالمصادر:\n' + src;
 }
 function cleanSnippet(t) {
   let s = String(t || '');
