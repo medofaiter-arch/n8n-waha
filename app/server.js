@@ -165,7 +165,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v125-wa-format';
+const BUILD = 'v126-wa-format';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -2090,9 +2090,10 @@ async function answerFromNotes(question, notes, addition) {
     'متكتبش أي لينكات ولا أرقام مصادر في وسط الكلام — المصادر بتتكتب في الآخر.',
     'لو الملاحظات مفيهاش إجابة السؤال اكتب بالحرف: «مش موجود في اللي جمعته» ومتخترعش.',
     'متتكلمش عن محمد.',
+    'تنسيق واتساب بس: *عريض* لسطر العنوان، ونقاط بتبدأ بـ•. ممنوع # أو ** أو أي ماركداون.',
   ].join('\n');
   const user = (addition ? 'ملاحظة: ده إضافة على بحث سابق، اذكر إن اللي جاي إضافة على اللي قبله.\n' : '') + 'الموضوع: ' + notes.topic + '\n\nالملاحظات:\n' + String(notes.material).slice(0, 12000) + '\n\nسؤال المتابعة: ' + question;
-  const out = await geminiText(sys, user, 3000);
+  const out = waFormat(await geminiText(sys, user, 3000));
   if (!out || out.includes('مش موجود في اللي جمعته')) return null;
   if (PROMISE_RE.test(out) || OUT_BAD_RE.test(out)) return null;
   return out;
