@@ -2211,6 +2211,7 @@ async function handlePending(chatId, job) {
   if (granted) {
     await audit(chatId, joined.slice(0, 150), 'disclosure_used', 'grant ids ' + dsc.grants.map((g) => g.id).join(',') + ' | person ' + (dsc.grants[0] && dsc.grants[0].person ? dsc.grants[0].person : waLabel(chatId))).catch(() => {});
     console.log('[grant] disclosure used chat=' + chatId + ' grants=' + dsc.grants.map((g) => g.id).join(','));
+  }
   if (!body) {
     await send(selfChatId(), '📩 من ' + (await groupName(chatId)) + ':\n«' + (joined || '(مرفق)') + '»\n\nمفيش رد محفوظ من كلامك يناسب الرسالة دي، فمبعتش حاجة. لو عايز، ابعتلي الرد وأنا أحفظه.');
     console.log('[cover] no canned reply fits, nothing sent to ' + chatId);
