@@ -186,7 +186,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v153-fast';
+const BUILD = 'v155-emoji';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -875,6 +875,36 @@ async function stemsReply(chatId, buf, name) {
   return { ok: sent.some((x) => x.ok), sent, total: files.length };
 }
 
+const WARM_BANNED_RE = /[\u{1F642}\u{1F643}\u{1F644}\u{1F612}\u{1F44D}]/gu;
+function hasEmojiNow(t) { return /\p{Extended_Pictographic}/u.test(String(t || '')); }
+function emojiFix(t) {
+  let out = String(t == null ? '' : t).replace(WARM_BANNED_RE, '');
+  if (!hasEmojiNow(out)) {
+    const sad = /(توفي|وفاة|مات|توفيت|عزاء|تعزية|ربنا يرحمه|حزين|زعلان|مصيبة|فقدت|مرض|تعبان)/.test(out);
+    out = out.trim() + (sad ? ' 💔' : ' 👌');
+  }
+  return out.replace(/\s+$/g, '').replace(/[ ]{2,}/g, ' ');
+}
+async function reactTo(chatId, messageId, reaction) {
+  if (!messageId || !reaction) return false;
+  const urls = [WAHA + '/api/reaction', WAHA + '/api/sendReaction'];
+  for (const u of urls) {
+    try {
+      const r = await fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY }, body: JSON.stringify({ session: SESSION, messageId: messageId, reaction: reaction }) });
+      if (r.ok) { console.log('[react] ' + reaction + ' on ' + messageId + ' via ' + u); return true; }
+      console.log('[react] failed ' + u + ' status=' + r.status);
+    } catch (e) { console.log('[react] error ' + u + ' | ' + e.message); }
+  }
+  return false;
+}
+function reactEmojiFor(text) {
+  const t = String(text || '');
+  if (/(توفي|وفاة|مات|توفيت|عزاء|تعزية|ربنا يرحمه|فقدت|مصيبة)/.test(t)) return '💔';
+  if (/(مبروك|الف مبروك|ألف مبروك|نجحت|اتجوز|خطوبة|جديد|فرحان|فرحة|تمام كده)/.test(t)) return '🎉';
+  if (/(هههه|😂|هزار|نكتة|نكته|بتهزر)/.test(t)) return '😂';
+  if (/[?؟]/.test(t)) return '👍';
+  return '👌';
+}
 async function send(chatId, text) {
   if (blockedChat(chatId)) { await recordOutbox(chatId, text, true, 'BLOCKED NUMBER (hardcoded)'); await audit(chatId, text, 'blocked', 'BLOCKED NUMBER (hardcoded)'); console.log('[blocked] hardcoded blocklist refused send to ' + chatId); return false; }
   // «الوقف» بيمنع الإرسال لحد تاني بس. شات نفسه (الكونسول) بيفضل شغال دايمًا.
@@ -888,6 +918,7 @@ async function send(chatId, text) {
   if (S2.kill === '1' && !isConsole(chatId)) { await recordOutbox(chatId, text, true, 'kill switch'); await audit(chatId, text, 'blocked', 'kill switch'); console.log('[kill] all replies stopped by panel switch'); return false; }
   if (extraBlocked(chatId)) { await recordOutbox(chatId, text, true, 'blocked from panel'); await audit(chatId, text, 'blocked', 'blocked from panel'); console.log('[blocked] panel blocklist refused send to ' + chatId); return false; }
   if (!(await rateOk())) { await recordOutbox(chatId, text, true, 'rate cap'); await audit(chatId, text, 'blocked', 'rate cap'); return false; }
+  if (!isConsole(chatId)) text = emojiFix(text);
   if (S2.prefix_on === '1' && S2.prefix_text && !String(text).startsWith(S2.prefix_text)) text = S2.prefix_text + '\n' + text;
   if (S2.typing === '1') await typingOn(chatId);
   await humanDelay(text);
