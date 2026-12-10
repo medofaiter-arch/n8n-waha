@@ -3,7 +3,10 @@ const http = require('http');
 const { Pool } = require('pg');
 
 const PORT = Number(process.env.PORT || 10000);
-const DB = process.env.DATABASE_URL || '';
+const DB = process.env.DATABASE_URL || (process.env.DB_POSTGRESDB_HOST
+  ? 'postgresql://' + encodeURIComponent(process.env.DB_POSTGRESDB_USER || '') + ':' + encodeURIComponent(process.env.DB_POSTGRESDB_PASSWORD || '') +
+    '@' + process.env.DB_POSTGRESDB_HOST + ':' + (process.env.DB_POSTGRESDB_PORT || '5432') + '/' + (process.env.DB_POSTGRESDB_DATABASE || 'neondb')
+  : '');
 const GEMINI_KEY = process.env.GEMINI_API_KEY || '';
 const MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 const WAHA = process.env.WAHA_BASE_URL || 'http://127.0.0.1:3000';
