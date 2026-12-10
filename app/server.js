@@ -79,7 +79,7 @@ async function fileGate(chatId) {
   if (!(await heWroteBefore(chatId))) return 'no prior fromMe message in this chat';
   return null;
 }
-const WAHA_ADMIN_ALLOW = /^\/api\/(sessions(\/[A-Za-z0-9_-]+)?(\/me)?|server\/(version|status)|version)\/?(\?.*)?$/;
+const WAHA_ADMIN_ALLOW = /^\/api\/(sessions(\/[A-Za-z0-9_-]+)?(\/me)?|server\/(version|status)|version|lids(\/[^?]*)?|contacts\/all|chats)\/?(\?.*)?$/;
 
 const PORT = Number(process.env.PORT || 10000);
 const DB = process.env.DATABASE_URL || (process.env.DB_POSTGRESDB_HOST
@@ -178,7 +178,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v146-nogate';
+const BUILD = 'v147-lids';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
