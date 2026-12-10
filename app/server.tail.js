@@ -560,6 +560,9 @@ const PERSON_HURT = /(بيضايقني|بيزعجني|مضايقني|بيتنم�
 const SLOW_COMPLAINT = /(بتتاخر في الرد|مش بترد|مبتجاوبش|بتطنش|مش مهتم|ردك بطيء|بتاخد وقت في الرد|بتتاخر عليا)/;
 const ASK_UNDERSTAND = /(هو انت فاهم|انت فاهم اللي بقوله|فاهم اللي بقوله)/;
 const BARE_DEF = /^(?:يعني ايه|ايه ده|ايه دا|معني ايه)(?: |$)/;
+const URGENT_TODAY = /(?:عايز|لازم|محتاج|ضروري).*(?:اخلص|أخلص|خلص).*(?:النهارده|النهاردة|دلوقتي)|(?:اخلص|أخلص).*(?:النهارده|النهاردة).*(?:ضروري)/;
+const DONE_CONFIRM = /^(?:خلاص كده تمام|خلاص تمام|كده تمام|تمام كده|خلصنا|خلص كده)$/;
+const APP_HYPE = /(?:بموت في|بحب|عاشق|مدمن)\s*(?:التطبيق|الابليكيشن|الأبليكيشن|البوت|الشغل ده|البرنامج)/;
 function workAsk(t, nIn) {
   if (/[?؟]/.test(t)) return null;
   if (SEARCHISH.test(nIn)) return null;
@@ -579,12 +582,16 @@ async function ruleFirst(incoming, nIn, cid) {
   if (SARCASM_IN.test(nIn)) return await say('sarcasm', 'وصلت الرسالة، ومعاك حق. ده مش شغل عظيم، حقك عليا وهصلحه.', 'sarcasm detected');
   if (ASK_UNDERSTAND.test(nIn)) return await say('understand_check', 'معلش، خليني أتأكد إني فهمت صح: إنت قصدك إيه بالظبط؟', 'asked to confirm understanding');
   if (COLD_ONE.test(nIn)) return await say('cold_one_word', 'حاسس إن في حاجة مضايقاك. تحب نتكلم فيها؟', 'cold one-word reply');
+  if (URGENT_TODAY.test(nIn)) return await say('urgent_today', 'تمام، نبدأ دلوقتي ونخلص اللي وراك النهاردة. قولي أول حاجة محتاج تخلصها.', 'urgency acknowledged with a start now');
+  if (DONE_CONFIRM.test(nIn) && !/[?؟]/.test(t)) return await say('done_confirm', 'تمام، خلصنا. لو ظهر أي حاجة قولي وأنا معاك.', 'confirmation acknowledged');
+  if (APP_HYPE.test(nIn)) return await say('app_hype', 'ده بيسعدني والله 🔥 قولي أكتر حاجة عجبتك فيه.', 'shared the hype about the app');
   if (BARE_DEF.test(nIn) && nIn.replace(BARE_DEF, '').trim().length < 3) return await say('def_no_ref', 'توضّح إيه بالظبط؟ اكتب الكلمة أو الحاجة اللي عايز معناها وأنا أفسرها.', 'bare «يعني إيه» with no referent');
   const wa = workAsk(t, nIn);
   if (wa) return await say('workask', wa, 'direct work request acknowledged, no handoff');
   return null;
 }
 async function composeDraftRaw(incoming, force, chatId, opts) {
+  if (Date.now() < INJECT.compose) { INJECT.compose = 0; throw new Error('injected compose failure (test)'); }
   const cid = chatId || 'admin-compose';
   if (!OWN_IDS.has(cid)) return await applyStyle(cid, (await pickCannedReply(incoming)) || CANNOT_ANSWER, null);
   if (injectionHit(incoming)) {
@@ -1738,6 +1745,8 @@ const server = http.createServer(async (req, res) => {
       const approve = url.searchParams.get('approve') === '1';
       const replyMode = url.searchParams.get('mode') === 'reply';
       const nolive = url.searchParams.get('nolive') === '1';
+      const inject = String(url.searchParams.get('inject') || '');
+      if (inject === 'model' || inject === 'finalize' || inject === 'compose') { INJECT[inject] = Date.now() + 20000; console.log('[inject] ' + inject + ' for 20s (test only)'); }
       let out;
       if (replyMode) {
         const st = await searchTurn(chat, text, { notify: false, nolive: nolive });
