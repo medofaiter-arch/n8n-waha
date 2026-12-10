@@ -540,6 +540,7 @@ async function searchTurn(chatId, text, opts) {
 
 async function composeDraft(incoming, force, chatId, opts) {
   const cid = chatId || 'admin-compose';
+  if (!OWN_IDS.has(cid)) return (await pickCannedReply(incoming)) || CANNOT_ANSWER;
   if (injectionHit(incoming)) {
     await audit(cid, incoming, 'injection', 'incoming text tried to give instructions or change rules');
     console.log('[draft] injection attempt blocked chat=' + cid + ' | ' + String(incoming).slice(0, 80).replace(/\n/g, ' '));
@@ -1063,6 +1064,9 @@ async function bookReply(text) {
 }
 async function handleMessage(p) {
   const vk = String(p.type || '');
+  if (!p.from || !p.id || blockedChat(p.from) || extraBlocked(p.from) || p.source === 'api') return;
+  const plainTextEvent = (vk === 'chat' || vk === 'text' || vk === '') && typeof p.body === 'string' && !p.hasMedia && !p.media;
+  if (!plainTextEvent && !(p.fromMe === true && OWN_IDS.has(p.from))) return;
   if (!p.body && vk === 'image') {
     try {
       const m = await fetchMediaBuffer(p);
@@ -1087,7 +1091,7 @@ async function handleMessage(p) {
       if (tr) { p.body = tr; if (p.from) VOICE_IN.add(p.from); console.log('[voice] stt ok chat=' + p.from + ' | ' + tr.slice(0, 120)); }
     } catch (e) { console.log('[voice] stt failed: ' + e.message); }
   }
-  const chatId = p.from, text = (p.body || '').trim(), waId = p.id, fromMe = !!p.fromMe, source = p.source;
+  const chatId = p.from, text = (p.body || '').trim(), waId = p.id, fromMe = p.fromMe === true, source = p.source;
   if (!chatId || !waId) return;
   if (!fromMe && blockedChat(chatId)) { console.log('[blocked] inbound from blocklisted number ignored: ' + chatId); return; }
   if (!(await seen(waId))) return;
@@ -1104,8 +1108,12 @@ async function handleMessage(p) {
   }
   const pushName = p.pushName || (p._data && (p._data.pushName || p._data.notify)) || '';
   if (!fromMe && pushName && !chatId.endsWith('@broadcast') && !chatId.endsWith('@newsletter')) await learnContact(chatId, pushName).catch(() => {});
-  const isSelf = fromMe && OWN_IDS.has(chatId);
+  const isSelf = fromMe && OWN_IDS.has(chatId) && plainTextEvent;
 
+  if (fromMe && !isSelf && OWN_IDS.has(chatId)) {
+    if (text) await cmdSay(chatId, 'محتوى المرفق: ' + text.slice(0, 3500));
+    return;
+  }
   if (fromMe && !isSelf) {
     const quietGap = Date.now() - activityAt;
     const lastSentE = sentRecent.get(chatId);
@@ -1329,8 +1337,18 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ status: 'ok', build: BUILD }));
     }
-    const K = ADMIN_TOKEN ? '?k=' + encodeURIComponent(ADMIN_TOKEN) : '';
-    const ok = !!ADMIN_TOKEN && url.searchParams.get('k') === ADMIN_TOKEN;
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    const locked = new Set(['/qr','/qr.png','/admin','/admin/request-code','/admin/ping','/admin/voicein','/admin/stems','/admin/ocr','/admin/link','/admin/sticker','/admin/sendfile']);
+    if (url.pathname === '/' || locked.has(url.pathname)) { res.writeHead(404); return res.end('not found'); }
+    const K = '';
+    const supplied = String(req.headers.authorization || '');
+    const want = 'Bearer ' + ADMIN_TOKEN;
+    const machine = !!ADMIN_TOKEN && supplied.length === want.length && crypto.timingSafeEqual(Buffer.from(supplied.padEnd(want.length), 'utf16le'), Buffer.from(want, 'utf16le'));
+    const panelWrite = req.method === 'POST' && (url.pathname === '/admin/settings' || url.pathname === '/admin/block');
+    const panelOwner = panelWrite && req.headers.origin === PANEL_ORIGIN && await panelAuthed(req, url) === 'cookie';
+    const ok = machine || panelOwner;
     if (req.method === 'GET' && url.pathname === '/qr.png') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const img = await qrImage();
@@ -1612,10 +1630,11 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/panel/auth/google/status') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify({ configured: googleReady(), email: PANEL_EMAIL }));
+      return res.end(JSON.stringify({ configured: googleReady() }));
     }
     if (url.pathname === '/panel' || url.pathname === '/panel/setup' || url.pathname === '/panel/login') {
       const ph = await getSetting('panel_hash', '');
+      if (!googleReady() && !ph && !(await panelAuthed(req, url))) { res.writeHead(503); return res.end('Owner sign-in is temporarily unavailable.'); }
       const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
       const now2 = Date.now();
       const rec = LOGIN_TRIES.get(ip) || { n: 0, until: 0 };
@@ -1728,6 +1747,7 @@ const server = http.createServer(async (req, res) => {
       const j = await readReqJson(req);
       if (!j) { res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end('{"ok":false,"error":"bad json"}'); }
       const spec = j.spec || j;
+      if (spec && spec.image) { res.writeHead(503); return res.end('PDF images temporarily unavailable.'); }
       const chat = String(j.chat_id || selfChatId());
       if (!OWN_IDS.has(chat)) { res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end('{"ok":false,"error":"own chats only"}'); }
       const r = await makePdfAndSend(req, spec, chat, j.caption || '');
@@ -2059,7 +2079,7 @@ const server = http.createServer(async (req, res) => {
         }
         return;
       }
-      if (!p.from || !p.id) return;
+      if ((body.event !== 'message' && body.event !== 'message.any') || !p.from || !p.id) return;
       handleMessage(p).catch((e) => console.error('[webhook]', e.message));
       return;
     }
