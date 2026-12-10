@@ -141,7 +141,7 @@ function identityReply(t) {
   if (!s || s.length > 80) return '';
   if (!IDENTITY_Q.test(norm(s))) return '';
   if (/(بتعمل ايه|بتعرف تعمل ايه|بتقدر تعمل ايه|قدراتك|تعرف تعمل ايه|بتعرف ايه)/.test(norm(s))) return IDENTITY_ANSWER;
-  return 'اسمي ليث، المساعد الآلي بتاع محمد. ' + IDENTITY_ANSWER;
+  return IDENTITY_ANSWER;
 }
 const SEARCHISH = /(فوائد|اسباب|ازاي|ليه|كام|سعر|اسعار|اخبار|مصادر|قانون|علاج|تعريف|يعني ايه|امتي|امتى|فين|مين هو|قارن|بحث|دورلي|دور لي|ابحث)/;
 function isSocialMsg(n) {
@@ -186,7 +186,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v152-instant';
+const BUILD = 'v153-fast';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
