@@ -56,7 +56,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v36-collect';
+const BUILD = 'v37-facts';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -79,6 +79,7 @@ async function init() {
   await pool.query('create table if not exists scheduled_sends (id bigserial primary key, chat_id text not null, text text not null, send_at timestamptz not null, status text default \'pending\', created_at timestamptz default now())');
   await pool.query('create table if not exists outbox_sim (id bigserial primary key, chat_id text, text text, blocked boolean default false, reason text, created_at timestamptz default now())');
   await pool.query('create table if not exists wa_groups (group_id text primary key, name text, size int, opted_in int default 0, first_seen timestamptz default now(), updated_at timestamptz default now())');
+  await pool.query("create table if not exists facts (id bigserial primary key, text text not null, created_at timestamptz default now())");
   await pool.query("create table if not exists audit_log (id bigserial primary key, chat_id text, text text, kind text, reason text, build text, created_at timestamptz default now())");
   await pool.query("create index if not exists audit_log_created_idx on audit_log (created_at desc)");
   await pool.query("insert into app_settings (key, value) values ('paused','0') on conflict (key) do nothing");
@@ -221,7 +222,8 @@ function norm(s) {
     .trim()
     .toLowerCase();
 }
-function digitsOf(s) { return String(s || '').replace(/\D/g, ''); }
+function arDigits(s) { return String(s || '').replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (d) => String((d.charCodeAt(0) & 0x0f))); }
+function digitsOf(s) { return arDigits(s).replace(/\D/g, ''); }
 
 let wahaContactsCache = { ts: 0, list: [] };
 async function wahaContacts() {
@@ -311,7 +313,7 @@ async function sendToCommand(chatId, arg) {
     return 'عايز أبعت لـ ' + displayName(c) + ' (' + waLabel(c.wa_id) + ') إيه بالظبط؟';
   }
   await setPending(chatId, 'confirm', c.wa_id, c.name, draft);
-  return 'هبعت لـ ' + displayName(c) + ' (' + waLabel(c.wa_id) + ') النص ده:\n\n«' + draft + '»\n\nأيوه أبعته؟';
+  return 'هو ده ' + displayName(c) + '؟ الرقم: ' + waLabel(c.wa_id) + '\n\nهبعته النص ده:\n«' + draft + '»\n\nلو تمام اكتب «أيوه».';
 }
 async function confirmSend(chatId) {
   const p = await getPending(chatId);
@@ -341,6 +343,32 @@ async function chooseCandidate(chatId, text) {
 const YES_WORDS = ['ايوه', 'تمام', 'ابعت', 'ابعتها', 'ابعتو', 'اكيد', 'ok', 'yes', 'confirm'];
 const NO_WORDS = ['لا', 'لاء', 'الغاء', 'استني', 'استنى', 'بلاش', 'cancel', 'no'];
 
+async function factsList() {
+  const r = await pool.query('select text from facts order by id');
+  return r.rows.map((x) => x.text);
+}
+// معلوماته هو بس. دي الحاجة الوحيدة اللي الموديل مسموح يعرفها عنه غير اسمه.
+async function factsCommand(text) {
+  const t = String(text || '').trim();
+  const add = t.match(/^(?:افتكر|احفظ|سجل|خد بالك)\s*[:،]?\s+([\s\S]+)$/);
+  if (add) {
+    const fact = add[1].trim();
+    if (fact.length < 2) return 'اكتب المعلومة بعد «افتكر».';
+    await pool.query('insert into facts (text) values ($1)', [fact]);
+    console.log('[facts] added: ' + fact.slice(0, 80));
+    return 'تمام، حفظت: ' + fact;
+  }
+  if (/^(?:الحقائق|قولي الحقائق|المعلومات|facts)$/.test(norm(t))) {
+    const list = await factsList();
+    if (!list.length) return 'مفيش حقائق محفوظة. اكتب «افتكر ...» وأنا أحفظها.';
+    return 'الحقائق المحفوظة:\n' + list.map((f, i) => (i + 1) + ') ' + f).join('\n');
+  }
+  if (/^(?:امسح الحقائق|مسح الحقائق|clear facts)$/.test(norm(t))) {
+    await pool.query('delete from facts');
+    return 'مسحت كل الحقائق.';
+  }
+  return null;
+}
 async function rulesList() {
   const r = await pool.query('select rule from rules order by id');
   return r.rows.map((x) => x.rule);
@@ -718,7 +746,11 @@ async function handlePending(chatId, job) {
   const joined = burst.join('\n');
   const mode = await getSetting('mode', 'collect');
   if (mode === 'collect') { await collectOnly(chatId, job, joined); return; }
-  if (mode === 'draft') { await makeDraft(chatId, job, joined); return; }
+  if (mode === 'draft' || mode === 'smart') {
+    await collectOnly(chatId, job, joined);
+    await makeDraft(chatId, job, joined);
+    return;
+  }
   // مفيش نص من الموديل للغير: الرد لازم يكون رد محفوظ من كلامه هو
   let body = await pickCannedReply(joined);
   if (!body) {
@@ -800,16 +832,18 @@ async function digest() {
 
 const PROMISE_RE = /(هبعت|هبلغ|هوصّل|هوصل|هكلم|هتابع|هجهز|هخلصلك|أوعدك|اوعدك|هرد عليك بنفسي|هيبقى|هعملك)/;
 async function composeDraft(incoming) {
-  // الموديل هنا بيشوف كلام شخص تاني. مقفول افتراضيًا: المسودة بتتكتب من الرد المحفوظ بس
-  // لحد ما يتفتح draft_model=1 بقرار من صاحب الرقم.
-  if ((await getSetting('draft_model', '0')) !== '1') {
-    console.log('[draft] draft_model off, using canned reply as draft (no model sees the message)');
+  // الموديل بيشوف كلام شخص تاني، فمقفول إلا في وضع smart اللي بيتبني هنا ومقفول افتراضيًا.
+  if ((await getSetting('mode', 'collect')) !== 'smart' && (await getSetting('draft_model', '0')) !== '1') {
+    console.log('[draft] smart mode off, using canned reply as draft (no model sees the message)');
     return await pickCannedReply(incoming);
   }
+  const facts = await factsList();
   const sys = [
     'إنت بتكتب مسودة رد على رسالة وصلت لمحمد شريف إسماعيل على واتساب. المسودة مش هتتبعت لحد غير لما هو يوافق عليها بنفسه.',
     'اكتب رد قصير بالمصري، جملة أو اتنين، يرد على اللي اتقال فعلاً.',
     'قواعد صارمة: متخترعش مواعيد ولا أسعار ولا أماكن ولا أسماء ولا تفاصيل شغل ولا أي معلومة مش في الرسالة.',
+    'دي المعلومات الوحيدة المسموح تعرفها عنه: ' + (facts.length ? facts.map((f) => '- ' + f).join(' ') : '(مفيش معلومات محفوظة)'),
+    'لو الرد محتاج معلومة مش موجودة في المعلومات دي، اكتب بالحرف: «مش متأكد، محمد يرد عليك بنفسه».',
     'متقولش إنك بعتت أو عملت أي حاجة، ومتوعدش بأي حاجة باسمه، ومتقولش «هبلغه» أو «هرد عليك».',
     'لو السؤال محتاج معلومة مش عندك: اكتب «مش متأكد، محمد يرد عليك بنفسه».',
     'مذكرش أي رقم تليفون ولا عنوان ولا اسم أي حد تاني. الاسم الوحيد المسموح هو اسم محمد شريف إسماعيل.',
@@ -919,6 +953,8 @@ async function handleMessage(p) {
       return;
     }
     if (ACK.some((a) => text.startsWith(a))) return;
+    const factsReply = await factsCommand(text);
+    if (factsReply) { await cmdSay(chatId, factsReply); return; }
     const pend = await getPending(chatId);
     if (pend) {
       const n = norm(text);
@@ -1145,7 +1181,7 @@ const server = http.createServer(async (req, res) => {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       if (req.method === 'POST') {
         const v = url.searchParams.get('mode');
-        if (['collect', 'draft', 'canned'].includes(v)) await setSetting('mode', v);
+        if (['collect', 'draft', 'smart', 'canned'].includes(v)) await setSetting('mode', v);
       }
       const collected = (await pool.query('select count(*)::int as n, count(*) filter (where not digested)::int as und from collected')).rows[0];
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
