@@ -186,7 +186,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v159-digits';
+const BUILD = 'v160-selfcall';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -971,7 +971,14 @@ function reactEmojiFor(text) {
   if (/[?؟]/.test(t)) return '👍';
   return '👌';
 }
-async function send(chatId, text) {
+async function send(chatId, text, opts) {
+  // جدار الحماية: ليث مبيبعتش ولا كلمة في شات حد تاني. الاستثناء الوحيد مسودة موافق عليها هو بنفسه.
+  if (!OWN_IDS.has(String(chatId)) && !(opts && opts.approved === true)) {
+    await recordOutbox(chatId, text, true, 'non-self chat refused').catch(() => {});
+    await audit(chatId, text, 'blocked', 'non-self chat refused (guard)').catch(() => {});
+    console.log('[guard] refused send to non-self chat: ' + chatId);
+    return false;
+  }
   if (blockedChat(chatId)) { await recordOutbox(chatId, text, true, 'BLOCKED NUMBER (hardcoded)'); await audit(chatId, text, 'blocked', 'BLOCKED NUMBER (hardcoded)'); console.log('[blocked] hardcoded blocklist refused send to ' + chatId); return false; }
   // «الوقف» بيمنع الإرسال لحد تاني بس. شات نفسه (الكونسول) بيفضل شغال دايمًا.
   if ((await getSetting('paused', '0')) === '1') {
