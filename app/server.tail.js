@@ -1046,8 +1046,21 @@ async function bookReply(text) {
   await audit('books', q.slice(0, 80), 'books', hits.length + ' hits');
   return 'لقيت ' + hits.length + ' نتيجة لـ«' + q + '»:\n\n' + lines.join('\n') + '\n\nهنداوي بيرفض الطلبات من السيرفر (403)، فأغلب النتايج من أرشيف الإنترنت.';
 }
+function mediaKind(p) {
+  const t = String((p && p.type) || '').toLowerCase();
+  const dt = String((p && p._data && p._data.type) || '').toLowerCase();
+  const mt = String((p && p.media && (p.media.mimetype || p.media.mimeType)) || '').toLowerCase();
+  const raw = t || dt;
+  if (raw === 'sticker') return 'sticker';
+  if (raw === 'image' || mt.startsWith('image/')) return 'image';
+  if (raw === 'ptt' || raw === 'audio' || raw === 'voice' || mt.startsWith('audio/')) return 'voice';
+  if (raw === 'video' || mt.startsWith('video/')) return 'video';
+  if (raw === 'document' || mt) return 'document';
+  return '';
+}
 async function handleMessage(p) {
   const vk = String(p.type || '');
+  const mk = mediaKind(p);
   if (!p.from || !p.id || blockedChat(p.from) || extraBlocked(p.from) || p.source === 'api') return;
   const plainTextEvent = (vk === 'chat' || vk === 'text' || vk === '') && typeof p.body === 'string' && !p.hasMedia && !p.media;
   if (!plainTextEvent && !(p.fromMe === true && OWN_IDS.has(p.from))) return;
@@ -1055,19 +1068,20 @@ async function handleMessage(p) {
     const stamp=Number(p.timestamp||0); const ts=stamp>1e12?stamp:stamp*1000;
     if (!ts || Date.now()-ts>STALE_MS || ts>Date.now()+60000 || !(await seen(p.id))) return;
     let result='';
-    if (vk === 'image' && (await getSettings()).feat_ocr === '1') {
+    if (mk === 'image' && (await getSettings()).feat_ocr === '1') {
       const m=await fetchMediaBuffer(p,MAX_OCR_BYTES);
       if(m) result=await readRasterText(m.buf);
       if (result) result='نص مقروء من الصورة محليًا (مش وصف للمشهد، وممكن تكون فيه أخطاء):\n'+result;
       else result='مقدرتش أقرأ نص واضح. جرّب لقطة أوضح بصيغة JPG أو PNG أقل من 4 ميجا.';
-    } else if (['ptt','audio','voice','video'].includes(vk) && !GEMINI_KEY) {
+    } else if ((mk === 'voice' || mk === 'video') && !GEMINI_KEY) {
       result='تفريغ الصوت وفهم الفيديو متوقفين مؤقتًا.';
-    } else if (['ptt','audio','voice'].includes(vk)) {
+    } else if (mk === 'voice') {
       const t=await transcribeVoice(p); if(t) result='نص الفويس:\n'+t;
-    } else if (vk==='video') {
+    } else if (mk === 'video') {
       const m=await fetchMediaBuffer(p); const t=m ? await visionOn(m.buf,m.type,'لخّص الفيديو واكتب اللي واضح بس.') : null;
       if(t) result='ملخص الفيديو:\n'+t;
     }
+    if (!result && p.body) result = 'محتوى المرفق: ' + String(p.body).slice(0, 3500);
     if(result) await send(p.from, result.slice(0,3500));
     return;
   }
