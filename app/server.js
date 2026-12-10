@@ -76,7 +76,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v88-chatmem';
+const BUILD = 'v89-chathist';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -534,6 +534,7 @@ async function askGemini(chatId, text, mode) {
     'متقولش أبدًا إنك بعتت أو بلّغت حد حاجة. إنت بترد في الشات ده بس.',
     'متقولش إنك مش قادر تبعت رسايل ولا تحكي عن نفسك كبوت — إنت بتساعد هنا وخلاص.',
     'رد بالمصري، جملة أو اتنين، من غير مقدمات.',
+    'لو سألك عن حاجة قالها هو قبل كده في المحادثة دي، ارجع للرسايل اللي فوق واستخدمها في الرد — مين هو، بيحب إيه، شغله، أي تفصيل قاله. متقولش مش متأكد ولا مش مسجل لو المعلومة موجودة فوق.',
     'قواعد إضافية من محمد (نفّذها زي ما هي، واللي فوق أهم):',
     rules,
   ].filter(Boolean).join('\n');
@@ -2209,7 +2210,18 @@ async function composeDraft(incoming, force, chatId, opts) {
   // كلام عادي/سوشيال: محادثة طبيعية بذاكرة نفس الشات
   if (isSocialMsg(nIn)) {
     const social = await askGemini(cid, incoming, 'auto');
-    if (social) { await audit(cid, String(incoming).slice(0, 150), 'chat', 'natural chat reply'); console.log('[chat] social reply chat=' + cid); return social; }
+    if (social) {
+      try {
+        const last = (await pool.query('select role, content from messages where chat_id=$1 order by id desc limit 1', [cid])).rows[0];
+        if (!(last && last.role === 'user' && String(last.content) === String(incoming))) {
+          await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [cid, 'user', incoming]);
+        }
+        await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [cid, 'assistant', social]);
+      } catch (e) { console.log('[chat] history save failed: ' + e.message); }
+      await audit(cid, String(incoming).slice(0, 150), 'chat', 'natural chat reply');
+      console.log('[chat] social reply chat=' + cid);
+      return social;
+    }
   }
   // الموديل بيشوف كلام شخص تاني، فمقفول إلا في وضع smart اللي بيتبني هنا ومقفول افتراضيًا.
   if (!force && (await getSetting('mode', 'collect')) !== 'smart' && (await getSetting('draft_model', '0')) !== '1') {
