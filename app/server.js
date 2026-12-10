@@ -167,7 +167,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v127-fixes';
+const BUILD = 'v128-stickers';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -195,6 +195,8 @@ async function init() {
   await pool.query("create table if not exists pending_search (chat_id text primary key, question text, created_at timestamptz default now())");
   await pool.query("create table if not exists audit_log (id bigserial primary key, chat_id text, text text, kind text, reason text, build text, created_at timestamptz default now())");
   await pool.query("create index if not exists audit_log_created_idx on audit_log (created_at desc)");
+  await pool.query("create table if not exists stickers (id bigserial primary key, hash text unique not null, kind text not null default 'static', mime text not null default 'image/webp', size int not null default 0, bytes bytea not null, pack text, label text, source text default 'self-chat', created_at timestamptz default now())");
+  await pool.query("create index if not exists stickers_created_idx on stickers (created_at desc)");
   await pool.query("insert into app_settings (key, value) values ('paused','0') on conflict (key) do nothing");
   await pool.query("insert into app_settings (key, value) values ('mode','collect') on conflict (key) do nothing");
   await pool.query("insert into app_settings (key, value) values ('autoreply','0') on conflict (key) do nothing");
@@ -639,6 +641,53 @@ async function visionOn(buf, mime, prompt) {
   const out = cleanModelText(j).trim();
   if (!out) console.log('[vision] empty status=' + r.status + ' body=' + JSON.stringify(j).slice(0, 220));
   return out || null;
+}
+function stickerKind(buf, mime) {
+  const m = String(mime || '').toLowerCase();
+  if (/was|lottie|zip/.test(m)) return 'animated';
+  if (m.indexOf('webp') >= 0) {
+    const head = buf.slice(0, 200).toString('latin1');
+    if (head.indexOf('ANIM') >= 0) return 'animated';
+  }
+  if (m.indexOf('gif') >= 0) return 'animated';
+  return 'static';
+}
+function sniffStickerMime(buf, mime) {
+  if (buf && buf.length > 12 && buf.slice(0, 4).toString('latin1') === 'RIFF' && buf.slice(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
+  const m = String(mime || '').toLowerCase();
+  return m || 'image/webp';
+}
+async function saveSticker(buf, mime, opts) {
+  const o = opts || {};
+  mime = sniffStickerMime(buf, mime);
+  const hash = crypto.createHash('sha256').update(buf).digest('hex');
+  const kind = stickerKind(buf, mime);
+  const r = await pool.query('insert into stickers (hash, kind, mime, size, bytes, pack, label, source) values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict (hash) do nothing returning id', [hash, kind, mime || 'image/webp', buf.length, buf, o.pack || null, o.label || null, o.source || 'self-chat']);
+  const added = r.rowCount > 0;
+  console.log('[sticker] ' + (added ? 'saved' : 'duplicate') + ' ' + hash.slice(0, 10) + ' kind=' + kind + ' size=' + buf.length);
+  return { added: added, id: added ? r.rows[0].id : null, hash: hash, kind: kind };
+}
+async function stickerCount() {
+  const r = await pool.query('select count(*)::int as n from stickers');
+  return r.rows[0].n;
+}
+async function stickerList(limit) {
+  const n = Math.max(1, Math.min(500, Number(limit) || 60));
+  const r = await pool.query('select id, kind, mime, size, pack, label, source, created_at from stickers order by id desc limit $1', [n]);
+  return r.rows;
+}
+async function sendStickerById(chatId, id) {
+  const r = await pool.query('select id, mime, bytes from stickers where id=$1', [Number(id)]);
+  if (!r.rows.length) return { ok: false, error: 'not found' };
+  const st = r.rows[0];
+  const res = await fetch(WAHA + '/api/sendSticker', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY },
+    body: JSON.stringify({ session: SESSION, chatId: chatId, file: { mimetype: st.mime || 'image/webp', filename: 'sticker.webp', data: Buffer.from(st.bytes).toString('base64') } }),
+  });
+  const t = await res.text();
+  console.log('[sticker] send id=' + st.id + ' chat=' + chatId + ' http=' + res.status + ' body=' + t.slice(0, 160));
+  return { ok: res.ok, status: res.status, body: t.slice(0, 300) };
 }
 async function fetchMediaBuffer(p, cap = 18 * 1024 * 1024) {
   const cands = [];
