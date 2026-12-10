@@ -20,6 +20,8 @@ const STALE_MS = Number(process.env.STALE_MS || 10 * 60 * 1000);
 // لو فيه أرقام هنا، البوت بيرد على الشاتات دي بس (فاضي = يرد على الكل)
 const ALLOW_CHATS = (process.env.ALLOW_CHATS || '').split(',').map((x) => x.trim()).filter(Boolean);
 const RETENTION_DAYS = Number(process.env.RETENTION_DAYS || 90);
+// وضع التجربة: الردود الذكية على «رسائل لنفسه» بس، وباقي الشاتات تتسجل وتتخطى
+const SELF_CHAT_ONLY = String(process.env.SELF_CHAT_ONLY || '').trim() === '1';
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
@@ -54,6 +56,8 @@ async function seen(waId) {
   const r = await pool.query('insert into wa_seen (wa_id) values ($1) on conflict do nothing returning wa_id', [waId]);
   return r.rowCount === 1;
 }
+// آخر نص بعتناه لكل شات - حماية من اللفة اللانهائية لو رسالتنا رجعت كأنها داخلة
+const sentRecent = new Map();
 async function send(chatId, text) {
   const r = await fetch(WAHA + '/api/sendText', {
     method: 'POST',
@@ -61,6 +65,7 @@ async function send(chatId, text) {
     body: JSON.stringify({ session: SESSION, chatId, text }),
   });
   if (!r.ok) throw new Error('sendText ' + r.status + ' ' + (await r.text()).slice(0, 200));
+  sentRecent.set(chatId, { text, ts: Date.now() });
 }
 async function rulesList() {
   const r = await pool.query('select rule from rules order by id');
@@ -110,7 +115,32 @@ async function run(chatId) {
 }
 
 const ACK = ['القواعد الحالية', 'مفيش قواعد مسجلة', 'مسحت كل القواعد', 'تمام، سجلت القاعدة', 'وقفت الردود', 'شغلت الردود', 'معلش، حصلت مشكلة'];
-async function rulesCommand(text) {
+// بيرجع null لو الرسالة مش أمر (يعني كلام عادي)
+function parseCommand(text) {
+  const t = (text || '').trim();
+  const low = t.toLowerCase();
+  if (/^(القواعد|قواعدي|rules|list)$/.test(low)) return { kind: 'list' };
+  if (/^(امسح القواعد|مسح القواعد|clear rules|reset)$/.test(low)) return { kind: 'clear' };
+  if (/^(ايقاف|إيقاف|وقف|pause)$/.test(low)) return { kind: 'pause' };
+  if (/^(تشغيل|كمل|resume|start)$/.test(low)) return { kind: 'resume' };
+  const m = t.match(/^(?:اضف|أضف|add)\s+([\s\S]+)$/i);
+  if (m && m[1].trim()) return { kind: 'add', arg: m[1].trim() };
+  return null;
+}
+
+async function rulesCommand(cmd) {
+  if (cmd.kind === 'list') {
+    const rs = await rulesList();
+    return rs.length ? 'القواعد الحالية:\n' + rs.map((x, i) => (i + 1) + '. ' + x).join('\n') : 'مفيش قواعد مسجلة لحد دلوقتي.';
+  }
+  if (cmd.kind === 'clear') { await pool.query('delete from rules'); return 'مسحت كل القواعد.'; }
+  if (cmd.kind === 'pause') { await setSetting('paused', '1'); return 'وقفت الردود.'; }
+  if (cmd.kind === 'resume') { await setSetting('paused', '0'); return 'شغلت الردود.'; }
+  if (cmd.kind === 'add') { await pool.query('insert into rules (rule) values ($1)', [cmd.arg]); return 'تمام، سجلت القاعدة: ' + cmd.arg; }
+  return 'معلش، حصلت مشكلة.';
+}
+
+async function rulesCommandLegacy(text) {
   const t = (text || '').trim();
   const low = t.toLowerCase();
   if (/^(القواعد|قواعدي|rules|list)$/.test(low)) {
@@ -144,9 +174,30 @@ async function handleMessage(p) {
     return;
   }
   if (isSelf) {
+    const lastSent = sentRecent.get(chatId);
+    if (lastSent && lastSent.text === text && Date.now() - lastSent.ts < 120000) {
+      console.log('[skip] echo of our own message');
+      return;
+    }
     if (ACK.some((a) => text.startsWith(a))) return;
-    const reply = await rulesCommand(text);
-    await send(chatId, reply);
+    const cmd = parseCommand(text);
+    if (cmd) {
+      const reply = await rulesCommand(cmd);
+      await send(chatId, reply);
+      console.log('[self] command ' + cmd.kind + ' handled');
+      return;
+    }
+    if (!SELF_CHAT_ONLY) {
+      const reply = await rulesCommandLegacy(text);
+      await send(chatId, reply);
+      return;
+    }
+    console.log('[self] not a command -> AI reply');
+    schedule(chatId, text);
+    return;
+  }
+  if (SELF_CHAT_ONLY) {
+    console.log('[skip] self-chat-only mode, ignoring chat: ' + chatId);
     return;
   }
   if (ALLOW_CHATS.length && !ALLOW_CHATS.includes(chatId)) {
@@ -305,6 +356,7 @@ const server = http.createServer(async (req, res) => {
 init()
   .then(() => server.listen(PORT, '0.0.0.0', () => {
     console.log('[app] listening on ' + PORT);
+    console.log('[app] mode: ' + (SELF_CHAT_ONLY ? 'SELF_CHAT_ONLY (self-chat only)' : 'normal'));
     console.log('[app] allow list: ' + (ALLOW_CHATS.length ? ALLOW_CHATS.join(',') : 'ALL chats'));
     console.log('[app] retention: ' + RETENTION_DAYS + ' days');
   }))
