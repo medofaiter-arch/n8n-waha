@@ -135,6 +135,14 @@ const IDENTITY_TEXT = [
   'أقدر أدور على النت وأجيبلك المعلومة بمصادرها، وأعمل بحث أعمق بالتفاصيل، وأجيب أسعار العملات والذهب والعملات الرقمية وأسعار المنتجات من المتاجر، ومواعيد الصلاة، والطقس والتوقعات، والتاريخ الهجري والميلادي، وآخر الأخبار، والأبحاث والورقات العلمية.',
 ].join('\n');
 const IDENTITY_Q = /(انت مين|مين انت|مين حضرتك|اسمك ايه|انت بوت|انت انسان|انت روبوت|انت مين اصلا|بتعرف تعمل ايه|بتعمل ايه|بتقدر تعمل ايه|قدراتك|تعرف تعمل ايه|بتعرف ايه)/;
+const IDENTITY_ANSWER = 'أنا ليث، مساعد محمد الآلي. برد على رسايله وأجمعله اللي يهمه، وأعمل أبحاث وملفات، وأجيب مواقيت وأسعار وأخبار، وأفهم الصور. ولو مش عارف حاجة بقولك مش عارف.';
+function identityReply(t) {
+  const s = String(t == null ? '' : t).trim();
+  if (!s || s.length > 80) return '';
+  if (!IDENTITY_Q.test(norm(s))) return '';
+  if (/(بتعمل ايه|بتعرف تعمل ايه|بتقدر تعمل ايه|قدراتك|تعرف تعمل ايه|بتعرف ايه)/.test(norm(s))) return IDENTITY_ANSWER;
+  return 'اسمي ليث، المساعد الآلي بتاع محمد. ' + IDENTITY_ANSWER;
+}
 const SEARCHISH = /(فوائد|اسباب|ازاي|ليه|كام|سعر|اسعار|اخبار|مصادر|قانون|علاج|تعريف|يعني ايه|امتي|امتى|فين|مين هو|قارن|بحث|دورلي|دور لي|ابحث)/;
 function isSocialMsg(n) {
   const t = String(n).trim();
@@ -178,7 +186,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v150-liddisplay';
+const BUILD = 'v151-identity';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -1825,6 +1833,8 @@ async function run(chatId) {
       await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3),($1,$4,$5)', [chatId, 'user', text, oksc ? 'assistant' : 'sim', reply]).catch(() => {});
       return;
     }
+    const idAns = identityReply(text);
+    if (idAns) { console.log('[identity] answered directly chat=' + chatId); await audit(chatId, String(text).slice(0, 120), 'identity', 'identity question answered directly'); await send(chatId, idAns); return; }
     const sRules = await styleRules(chatId);
     const sHint = stylePrompt(sRules);
     reply = stripOwnerIntro(polishEmoji(await askGemini(chatId, text, 'owner', sHint), text));
