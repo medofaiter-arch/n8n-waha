@@ -1237,6 +1237,7 @@ async function handleMessage(p) {
   }
   const pushName = p.pushName || (p._data && (p._data.pushName || p._data.notify)) || '';
   if (!fromMe && pushName && !chatId.endsWith('@broadcast') && !chatId.endsWith('@newsletter')) await learnContact(chatId, pushName).catch(() => {});
+  if (!fromMe) await notePerson(chatId, pushName).catch(() => {});
   const isSelf = fromMe && OWN_IDS.has(chatId) && plainTextEvent;
 
   if (fromMe && !isSelf && OWN_IDS.has(chatId)) {
@@ -1334,6 +1335,8 @@ async function handleMessage(p) {
       await cmdSay(chatId, 'شلت الوقف. رجعت شغال.');
       return;
     }
+    // v144: أسئلة عن رسايله وناسه بتتجاوب من السجل المحلي — مش بحث
+    if (isInboxQ(text)) { await cmdSay(chatId, await inboxReply()); return; }
     if ((await getSetting('mode', 'collect')) === 'collect') {
       const nd = norm(text);
       if (/^(ملخص|الملخص|ملخص الرسايل|ايه اللي فات|إيه اللي فات|مين كتب|اللي فات)$/.test(nd)) {
@@ -1575,6 +1578,30 @@ const server = http.createServer(async (req, res) => {
       const d = await disclosureBody(chat, q);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ chat: chat, q: q, would_send: d.body, blocked_money: d.blocked_money, grants: (d.grants || []).map((g) => ({ id: g.id, person: g.person, kind: g.kind })) }));
+    }
+    if (url.pathname === '/admin/inbox') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const q = String(url.searchParams.get('q') || '');
+      const hit = isInboxQ(q);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ q: q, is_inbox_question: hit, reply: hit ? await inboxReply() : null }));
+    }
+    if (url.pathname === '/admin/people') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      await ensurePeopleTable();
+      if (url.searchParams.get('demo') === '1') {
+        await notePerson('201012345678@c.us', 'أحمد من الشغل');
+        await notePerson('201098765432@c.us', 'نور');
+        await notePerson('201012345678@c.us', 'أحمد شريف');
+        const demoRows = (await pool.query("select wa_id, push_name, first_seen, last_seen, msg_count, name_log from people where wa_id in ('201012345678@c.us','201098765432@c.us') order by wa_id")).rows;
+        const lines = [];
+        for (const r of demoRows) lines.push((await personLine(r.wa_id, '')).line + ' | سجل الاسم: ' + String(r.name_log || ''));
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ demo: true, rows: demoRows, lines: lines }));
+      }
+      const rows = (await pool.query('select wa_id, push_name, first_seen, last_seen, msg_count, name_log from people order by last_seen desc limit 50')).rows;
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ count: rows.length, rows: rows }));
     }
     if (url.pathname === '/admin/grants') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
