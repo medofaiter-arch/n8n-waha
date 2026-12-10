@@ -165,7 +165,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v120-pinned-egress';
+const BUILD = 'v121-local-tools';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -603,7 +603,31 @@ async function prayerTick() {
 
 
 // ===== فهم الصور والفيديو (Gemini vision) =====
+const MAX_OCR_BYTES = 4 * 1024 * 1024;
+let ocrBusy = false;
+function validOcrRaster(buf) {
+  return Buffer.isBuffer(buf) && buf.length > 8 && buf.length <= MAX_OCR_BYTES && (
+    buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff ||
+    buf.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])));
+}
+async function readRasterText(buf) {
+  if (!validOcrRaster(buf) || ocrBusy) return '';
+  ocrBusy = true;
+  try {
+    return await new Promise(resolve => {
+      const p = spawn('/usr/bin/timeout', ['12s','/usr/bin/prlimit','--as=100663296','--','/usr/bin/tesseract','stdin','stdout','-l','ara+eng','--psm','6'], {env:{PATH:'/usr/bin:/bin',LANG:'C.UTF-8',OMP_THREAD_LIMIT:'1'},stdio:['pipe','pipe','ignore']});
+      let text='', overflow=false;
+      p.stdin.on('error',()=>{});
+      p.stdout.setEncoding('utf8');
+      p.stdout.on('data',x=>{if(text.length+x.length>12000){overflow=true;p.kill();}else text+=x;});
+      p.on('error',()=>resolve(''));
+      p.on('close',code=>resolve(code===0 && !overflow ? text.replace(/[\x00-\x08\x0b-\x1f\x7f]/g,'').trim().slice(0,3000) : ''));
+      p.stdin.end(buf);
+    });
+  } finally {ocrBusy = false;}
+}
 async function visionOn(buf, mime, prompt) {
+  if (!GEMINI_KEY) return null;
   const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
@@ -614,7 +638,7 @@ async function visionOn(buf, mime, prompt) {
   if (!out) console.log('[vision] empty status=' + r.status + ' body=' + JSON.stringify(j).slice(0, 220));
   return out || null;
 }
-async function fetchMediaBuffer(p) {
+async function fetchMediaBuffer(p, cap = 18 * 1024 * 1024) {
   const cands = [];
   if (p.media && p.media.url) cands.push(p.media.url);
   const id = (p._data && p._data.id && p._data.id._serialized) || p.id;
@@ -624,8 +648,13 @@ async function fetchMediaBuffer(p) {
       if (new URL(u).origin !== new URL(WAHA).origin) { console.log('[media] skipped non-WAHA media url'); continue; }
       const r = await fetch(u, { redirect:'error', signal:AbortSignal.timeout(12000), headers: { 'X-Api-Key': WAHA_KEY } });
       if (!r.ok) { console.log('[media] http ' + r.status + ' ' + u.slice(0, 70)); continue; }
-      const ab = await r.arrayBuffer();
-      if (ab.byteLength > 1000) return { buf: Buffer.from(ab), type: String(r.headers.get('content-type') || 'image/jpeg').split(';')[0] };
+      const declared=Number(r.headers.get('content-length')||0);
+      if (!r.body || declared>cap) { await r.body?.cancel(); continue; }
+      const reader=r.body.getReader(); const chunks=[]; let len=0;
+      try {
+        for (;;) { const x=await reader.read(); if(x.done) break; len+=x.value.length; if(len>cap){await reader.cancel();break;} chunks.push(Buffer.from(x.value)); }
+      } finally {reader.releaseLock();}
+      if(len && len<=cap) return {buf:Buffer.concat(chunks),type:String(r.headers.get('content-type')||'image/jpeg').split(';')[0]};
     } catch (e) { console.log('[media] fetch failed: ' + e.message); }
   }
   return null;
@@ -1060,6 +1089,7 @@ async function rulesList() {
   return r.rows.map((x) => x.rule);
 }
 async function askGemini(chatId, text, mode) {
+  if (!GEMINI_KEY) return '';
   const rules = (await rulesList()).join('\n') || '(مفيش)';
   const SET = await getSettings();
   const LV = { humor: SET.humor, emoji: SET.emoji };
@@ -1154,7 +1184,7 @@ async function run(chatId) {
     reply = stripOwnerIntro(await askGemini(chatId, text, 'owner'));
     // ممنوع أي تعريف بنفسه في شات صاحبه
     reply = String(reply).split('\n').filter((l) => !/المساعد الشخصي لمحمد|أنا ميسرة|انا ميسرة|المساعد الآلي/.test(l)).join('\n').trim();
-    if (!reply) reply = 'تحت أمرك.';
+    if (!reply) reply = 'الرد المفتوح متوقف مؤقتًا. تقدر تسألني عن سعر مباشر، مواقيت الصلاة، الطقس، أو بحث بمصادر.';
   }
   else {
     reply = await pickCannedReply(text);
@@ -1213,6 +1243,7 @@ function keywordIntent(nt) {
 async function classifyIntent(text) {
   const nt = norm(text);
   const kw = keywordIntent(nt);
+  if (!GEMINI_KEY) return {intent:'chat',confidence:0,arg:'',via:'local_explicit_only'};
   if (kw) return { intent: kw, confidence: 1, arg: '', via: 'keyword' };
   try {
     const sys = 'إنت بتصنّف رسالة كتبها صاحب الرقم في «رسائله لنفسه» (شات مع نفسه) للبوت بتاعه. الصنف واحد من: '
