@@ -18,6 +18,7 @@ const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized:
 pool.on('error', (e) => console.error('[db] idle error', e.message));
 
 async function init() {
+  console.log('[db] connecting, DATABASE_URL length ' + DB.length + ', ssl=require');
   await pool.query('create table if not exists messages (id bigserial primary key, chat_id text not null, role text not null, content text not null, created_at timestamptz default now())');
   await pool.query('create index if not exists messages_chat_idx on messages (chat_id, id desc)');
   await pool.query('create table if not exists wa_seen (wa_id text primary key, seen_at timestamptz default now())');
@@ -240,4 +241,4 @@ const server = http.createServer(async (req, res) => {
 
 init()
   .then(() => server.listen(PORT, '0.0.0.0', () => console.log('[app] listening on ' + PORT)))
-  .catch((e) => { console.error('[app] startup failed', e.message); process.exit(1); });
+  .catch((e) => { console.error('[app] startup failed', (e && (e.stack || e.message)) || String(e)); process.exit(1); });
