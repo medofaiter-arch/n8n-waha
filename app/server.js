@@ -76,7 +76,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v93-adhkarfix';
+const BUILD = 'v94-booksfix';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -2560,7 +2560,7 @@ async function adhkarReply(text) {
   const arr = Object.values(j)[0] || [];
   const items = arr.map((x) => ({ text: String(x.ARABIC_TEXT || x.TEXT || '').trim(), count: x.REPEAT || x.COUNT || '', ref: x.REFERENCE || '' })).filter((x) => x.text);
   if (!items.length) return null;
-  const top = items.slice(0, 12);
+  const top = items.slice(0, 8);
   const body = top.map((x, i) => (i + 1) + '. ' + x.text.replace(/\s+/g, ' ') + (x.count ? '\n   (التكرار: ' + x.count + ')' : '') + (x.ref ? '\n   [' + x.ref + ']' : '')).join('\n\n');
   await audit('adhkar', door.title, 'adhkar', items.length + ' items, sent ' + top.length);
   return door.title + ' (من حصن المسلم):\n\n' + body;
@@ -2574,11 +2574,22 @@ async function bookReply(text) {
   if (q.length < 2) return 'اكتب اسم الكتاب أو المؤلف اللي بتدور عليه.';
   const hits = [];
   try {
-    const u = 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent('(title:(' + q + ') OR creator:(' + q + ')) AND mediatype:texts AND language:(Arabic)') + '&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&fl%5B%5D=year&rows=6&output=json';
+    const u = 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent('(title:(' + q + ') OR creator:(' + q + ')) AND mediatype:texts') + '&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&fl%5B%5D=year&fl%5B%5D=language&rows=12&output=json';
     const r = await fetch(u, { headers: { 'User-Agent': 'RaqeemWhatsAppBot/1.0' } });
     if (r.ok) {
       const j = await r.json().catch(() => ({}));
-      for (const d of (j.response && j.response.docs) || []) {
+      const docs = (j.response && j.response.docs) || [];
+      const qn = norm(q);
+      const scored = docs.map((d) => {
+        const t = String(d.title || '');
+        let sc = 0;
+        if (norm(t).includes(qn)) sc += 3;
+        const lang = Array.isArray(d.language) ? d.language.join(' ') : String(d.language || '');
+        if (/arab/i.test(lang)) sc += 2;
+        if (/pdf/i.test(String(d.format || ''))) sc += 1;
+        return { d, sc };
+      }).sort((a, b) => b.sc - a.sc);
+      for (const { d } of scored.slice(0, 6)) {
         hits.push({ title: String(d.title || '').slice(0, 80), creator: String(d.creator || '').slice(0, 50), year: d.year || '', url: 'https://archive.org/details/' + d.identifier, src: 'archive.org' });
       }
     } else console.log('[books] archive http ' + r.status);
