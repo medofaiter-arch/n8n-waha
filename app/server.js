@@ -56,7 +56,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v35-spacing';
+const BUILD = 'v36-collect';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -696,7 +696,7 @@ async function scheduledTick() {
 
 async function coverTick() {
   try {
-    if (!(await coverOn())) return;
+    if (!(await coverOn()) && (await getSetting('mode', 'collect')) !== 'collect') return;
     if (pendingChats.size === 0) return;
     if (Date.now() - activityAt < WINDOW_MS) return;
     for (const [chatId, job] of [...pendingChats.entries()]) {
@@ -709,7 +709,8 @@ async function coverTick() {
 }
 
 async function handlePending(chatId, job) {
-  if (!(await coverOn())) { console.log('[cover] off, dropping ' + chatId); return; }
+  // وضع «الجمع بس» بيجمع حتى لو الردود مقفولة: صفر إرسال لحد، والمحتوى بيتسجل.
+  if (!(await coverOn()) && (await getSetting('mode', 'collect')) !== 'collect') { console.log('[cover] off, dropping ' + chatId); return; }
   const r = await pool.query('select last_me_at from chat_activity where chat_id=$1', [chatId]);
   const lastMe = r.rows.length && r.rows[0].last_me_at ? new Date(r.rows[0].last_me_at).getTime() : 0;
   if (lastMe > job.incomingAt) { console.log('[cover] he answered himself, staying silent ' + chatId); return; }
@@ -1030,7 +1031,7 @@ async function handleMessage(p) {
   const isMedia = !text && ['image', 'video', 'ptt', 'audio', 'document', 'sticker', 'location', 'vcard'].includes(kind);
   if (!text && !isMedia) return;
   if (ALLOW_CHATS.length && !ALLOW_CHATS.includes(chatId)) { console.log('[skip] chat not in allow list: ' + chatId); return; }
-  if (await coverOn()) {
+  if ((await coverOn()) || (await getSetting('mode', 'collect')) === 'collect') {
     if (text) await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [chatId, 'user', text]);
     queueIncoming(chatId, text, kind, pushName);
     return;
