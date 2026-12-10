@@ -251,8 +251,7 @@ async function fetchHtml(url, ms) {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), ms || 15000);
   try {
-    await assertPublicUrl(url);
-    const r = await fetch(url, { signal: ctl.signal, redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36', 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'ar,en;q=0.8' } });
+    const r = await publicFetch(url, { signal: ctl.signal });
     if (!r.ok) { console.log('[price] html http ' + r.status + ' ' + url.slice(0, 70)); return null; }
     const txt = await r.text();
     return txt.slice(0, 2000000);
@@ -750,8 +749,8 @@ async function fetchVoiceBuffer(p) {
   if (id) cands.push(WAHA + '/api/' + SESSION + '/messages/' + id + '/download');
   for (const u of cands) {
     try {
-      if (!String(u).startsWith(WAHA + '/')) { console.log('[media] skipped non-WAHA media url'); continue; }
-      const r = await fetch(u, { headers: { 'X-Api-Key': WAHA_KEY } });
+      if (new URL(u).origin !== new URL(WAHA).origin) { console.log('[media] skipped non-WAHA media url'); continue; }
+      const r = await fetch(u, { redirect:'error', signal:AbortSignal.timeout(12000), headers: { 'X-Api-Key': WAHA_KEY } });
       if (!r.ok) { console.log('[voice] media http ' + r.status + ' ' + u.slice(0, 60)); continue; }
       const ab = await r.arrayBuffer();
       if (ab.byteLength > 500) return { buf: Buffer.from(ab), type: String(r.headers.get('content-type') || 'audio/ogg').split(';')[0] };
@@ -868,7 +867,7 @@ async function tilawaReply(text, chatId) {
   if (!list.length) return null;
   const rec = pickReciter(list, text) || list.find((x) => /العفاسي|الحصري|المنشاوي|عبد الباسط|السديس/.test(x.name)) || list[0];
   const url = rec.server + String(num).padStart(3, '0') + '.mp3';
-  const head = await fetch(url, { method: 'HEAD' }).catch(() => null);
+  const head = await publicFetch(url, {method:'HEAD'}).catch(() => null);
   if (!head || !head.ok) { console.log('[tilawa] audio missing ' + url); return 'مش لاقي تسجيل للسورة دي بصوت ' + rec.name + '. جرّب قارئ تاني.'; }
   const okSend = chatId ? await sendAudioUrl(chatId, url, SURAHS[num - 1] + ' — ' + rec.name) : false;
   await audit(chatId || 'tilawa', SURAHS[num - 1] + ' | ' + rec.name, 'tilawa', url + (okSend ? ' sent' : ' not sent'));
@@ -880,7 +879,6 @@ const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const PDF_DIR = process.env.PDF_DIR || '/tmp/pdfout';
 const PDF_SCRIPT = process.env.PDF_SCRIPT || '/srv/app/pdf.py';
 const PYTHON_BIN = process.env.PYTHON_BIN || 'python3';
-const pdfTokens = new Map();
 function readReqJson(req, limit) {
   return new Promise((resolve) => {
     let raw = '';
@@ -903,67 +901,52 @@ function runPdf(spec) {
     ch.stderr.on('data', (d) => { err += String(d).slice(0, 400); });
     ch.on('error', (e) => resolve({ ok: false, error: 'spawn error: ' + e.message }));
     ch.on('close', (code) => {
+      fs.promises.unlink(specPath).catch(() => {});
       let bytes = 0;
       try { bytes = fs.statSync(outPath).size; } catch (e) {}
       if (code === 0 && bytes > 0) return resolve({ ok: true, bytes, file: outPath, log: err.slice(-300) });
+      fs.promises.unlink(outPath).catch(() => {});
       console.log('[pdf] failed code=' + code + ' ' + err.slice(-400));
       resolve({ ok: false, error: 'pdf failed', code, log: err.slice(-400) });
     });
   });
 }
-function pdfPublicUrl(req, fname) {
-  const token = crypto.randomBytes(10).toString('hex');
-  pdfTokens.set(fname, { token, ts: Date.now() });
-  return PANEL_ORIGIN + '/files/' + encodeURIComponent(fname) + '?t=' + token;
-}
 async function makePdfAndSend(req, spec, chatId, caption) {
   const r = await runPdf(spec);
   if (!r.ok) return r;
-  const fname = path.basename(r.file);
-  const link = pdfPublicUrl(req, fname);
-  const sent = await sendFileUrl(chatId, link, String(spec && spec.title ? spec.title : 'document').slice(0, 40) + '.pdf', 'application/pdf', caption || '');
+  let pdf;
+  try { if (r.bytes <= MAX_FILE_BYTES) pdf = await fs.promises.readFile(r.file); } finally { await fs.promises.unlink(r.file).catch(() => {}); }
+  const sent = await sendFileBytes(chatId, pdf, String(spec && spec.title ? spec.title : 'document').slice(0, 40) + '.pdf', 'application/pdf', caption || '');
   return { ok: true, bytes: r.bytes, sent };
 }
-async function sendFileUrl(chatId, url, filename, mimetype, caption) {
-  let bytes = 0;
-  { const g = await fileGate(chatId); if (g) { await audit(chatId, String(filename || 'file').slice(0, 80), 'blocked', 'file gate: ' + g); console.log('[file] refused: ' + g); return { ok: false, reason: 'gated', detail: g }; } }
-  try { await assertPublicUrl(url); } catch (e) { console.log('[file] ' + e.message); return { ok: false, reason: 'blocked_url' }; }
-  try {
-    const h = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0', Range: 'bytes=0-0' } });
-    if (!h.ok && h.status !== 206) { console.log('[file] probe ' + h.status + ' ' + url.slice(0, 120)); return { ok: false, reason: 'unreachable', status: h.status }; }
-    const cr = h.headers.get('content-range') || '';
-    const cl = Number(h.headers.get('content-length') || 0) || 0;
-    const m = /\/(\d+)\s*$/.exec(cr);
-    bytes = m ? Number(m[1]) : cl;
-    try { await h.arrayBuffer(); } catch (e) {}
-  } catch (e) { console.log('[file] probe failed: ' + e.message); return { ok: false, reason: 'unreachable' }; }
-  if (bytes > MAX_FILE_BYTES) { console.log('[file] too big ' + bytes); return { ok: false, reason: 'big', bytes }; }
-  const body = JSON.stringify({ session: SESSION, chatId, file: { url, mimetype: mimetype || 'application/octet-stream', filename: filename || 'file' }, caption: caption || '' });
+async function sendFileBytes(chatId, buf, filename, mimetype, caption) {
+  const g = await fileGate(chatId);
+  if (g || !buf?.length || buf.length > MAX_FILE_BYTES || (await getSetting('simulate','0')) === '1') return {ok:false, reason:g || 'size_or_simulate'};
+  const bytes = buf.length;
+  const body = JSON.stringify({session:SESSION, chatId, file:{data:buf.toString('base64'), mimetype:mimetype || 'application/octet-stream', filename:filename || 'file'}, caption:caption || ''});
   const errs = [];
   for (const path of ['/api/sendFile', '/api/' + SESSION + '/sendFile', '/api/sendDocument', '/api/' + SESSION + '/sendDocument']) {
     try {
       const r = await fetch(WAHA + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY }, body });
       const t = await r.text();
-      if (r.ok) { console.log('[file] sent ' + chatId + ' ' + bytes + 'B ' + (filename || '') + ' via ' + path); await audit(chatId, String(filename || url).slice(0, 120), 'file_out', bytes + 'B ' + (mimetype || '') + ' via ' + path); return { ok: true, bytes, via: path }; }
+      if (r.ok) { console.log('[file] sent ' + chatId + ' ' + bytes + 'B ' + (filename || '') + ' via ' + path); await audit(chatId, String(filename || "file").slice(0, 120), 'file_out', bytes + 'B ' + (mimetype || '') + ' via ' + path); return { ok: true, bytes, via: path }; }
       errs.push(path + ' -> ' + r.status + ' ' + t.slice(0, 160));
       console.log('[file] ' + path + ' -> ' + r.status + ' ' + t.slice(0, 160));
     } catch (e) { errs.push(path + ' -> ' + e.message); console.log('[file] ' + path + ' failed: ' + e.message); }
   }
   return { ok: false, reason: 'send_failed', errs };
 }
+async function sendFileUrl(chatId, url, filename, mimetype, caption) {
+  if (!OWN_IDS.has(String(chatId)) || await fileGate(chatId)) return {ok:false, reason:'gated'};
+  try {
+    const r = await publicFetch(url,{maxBytes:MAX_FILE_BYTES});
+    if (!r.ok) return {ok:false,reason:'unreachable',status:r.status};
+    return await sendFileBytes(chatId,r.bytes,filename,mimetype,caption);
+  } catch (e) { return {ok:false,reason:'blocked_or_failed_fetch'}; }
+}
 async function sendAudioUrl(chatId, url, caption) {
-  { const g = await fileGate(chatId); if (g) { await audit(chatId, 'audio', 'blocked', 'file gate: ' + g); console.log('[tilawa] refused: ' + g); return false; } }
-  try { await assertPublicUrl(url); } catch (e) { console.log('[tilawa] ' + e.message); return false; }
-  const body = JSON.stringify({ session: SESSION, chatId, file: { url, mimetype: 'audio/mpeg', filename: 'tilawa.mp3' }, caption });
-  for (const path of ['/api/sendFile', '/api/' + SESSION + '/sendFile']) {
-    try {
-      const r = await fetch(WAHA + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY }, body });
-      const t = await r.text();
-      if (r.ok) { console.log('[tilawa] audio sent ' + chatId); return true; }
-      console.log('[tilawa] ' + path + ' -> ' + r.status + ' ' + t.slice(0, 120));
-    } catch (e) { console.log('[tilawa] send failed: ' + e.message); }
-  }
-  return false;
+  const out = await sendFileUrl(chatId,url,'tilawa.mp3','audio/mpeg',caption);
+  return out.ok;
 }
 
 // ===== أذكار (حصن المسلم) =====
@@ -991,7 +974,7 @@ async function adhkarReply(text) {
   else if (/(رقيه|رقية|حسد|عين)/.test(n)) door = doors.find((d) => /الرقية|رقية/.test(d.title));
   else if (/(هم|غم|كرب|ضيق)/.test(n)) door = doors.find((d) => /الهم|الكرب|الغم/.test(d.title));
   if (!door) door = doors.find((d) => /دعاء/.test(d.title)) || doors[0];
-  const r = await fetch(door.text);
+  const r = await publicFetch(door.text);
   if (!r.ok) { console.log('[adhkar] door http ' + r.status); return null; }
   const rawDoor = (await r.text()).replace(/^\uFEFF/, '');
   let j = {};
@@ -1298,7 +1281,7 @@ async function qrImage() {
   ];
   for (const u of tries) {
     try {
-      const r = await fetch(u, { headers: { 'X-Api-Key': WAHA_KEY } });
+      const r = await fetch(u, { redirect:'error', signal:AbortSignal.timeout(12000), headers: { 'X-Api-Key': WAHA_KEY } });
       const ct = r.headers.get('content-type') || '';
       if (r.ok && ct.indexOf('image/') === 0) return { ct, buf: Buffer.from(await r.arrayBuffer()) };
       console.log('[qr] ' + u.split('/api/')[1] + ' -> ' + r.status + ' ' + ct);
@@ -1340,7 +1323,7 @@ const server = http.createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    const locked = new Set(['/qr','/qr.png','/admin','/admin/request-code','/admin/ping','/admin/voicein','/admin/stems','/admin/ocr','/admin/link','/admin/sticker','/admin/sendfile']);
+    const locked = new Set(['/admin/session-store','/qr','/qr.png','/admin','/admin/request-code','/admin/ping','/admin/voicein','/admin/stems','/admin/ocr','/admin/link','/admin/sticker','/admin/sendfile']);
     if (url.pathname === '/' || locked.has(url.pathname)) { res.writeHead(404); return res.end('not found'); }
     const K = '';
     const supplied = String(req.headers.authorization || '');
@@ -1731,17 +1714,6 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ count: (await numbersList()).length, rows: await numbersList() }));
     }
-    if (url.pathname === '/files/' || url.pathname.indexOf('/files/') === 0) {
-      const fname = path.basename(decodeURIComponent(url.pathname.slice(7)));
-      const rec = pdfTokens.get(fname);
-      const tok = String(url.searchParams.get('t') || '');
-      if (!rec || rec.token !== tok) { res.writeHead(404); return res.end('not found'); }
-      const fp = path.join(PDF_DIR, fname);
-      let buf;
-      try { buf = fs.readFileSync(fp); } catch (e) { res.writeHead(404); return res.end('not found'); }
-      res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Length': buf.length, 'Cache-Control': 'no-store' });
-      return res.end(buf);
-    }
     if (url.pathname === '/admin/pdf') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const j = await readReqJson(req);
@@ -1759,73 +1731,22 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify(await getSettings()));
     }
-    if (url.pathname === '/admin/voicein') {
-      if (!ok) { res.writeHead(404); return res.end('not found'); }
-      const u = String(url.searchParams.get('url') || '');
-      try {
-        const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0' } });
-        if (!r.ok) { res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ url: u, error: 'fetch ' + r.status })); }
-        const ab = Buffer.from(await r.arrayBuffer());
-        const mime = String(r.headers.get('content-type') || 'audio/mpeg').split(';')[0];
-        const t = await transcribeBuffer(ab, mime);
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(JSON.stringify({ url: u, bytes: ab.length, mime, text: t }));
-      } catch (e) {
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(JSON.stringify({ url: u, error: e.message }));
-      }
-    }
 
 
 
 
 
 
-    if (url.pathname === '/admin/ping') {
-      if (!ok) { res.writeHead(404); return res.end('not found'); }
-      const u = String(url.searchParams.get('url') || 'https://example.com');
-      const t0 = Date.now();
-      try {
-        const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(30000) });
-        const txt = await r.text();
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(JSON.stringify({ url: u, status: r.status, ms: Date.now() - t0, bytes: txt.length }));
-      } catch (e) {
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(JSON.stringify({ url: u, ms: Date.now() - t0, error: e.message }));
-      }
-    }
-    if (url.pathname === '/admin/stems') {
-      if (!ok) { res.writeHead(404); return res.end('not found'); }
-      const u = String(url.searchParams.get('url') || '');
-      try {
-        const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0' } });
-        if (!r.ok) { res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ url: u, error: 'fetch ' + r.status })); }
-        const ab = Buffer.from(await r.arrayBuffer());
-        const out = await stemsReply(selfChatId(), ab, 'in.mp3');
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(JSON.stringify({ url: u, bytes: ab.length, ...out }));
-      } catch (e) {
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(JSON.stringify({ url: u, error: e.message }));
-      }
-    }
+
+
+
     if (url.pathname === '/admin/fx') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const t = await fxReply();
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ text: t }));
     }
-    if (url.pathname === '/admin/link') {
-      if (!ok) { res.writeHead(404); return res.end('not found'); }
-      const u = String(url.searchParams.get('url') || 'https://www.google.com');
-      const pv = await linkPreview(u);
-      const shot = shotUrl(u);
-      let sent = null;
-      if (url.searchParams.get('send') === '1') sent = await sendFileUrl(selfChatId(), shot, 'link.jpg', 'image/jpeg', (pv && pv.title) || u);
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify({ url: u, preview: pv, shot, sent }));
-    }
+
     if (url.pathname === '/admin/imagine') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       res.writeHead(503, {'Content-Type':'application/json; charset=utf-8'});
@@ -1846,45 +1767,8 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ rows: r.rows }));
     }
-    if (url.pathname === '/admin/sticker') {
-      if (!ok) { res.writeHead(404); return res.end('not found'); }
-      const chat = String(url.searchParams.get('chat') || selfChatId());
-      if (!OWN_IDS.has(chat)) { res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ error: 'own chats only' })); }
-      const u = String(url.searchParams.get('url') || 'https://www.gstatic.com/webp/gallery/1.webp');
-      const tries = [];
-      const bodies = [
-        ['/api/sendSticker', { session: SESSION, chatId: chat, file: { url: u, mimetype: 'image/webp', filename: 'sticker.webp' } }],
-        ['/api/' + SESSION + '/sendSticker', { session: SESSION, chatId: chat, file: { url: u, mimetype: 'image/webp', filename: 'sticker.webp' } }],
-        ['/api/sendFile', { session: SESSION, chatId: chat, file: { url: u, mimetype: 'image/webp', filename: 'sticker.webp' } }],
-      ];
-      for (const [path, body] of bodies) {
-        try {
-          const r = await fetch(WAHA + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY }, body: JSON.stringify(body) });
-          const t = (await r.text()).slice(0, 200);
-          tries.push(path + ' -> ' + r.status + ' ' + t);
-          console.log('[sticker] ' + path + ' -> ' + r.status + ' ' + t.slice(0, 160));
-          if (r.ok) { await audit(chat, 'sticker ' + u, 'sticker_out', path); res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ ok: true, via: path, tries })); }
-        } catch (e) { tries.push(path + ' -> ' + e.message); }
-      }
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify({ ok: false, tries }));
-    }
-    if (url.pathname === '/admin/ocr') {
-      if (!ok) { res.writeHead(404); return res.end('not found'); }
-      const u = String(url.searchParams.get('url') || '');
-      try {
-        const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0' } });
-        if (!r.ok) { res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ url: u, error: 'fetch ' + r.status })); }
-        const ab = Buffer.from(await r.arrayBuffer());
-        const mime = String(r.headers.get('content-type') || 'image/jpeg').split(';')[0];
-        const d = await visionOn(ab, mime, String(url.searchParams.get('prompt') || ''));
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(JSON.stringify({ url: u, bytes: ab.length, mime, text: d }));
-      } catch (e) {
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(JSON.stringify({ url: u, error: e.message }));
-      }
-    }
+
+
     if (url.pathname === '/admin/prayer') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const s = await getSettings();
@@ -1929,14 +1813,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ build: BUILD, count: rows.length, rows }));
     }
-    if (url.pathname === '/admin/sendfile') {
-      if (!ok) { res.writeHead(404); return res.end('not found'); }
-      const chat = String(url.searchParams.get('chat') || selfChatId());
-      if (!OWN_IDS.has(chat)) { res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ error: 'only own chats for this test endpoint', chat })); }
-      const out = await sendFileUrl(chat, String(url.searchParams.get('url') || ''), String(url.searchParams.get('name') || 'file'), String(url.searchParams.get('mime') || ''), String(url.searchParams.get('caption') || ''));
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify({ chat, url: String(url.searchParams.get('url') || ''), result: out }));
-    }
+
     if (url.pathname === '/admin/voice') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const text = String(url.searchParams.get('text') || 'أهلاً بيك، أنا ميسرة مساعد محمد الشخصي.');
