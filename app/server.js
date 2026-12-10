@@ -918,7 +918,7 @@ async function send(chatId, text) {
   if (S2.kill === '1' && !isConsole(chatId)) { await recordOutbox(chatId, text, true, 'kill switch'); await audit(chatId, text, 'blocked', 'kill switch'); console.log('[kill] all replies stopped by panel switch'); return false; }
   if (extraBlocked(chatId)) { await recordOutbox(chatId, text, true, 'blocked from panel'); await audit(chatId, text, 'blocked', 'blocked from panel'); console.log('[blocked] panel blocklist refused send to ' + chatId); return false; }
   if (!(await rateOk())) { await recordOutbox(chatId, text, true, 'rate cap'); await audit(chatId, text, 'blocked', 'rate cap'); return false; }
-  if (!isConsole(chatId)) text = emojiFix(text);
+  text = emojiFix(text);
   if (S2.prefix_on === '1' && S2.prefix_text && !String(text).startsWith(S2.prefix_text)) text = S2.prefix_text + '\n' + text;
   if (S2.typing === '1') await typingOn(chatId);
   await humanDelay(text);
