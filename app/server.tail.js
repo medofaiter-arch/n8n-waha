@@ -1279,6 +1279,17 @@ async function handleMessage(p) {
       return;
     }
     if (ACK.some((a) => text.startsWith(a))) return;
+    const mw = masterWord(text);
+    if (mw) {
+      const st = await applyMaster(mw === 'on');
+      await cmdSay(chatId, mw === 'on'
+        ? '✅ شغلت كل حاجة.\n\n• الرد التلقائي: شغال\n• الغطا للغرباء: شغال بالنص المحفوظ بس\n• الإشعار هنا: قبل أي رد\n• المجموعات: مقفولة لحد ما تفعّل مجموعة بنفسها\n• الإرسال لرقم معين في وقت معين: لسه محتاج موافقتك كل مرة («أيوه»)\n\nتقفلها بـ«وقف».'
+        : '⛔ وقفت كل حاجة.\n\nصفر إرسال لأي حد، مفيش رد تلقائي، ومفيش غطا. شاتك انت شغال عادي. ترجعها بـ«شغل».');
+      return;
+    }
+    const rep0 = await returnReport(false);
+    if (rep0) { await cmdSay(chatId, rep0); }
+
     const factsReply = await factsCommand(text);
     if (factsReply) { await cmdSay(chatId, factsReply); return; }
     const pend = await getPending(chatId);
@@ -1503,6 +1514,39 @@ const server = http.createServer(async (req, res) => {
       const html = await adminPage();
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end(html);
+    }
+    if (url.pathname === '/admin/master') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const state = String(url.searchParams.get('state') || '');
+      const dry = url.searchParams.get('dry') === '1';
+      const now = await masterState();
+      if (state !== 'on' && state !== 'off') {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ state: now.master === '1' ? 'on' : 'off', now }));
+      }
+      if (dry) {
+        const would = state === 'on'
+          ? { master: '1', cover: '1', autoreply: '1', mode: 'canned', kill: '0' }
+          : { master: '0', cover: '0', autoreply: '0', mode: 'collect', kill: '1', pending_cleared: pendingChats.size };
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ dry: true, requested: state, now, would }));
+      }
+      const after = await applyMaster(state === 'on');
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ applied: state, now: after }));
+    }
+    if (url.pathname === '/admin/report') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const dry = url.searchParams.get('dry') === '1';
+      const body = await returnReport(dry);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ dry: dry, empty: !body, body: body }));
+    }
+    if (url.pathname === '/admin/urgent') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const q = String(url.searchParams.get('q') || '');
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ q: q, urgent: isUrgentText(q), word: urgentWord(q), window_s: Math.round(WINDOW_MS / 1000) }));
     }
     if ((req.method === 'POST' || req.method === 'GET') && url.pathname === '/admin/cover') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
