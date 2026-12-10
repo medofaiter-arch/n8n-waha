@@ -167,7 +167,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v132-tone-model';
+const BUILD = 'v133-guards';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -1163,6 +1163,8 @@ function emojiTooNew(core) {
 // ===== تصنيف النبرة بالنموذج (مخرج صغير) والقوايم fallback =====
 const TONE_SET = ['اعتذار','شكر','شكوى','تعب_مرض','عزاء','تهنئة','هزار','طلب_قرار','طلب_شغل','سؤال_معلومات','كلام_عادي'];
 const toneCache = new Map();
+let toneFails = 0;
+let toneSkipUntil = 0;
 async function toneClassify(text) {
   const key = String(text == null ? '' : text).slice(0, 300);
   if (toneCache.has(key)) return toneCache.get(key);
@@ -1173,7 +1175,7 @@ async function toneClassify(text) {
     if (TONE_CUE.test(n) || emojiScan(key).count) return { tone: 'كلام_عادي', zero_emoji: false, needs_search: false, src: 'fallback' };
     return { tone: 'كلام_عادي', zero_emoji: false, needs_search: false, src: 'fallback' };
   };
-  if (!GEMINI_KEY) return fb();
+  if (!GEMINI_KEY || Date.now() < toneSkipUntil) return fb();
   const ask = ['صنّف رسالة واتساب دي ورجّع JSON بس من غير أي كلام تاني بالمفاتيح دي:',
     '{"tone":"...","zero_emoji":true,"needs_search":true}',
     'tone واحدة بس من: ' + TONE_SET.join(' | '),
@@ -1185,17 +1187,23 @@ async function toneClassify(text) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
       body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: ask }] }], generationConfig: { maxOutputTokens: 80, temperature: 0, responseMimeType: 'application/json' } }),
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(20000),
     });
     const j = await res.json();
     const txt = ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).map((x) => x.text).filter(Boolean).join(' ');
     const o = JSON.parse(txt);
     const out = { tone: TONE_SET.indexOf(o.tone) >= 0 ? o.tone : 'كلام_عادي', zero_emoji: o.zero_emoji === true, needs_search: o.needs_search === true, src: 'model' };
+    toneFails = 0;
     if (toneCache.size > 400) toneCache.clear();
     toneCache.set(key, out);
     console.log('[tone] ' + out.tone + ' zero=' + out.zero_emoji + ' search=' + out.needs_search + ' | ' + key.slice(0, 40));
     return out;
-  } catch (e) { console.log('[tone] model failed, fallback: ' + e.message); return fb(); }
+  } catch (e) {
+    toneFails++;
+    if (toneFails >= 2) { toneSkipUntil = Date.now() + 120000; console.log('[tone] two failures -> keyword fallback for 2 minutes'); }
+    console.log('[tone] model failed, fallback: ' + e.message);
+    return fb();
+  }
 }
 function emojiCheck(incoming, reply, rules, hint) {
   const reasons = [];
@@ -1229,8 +1237,9 @@ function emojiCheck(incoming, reply, rules, hint) {
     reasons.push('cold-stripped');
   }
   const incCount = incInfo.count;
+  const incAllCold = incCount > 0 && incInfo.emojis.every((e) => COLD_EMOJI.has(emojiCore(e)));
   const positiveExc = posTalk || /(تسلم|شكرا|متشكر|العفو)/.test(nInc);
-  const cap = incCount > 0 ? (String(out).length <= 140 ? 1 : 2) : (positiveExc ? 1 : 0);
+  const cap = incAllCold ? 0 : (incCount > 0 ? (String(out).length <= 140 ? 1 : 2) : (positiveExc ? 1 : 0));
   if (emojiCount(out) > cap) { out = keepLastEmojis(out, cap); reasons.push('cap:' + cap); }
   const before = out;
   out = moveEmojiToEnd(out);
@@ -1250,6 +1259,14 @@ function emojiCheck(incoming, reply, rules, hint) {
   out = out.replace(/[ \t]{2,}/g, ' ').replace(/^[\s،,.!?؟]+/, '').trim();
   return { verdict: reasons.length ? 'strip' : 'pass', text: out, reasons: reasons };
 }
+const HANDOFF_RE = /(محمد هو اللي هيرد|محمد اللي هيرد|محمد هيرد عليك|هو اللي يرد عليك بنفسه|هو اللي هيرد عليك بنفسه)/;
+const HANDOFF_OK = /(فلوس|دفع|مبلغ|جنيه|دولار|قرض|سلف|التزام|وعد|عقد|ميعاد محدد|موعد محدد|بيانات شخصيه|بياناتي|قرار شخصيه|قرار شخصي|هسيب|هستقيل|هسافر|هتجوز|هشتري|هبيع|هستلف)/;
+function stripHandoff(t) {
+  const lines = String(t || '').split('\n');
+  const keep = lines.filter((l) => !HANDOFF_RE.test(l));
+  const out = keep.join('\n').trim();
+  return out || '';
+}
 async function finalizeReply(chatId, incoming, reply, regen, hint) {
   let rules = [];
   try { rules = await styleRules(chatId); } catch (e) { rules = []; }
@@ -1266,6 +1283,16 @@ async function finalizeReply(chatId, incoming, reply, regen, hint) {
     } catch (e) { console.log('[emoji] regen failed: ' + e.message); out = stripAllEmoji(out); }
   }
   if (v.verdict !== 'pass') console.log('[emoji] ' + v.verdict + ' chat=' + chatId + ' reasons=' + v.reasons.join(','));
+  // التحويل لمحمد يتضيّق: قرار شخصي أو معلومة خاصة أو التزام/فلوس بس
+  if (HANDOFF_RE.test(out) && !HANDOFF_OK.test(norm(incoming))) {
+    if (typeof regen === 'function') {
+      try {
+        const again = await regen();
+        if (again) { const v2 = emojiCheck(incoming, again, rules, hint); out = v2.verdict === 'regenerate' ? stripAllEmoji(v2.text) : v2.text; }
+      } catch (e) { console.log('[handoff] regen failed: ' + e.message); }
+    }
+    if (HANDOFF_RE.test(out)) { const st = stripHandoff(out); if (st) { out = st; console.log('[handoff] removed handoff line chat=' + chatId); } }
+  }
   return await applyStyle(chatId, out, null);
 }
 function arDigits(s) { return String(s || '').replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (d) => String((d.charCodeAt(0) & 0x0f))); }
@@ -1548,7 +1575,7 @@ async function askGemini(chatId, text, mode, extra) {
     'مهمتك ترد على اللي بيكلمه رد مفيد ومختصر، زي مساعد شخصي محترم بيعرف شغله. رد على السؤال نفسه.',
     'لو اللي بيكلمك بيسأل سؤال عادي (إنت فين، إيه الأخبار، عايز حاجة، استفسار عن شغل أو ميعاد) جاوب على السؤال نفسه في جملة مفيدة، ومتقولش «هو هيرد عليك» غير لو السؤال محتاج قرار منه.',
     'سطر الترحيب بيتكتب تلقائيًا قبلك في أول رسالة، فمتكتبش تحية ولا تعرّف بنفسك تاني، كمّل على طول.',
-    'لو الرسالة فيها فلوس أو دفع أو التزام أو وعد أو موعد ملزم أو بيانات شخصية، متوافقش ومتقولش إنك هتبعت: قول إن ده محمد هو اللي هيرد عليه بنفسه.',
+    'التحويل لمحمد مسموح في أربع حالات بس: قرار شخصي يخصه، معلومة خاصة عنه، التزام أو وعد، أو فلوس ودفع. غير كده رد إنت بنفسك — الشكر والشكوى والزعل والهزار والتهنئة والأسئلة العادية كلها ردك إنت، وممنوع تقول «محمد هو اللي هيرد» فيها.',
     'لو الرسالة من مجموعة: رد قصير ومحترم يخص اللي كتب بس، ومتتكلمش باسم الجروب ولا ترد على حد تاني.',
     'إنت مش عارف مواعيد محمد ولا أسعاره ولا أماكنه ولا تفاصيل شغله. لو حد سأل عن حاجة زي كده متخترعهاش خالص: قول إنك مش متأكد منها وإن محمد هو اللي يأكدها.',
     'اكتب عربي بس، ومتستخدمش أي حروف من لغات تانية.',
