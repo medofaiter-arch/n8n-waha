@@ -1090,6 +1090,12 @@ async function handleMessage(p) {
     } else if (mk === 'video') {
       const m=await fetchMediaBuffer(p); const t=m ? await visionOn(m.buf,m.type,'لخّص الفيديو واكتب اللي واضح بس.') : null;
       if(t) result='ملخص الفيديو:\n'+t;
+    } else if (mk === 'sticker') {
+      const m=await fetchMediaBuffer(p);
+      if (m) {
+        const r=await saveSticker(m.buf, m.type, { source: 'self-chat' });
+        result = r.added ? '✅ حفظت الاستيكر (' + (r.kind === 'animated' ? 'متحرك' : 'ثابت') + '). عندك في المكتبة ' + (await stickerCount()) + ' استيكر.' : 'الاستيكر ده محفوظ قبل كده، مش هكرره.';
+      } else result='مقدرتش أنزّل الاستيكر ده.';
     }
     if (!result && p.body) result = 'محتوى المرفق: ' + String(p.body).slice(0, 3500);
     if(result) await send(p.from, result.slice(0,3500));
@@ -1425,6 +1431,21 @@ const server = http.createServer(async (req, res) => {
       const rows = (await pool.query('select id, chat_id, chat_name, incoming, draft_text, status, created_at from drafts order by id desc limit 50')).rows;
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ draft_mode: await getSetting('draft_mode', '0'), count: rows.length, rows }));
+    }
+    if (url.pathname === '/admin/stickers') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const items = await stickerList(url.searchParams.get('limit'));
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ count: await stickerCount(), items: items }));
+    }
+    if (url.pathname === '/admin/sticker/send') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const chat = String(url.searchParams.get('chat') || selfChatId() || '');
+      const id = String(url.searchParams.get('id') || '');
+      if (!chat || !id) { res.writeHead(400); return res.end('{"error":"chat and id required"}'); }
+      const out = await sendStickerById(chat, id);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ chat: chat, id: id, sent: out.ok, status: out.status, body: out.body }));
     }
     if (url.pathname === '/admin/canned') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
