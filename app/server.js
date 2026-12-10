@@ -186,7 +186,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v158-wake';
+const BUILD = 'v159-digits';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -779,7 +779,7 @@ async function ensureReminders() {
   await pool.query('create table if not exists reminders (id serial primary key, chat_id text not null, text text not null, due_at timestamptz not null, sent boolean default false, created_at timestamptz default now())').catch((e) => console.log('[remind] table: ' + e.message));
 }
 function parseReminder(text) {
-  const n = norm(text);
+  const n = norm(text).replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06F0));
   if (!/(فكرني|ذكرني|افتكرني)/.test(n)) return null;
   const hourM = n.match(/الساع[هة]\s*(\d{1,2})/);
   if (hourM || /بكره|بكرة|غدا|غداً|الصبح/.test(n)) {
@@ -798,7 +798,7 @@ function parseReminder(text) {
     const ack = 'تمام، هفكّرك ' + (sameDay ? '' : 'بكرة ') + 'الساعة ' + (hh % 12 === 0 ? 12 : hh % 12) + ' ' + ampm;
     return { ms: target.getTime() - nowD.getTime(), what: what2 || 'التذكير', unit: 'clock', n: hh, at: target.toISOString(), ack: ack };
   }
-  const m = n.match(/(بعد|في|خلال)\s+(\d+)\s*(دقيقه|دقايق|دقيقتين|ساعه|ساعات|ساعتين|يوم|ايام|يومين|اسبوع)/);
+  const m = n.match(/(بعد|في|خلال)\s+(\d+)?\s*(دقيقه|دقايق|دقيقتين|ساعه|ساعات|ساعتين|يوم|ايام|يومين|اسبوع)/);
   if (!m) return null;
   let n2 = Number(m[2]);
   const unit = m[3];
