@@ -186,7 +186,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v156-emoji-ctx';
+const BUILD = 'v157-refs';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -902,8 +902,16 @@ async function pickEmojiFor(text, avoid) {
     return e ? e[0] : '';
   } catch (e) { console.log('[emoji] picker failed: ' + e.message); return ''; }
 }
+function stripRefs(t) {
+  let s = String(t == null ? '' : t);
+  s = s.replace(/\[\s*[\u0660-\u0669\d]+(\s*[,،]\s*[\u0660-\u0669\d]+)*\s*\]/g, '');
+  s = s.replace(/\[\s*(المصدر|مصدر|مصادر|مرجع|مراجع)\s*[\u0660-\u0669\d]*\s*\]/g, '');
+  s = s.replace(/\(\s*(المصدر|مرجع)\s*[\u0660-\u0669\d]+\s*\)/g, '');
+  s = s.replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n');
+  return s;
+}
 async function emojiFix(chatId, t) {
-  let out = String(t == null ? '' : t).replace(WARM_BANNED_RE, '').replace(/[ ]{2,}/g, ' ').replace(/\s+$/, '');
+  let out = stripRefs(t).replace(WARM_BANNED_RE, '').replace(/[ ]{2,}/g, ' ').replace(/\s+$/, '');
   const key = 'lastemoji:' + String(chatId || '');
   let avoid = '';
   try { avoid = await getSetting(key, '') || ''; } catch (e) {}
@@ -3275,12 +3283,24 @@ function waFormat(t) {
     .trim();
 }
 async function composeFromSource(incoming, sources, cid) {
-  const list = Array.isArray(sources) ? sources : [sources];
+  let list = Array.isArray(sources) ? sources.slice() : [sources];
+  // فلتر بلد المصدر: مصدر من دولة تانية مش يتحل بيه سؤال محلي
+  const CC = { '.sa': /(السعودي|السعوديه|الرياض|جده|مكه)/, '.ae': /(الامارات|دبي|ابوظبي)/, '.kw': /(الكويت)/, '.qa': /(قطر)/, '.bh': /(البحرين)/, '.om': /(عمان)/, '.jo': /(الاردن)/ };
+  const qn = norm(String(incoming || ''));
+  const kept = list.filter((x) => {
+    const h = hostOf(x.url);
+    for (const cc of Object.keys(CC)) { if (h.endsWith(cc) && !CC[cc].test(qn)) { console.log('[src] dropped foreign ' + h + ' for: ' + qn.slice(0, 40)); return false; } }
+    return true;
+  });
+  if (!kept.length) return 'معلش، مفيش عندي مصدر مطابق للسياق ده، فمش هأكد المعلومة.';
+  list = kept;
   if (!list.length) return null;
   const blocks = list.map((x, i) => '[' + (i + 1) + '] ' + x.title + ' — ' + x.url + (x.when ? ' — ' + x.when : '') + '\n<<<\n' + String(x.text || '').slice(0, 4000) + '\n>>>').join('\n\n');
   const sys = [
     'إنت ليث، مساعد محمد على واتساب، وبترد بالمصري.',
     'قدامك ' + list.length + ' مصادر. المصادر دي هي الوحيدة المسموح بيها، ومتضيفش أي معلومة من عندك.',
+    'المصادر لازم تكون من نفس بلد السؤال وسياقه. متستشهدش بمصدر من بلد تاني على سؤال محلي، ومتخلطش مواعيد أو أرقام من دولة بمصر.',
+    'لو مفيش مصدر مطابق للبلد أو السياق، قول بصراحة إن المعلومة مش مؤكدة، ومتبنيش الرد على مصدر غريب.',
     'اقرا محتوى كل مصدر كله واستخرج منه التفاصيل نفسها: أرقام، أسماء، تواريخ، بنود، أسباب، ونتائج. مش العنوان ومش سطر ملخص.',
     'نظّم الرد: جملة افتتاحية قصيرة، وبعدها عناوين فرعية أو نقاط مرتّبة فيها التفاصيل اللي استخرجتها.',
     'لو أكتر من مصدر اتكلم عن نفس النقطة ادمجهم في شرح واحد، ولو اختلفوا وضّح الاختلاف صريح.',
