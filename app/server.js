@@ -22,9 +22,11 @@ const ALLOW_CHATS = (process.env.ALLOW_CHATS || '').split(',').map((x) => x.trim
 const RETENTION_DAYS = Number(process.env.RETENTION_DAYS || 90);
 // وضع التجربة: الردود الذكية على «رسائل لنفسه» بس، وباقي الشاتات تتسجل وتتخطى
 const SELF_CHAT_ONLY = String(process.env.SELF_CHAT_ONLY || '').trim() === '1';
-// وضع «أنا مشغول»: بيتفعّل بأمر من «رسائله لنفسه» بس، ومقفول افتراضيًا
-const BUSY_DELAY = Number(process.env.BUSY_DELAY_MS || process.env.AUTO_REPLY_DELAY_MS || 10000);
-const IDENTITY = 'السلام عليكم، أنا المساعد الشخصي الخاص بمحمد شريف خالد';
+// وضع «التغطية»: البوت يقترح عليه في «رسائله لنفسه» الأول، ويبعت للناس بس لو سكت.
+// مقفول افتراضيًا، وبيتفعّل بأمر منه: «أنا مشغول». بيقفل بـ«أنا رجعت».
+// نافذة النشاط: طول ما هو بيبعت أي رسالة في أي شات، مفيش رد تلقائي خالص.
+const WINDOW_MS = Number(process.env.ACTIVITY_WINDOW_MS || 8 * 60 * 1000);
+const IDENTITY = 'السلام عليكم، أنا خالد، المساعد الشخصي لمحمد شريف إسماعيل.';
 
 // هويات محمد على واتساب: الرقم (@c.us) والـLID (@lid) اللي واتساب بيستخدمه في النسخ الجديدة
 const OWN_IDS = new Set([OWN]);
@@ -44,7 +46,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v11-busy';
+const BUILD = 'v13-presence';
 
 const pool = new Pool({ connectionString: DB, max: 4, ssl: { rejectUnauthorized: false } });
 pool.on('error', (e) => console.error('[db] idle error', e.message));
@@ -57,7 +59,7 @@ async function init() {
   await pool.query('create table if not exists rules (id bigserial primary key, rule text not null, created_at timestamptz default now())');
   await pool.query('create table if not exists settings (key text primary key, value text not null)');
   await pool.query('create table if not exists contacts (wa_id text primary key, name text not null, source text not null default \'learned\', updated_at timestamptz default now())');
-  await pool.query('create table if not exists busy_intro (chat_id text primary key, sent_at timestamptz default now())');
+  await pool.query('create table if not exists cover_intro (chat_id text primary key, sent_at timestamptz default now())');
   await pool.query('create table if not exists chat_activity (chat_id text primary key, last_me_at timestamptz, updated_at timestamptz default now())');
   await pool.query('create table if not exists pending_sends (chat_id text primary key, stage text not null, wa_id text, name text, draft text not null, candidates jsonb, created_at timestamptz default now())');
   await pool.query("insert into settings (key, value) values ('paused','0') on conflict (key) do nothing");
@@ -235,6 +237,7 @@ async function askGemini(chatId, text, autoMode) {
   const sys = [
     autoMode ? 'إنت بترد على شخص بيكلم محمد مش على محمد نفسه. سطر الترحيب بيتكتب تلقائيًا قبلك، فمتكتبش تحية ولا تعرّف بنفسك تاني، كمّل الرد على طول في سطرين بالكتير.' : null,
     'انت المساعد الشخصي لصاحب هذا الرقم على واتساب، وبترد بالنيابة عنه.',
+    'إسمك خالد. إنت المساعد الشخصي لمحمد شريف إسماعيل. متقولش إنك محمد أبدًا، ومتتصرفش كأنك هو.',
     'من أول رسالة لازم تكون واضح إنك مساعد آلي (بوت) بيشتغل بالنيابة عنه. متقولش أبدًا إنك هو، ومتدّعيش إنك إنسان.',
     'أي حاجة فيها التزام أو فلوس أو دفع أو وعود أو مواعيد ملزمة أو بيانات شخصية: متردّيش عليها بنفسك، قول إنك هتنقلها له وهو هيرد بنفسه.',
     'بترد بس على اللي وصلك، مبتدأش كلام مع حد. رد بالمصري، جملة أو اتنين قصار، ودود ومحترم.',
@@ -276,7 +279,7 @@ async function run(chatId) {
   console.log('[run] replied to ' + chatId);
 }
 
-const ACK = ['تمام، أنا مشغول', 'تمام، إنت موجود', 'الرد التلقائي', 'اكتب اسم الشخص', 'هبعت لـ', 'مش لاقي حد', 'لقيت أكتر من واحد', 'اتبعت لـ', 'لغيت الإرسال', 'مفيش حاجة مستنية', 'محاولة الإرسال فشلت', 'القواعد الحالية', 'مفيش قواعد مسجلة', 'مسحت كل القواعد', 'تمام، سجلت القاعدة', 'وقفت الردود', 'شغلت الردود', 'معلش، حصلت مشكلة'];
+const ACK = ['تمام، أنا مشغول', 'تمام، رجعت', 'التغطية', 'اكتب اسم الشخص', 'هبعت لـ', 'مش لاقي حد', 'لقيت أكتر من واحد', 'اتبعت لـ', 'لغيت الإرسال', 'مفيش حاجة مستنية', 'محاولة الإرسال فشلت', 'القواعد الحالية', 'مفيش قواعد مسجلة', 'مسحت كل القواعد', 'تمام، سجلت القاعدة', 'وقفت الردود', 'شغلت الردود', 'معلش، حصلت مشكلة'];
 // بيرجع null لو الرسالة مش أمر (يعني كلام عادي)
 function parseCommand(text) {
   const t = (text || '').trim();
@@ -285,8 +288,8 @@ function parseCommand(text) {
   if (/^(امسح القواعد|مسح القواعد|clear rules|reset)$/.test(low)) return { kind: 'clear' };
   const nt = norm(t);
   if (/^(الحاله|حالتك|status)$/.test(nt)) return { kind: 'status' };
-  if (/^(انا مشغول|مشغول|رد عني|شغل الرد|شغل الرد التلقائي|تشغيل|كمل|resume|start)$/.test(nt)) return { kind: 'busy_on' };
-  if (/^(انا موجود|موجود|خلصت|ايقاف|وقف|pause|بطل الرد|اقفل الرد)$/.test(nt)) return { kind: 'busy_off' };
+  if (/^(انا مشغول|مشغول|غطي عني|رد عني|شغل الرد|شغل الرد التلقائي|تشغيل|كمل|resume|start)$/.test(nt)) return { kind: 'busy_on' };
+  if (/^(انا رجعت|رجعت|انا موجود|موجود|خلصت|ايقاف|وقف|pause|بطل الرد|اقفل الرد)$/.test(nt)) return { kind: 'busy_off' };
   const t2 = t.replace(/^(?:بص|طيب|تمام|ممكن|لو سمحت|بليز|please|يا سيدي|يا باشا)[\s،,]+/i, '').trim();
   const sendM = t2.match(/^(?:[اأإ]?بعت|[اأإ]?رسل|[اأإ]?بعتل)\s*ل\s*(?:ـ)?\s*([\s\S]+)$/);
   if (sendM && sendM[1].trim()) return { kind: 'send', arg: sendM[1].trim() };
@@ -306,29 +309,27 @@ async function rulesCommand(cmd, chatId) {
   }
   if (cmd.kind === 'clear') { await pool.query('delete from rules'); return 'مسحت كل القواعد.'; }
   if (cmd.kind === 'busy_on') {
-    await setSetting('busy', '1');
-    await pool.query('delete from busy_intro');
-    console.log('[busy] on');
-    return 'تمام، أنا مشغول. هرد عنك على اللي يبعتلك، وأول رد في كل شات هيقول إنه مساعدك الشخصي.';
+    await setSetting('cover', '1');
+    await pool.query('delete from cover_intro');
+    console.log('[cover] on');
+    return 'تمام، أنا مشغول. هبعتلك هنا اللي يكتبلك وهقترح رد، وهبعتله بس لو سكت ' + Math.round(WINDOW_MS / 1000) + ' ثانية. لو كتبت أي حاجة هنا هسيبها لك.';
   }
   if (cmd.kind === 'busy_off') {
-    await setSetting('busy', '0');
-    const n = autoTimers.size;
-    for (const v of autoTimers.values()) clearTimeout(v.timer);
-    autoTimers.clear();
-    console.log('[busy] off, cleared ' + n + ' pending');
-    return 'تمام، إنت موجود. بطّلت الرد عنك.' + (n ? ' ولغيت ' + n + ' رد كان مستني.' : '');
+    await setSetting('cover', '0');
+    const n = pendingChats.size;
+    pendingChats.clear();
+    console.log('[cover] off, cleared ' + n + ' pending');
+    return 'تمام، رجعت. بطّلت الرد عنك.' + (n ? ' ولغيت ' + n + ' رد كان مستني.' : '');
   }
   if (cmd.kind === 'status') {
-    const b = (await getSetting('busy', '0')) === '1';
-    return b ? 'الرد التلقائي شغال (إنت مشغول).' : 'الرد التلقائي مقفول (إنت موجود).';
+    const b = await coverOn();
+    return b ? 'التغطية شغالة (إنت مشغول). أي رسالة جاية هبعتلك هنا اللي كتبها وهقترح رد.' : 'التغطية مقفولة. مش برد عنك على حد.';
   }
   if (cmd.kind === 'pause') {
     await setSetting('paused', '1');
-    const n = autoTimers.size;
-    for (const v of autoTimers.values()) clearTimeout(v.timer);
-    autoTimers.clear();
-    console.log('[pause] cleared ' + n + ' pending auto replies');
+    const n = pendingChats.size;
+    pendingChats.clear();
+    console.log('[pause] cleared ' + n + ' pending');
     return 'وقفت الردود.' + (n ? ' ولغيت ' + n + ' رد كان مستني.' : '');
   }
   if (cmd.kind === 'resume') { await setSetting('paused', '0'); return 'شغلت الردود.'; }
@@ -369,36 +370,48 @@ async function rulesCommandLegacy(text) {
 async function markMe(chatId) {
   await pool.query('insert into chat_activity (chat_id, last_me_at) values ($1, now()) on conflict (chat_id) do update set last_me_at=now()', [chatId]);
 }
-const autoTimers = new Map();
-function scheduleAuto(chatId, text, kind) {
-  const cur = autoTimers.get(chatId);
-  if (cur) { clearTimeout(cur.timer); console.log('[auto] replaced pending timer for ' + chatId); }
-  const incomingAt = Date.now();
-  const timer = setTimeout(() => { runAuto(chatId).catch((e) => console.error('[auto]', e.message)); }, BUSY_DELAY);
-  autoTimers.set(chatId, { timer, text, kind, incomingAt });
-  console.log('[auto] scheduled in ' + BUSY_DELAY + 'ms chat=' + chatId + ' text=' + (text ? text.slice(0, 30) : '(' + kind + ')'));
+function selfChatId() { for (const id of OWN_IDS) if (String(id).endsWith('@lid')) return String(id); return OWN; }
+// آخر لحظة بعت فيها هو أي رسالة في أي شات (أي fromMe)
+let activityAt = Date.now();
+const pendingChats = new Map();
+async function coverOn() { return (await getSetting('cover', '0')) === '1'; }
+
+function queueIncoming(chatId, text, kind, name) {
+  if (pendingChats.has(chatId)) console.log('[cover] replaced pending for ' + chatId);
+  pendingChats.set(chatId, { text, kind, name, incomingAt: Date.now() });
+  console.log('[cover] queued ' + chatId + ' | quiet ' + Math.round((Date.now() - activityAt) / 1000) + 's of ' + Math.round(WINDOW_MS / 1000) + 's');
 }
-async function runAuto(chatId) {
-  const job = autoTimers.get(chatId);
-  autoTimers.delete(chatId);
-  if (!job) return;
-  if ((await getSetting('busy', '0')) !== '1') { console.log('[auto] busy mode is off, skipping reply to ' + chatId); return; }
-  if ((await getSetting('paused', '0')) === '1') { console.log('[auto] paused, skipping reply to ' + chatId); return; }
+
+async function coverTick() {
+  try {
+    if (!(await coverOn())) return;
+    if (pendingChats.size === 0) return;
+    if (Date.now() - activityAt < WINDOW_MS) return;
+    for (const [chatId, job] of [...pendingChats.entries()]) {
+      pendingChats.delete(chatId);
+      await handlePending(chatId, job).catch((e) => console.error('[cover]', e.message));
+    }
+  } catch (e) {
+    console.error('[cover] tick', e.message);
+  }
+}
+
+async function handlePending(chatId, job) {
+  if (!(await coverOn())) { console.log('[cover] off, dropping ' + chatId); return; }
   const r = await pool.query('select last_me_at from chat_activity where chat_id=$1', [chatId]);
   const lastMe = r.rows.length && r.rows[0].last_me_at ? new Date(r.rows[0].last_me_at).getTime() : 0;
-  if (lastMe > job.incomingAt) { console.log('[auto] he replied first (' + (lastMe - job.incomingAt) + 'ms after), staying quiet ' + chatId); return; }
-  const first = await pool.query('insert into busy_intro (chat_id) values ($1) on conflict do nothing returning chat_id', [chatId]);
-  const withIntro = first.rowCount === 1;
+  if (lastMe > job.incomingAt) { console.log('[cover] he answered himself, staying silent ' + chatId); return; }
   let body;
-  if (!job.text) {
-    body = 'معلش، مش بقدر أفتح المرفقات أو الستيكرز، فمش هقدر أرد على المحتوى ده.';
-  } else {
-    body = await askGemini(chatId, job.text, true);
-  }
+  if (!job.text) body = 'معلش، مش بقدر أفتح المرفقات أو الستيكرز، فمش هقدر أرد على المحتوى ده.';
+  else body = await askGemini(chatId, job.text, true);
+  const label = (job.name || waLabel(chatId)) + ' (' + waLabel(chatId) + ')';
+  await send(selfChatId(), '📩 من ' + label + ':\n«' + (job.text || '(مرفق)') + '»\n\nهرد عليه بـ:\n«' + body + '»');
+  const first = await pool.query('insert into cover_intro (chat_id) values ($1) on conflict do nothing returning chat_id', [chatId]);
+  const withIntro = first.rowCount === 1;
   const reply = withIntro ? IDENTITY + '\n' + body : body;
   await send(chatId, reply);
   await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [chatId, 'assistant', reply]);
-  console.log('[auto] replied to ' + chatId + ' after ' + (Date.now() - job.incomingAt) + 'ms intro=' + withIntro);
+  console.log('[cover] sent to ' + chatId + ' | quiet ' + Math.round((Date.now() - activityAt) / 1000) + 's | intro=' + withIntro);
 }
 
 async function handleMessage(p) {
@@ -411,8 +424,9 @@ async function handleMessage(p) {
   const isSelf = fromMe && OWN_IDS.has(chatId);
 
   if (fromMe && !isSelf) {
+    activityAt = Date.now();
     await markMe(chatId).catch(() => {});
-    console.log('[skip] fromMe in non-self chat: ' + chatId);
+    console.log('[skip] fromMe in non-self chat: ' + chatId + ' (activity noted)');
     return;
   }
   if (source === 'api') return;
@@ -428,6 +442,7 @@ async function handleMessage(p) {
 
   if (isSelf) {
     if (!text) return;
+    activityAt = Date.now();
     const lastSent = sentRecent.get(chatId);
     if (lastSent && lastSent.text === text && Date.now() - lastSent.ts < 120000) {
       console.log('[skip] echo of our own message');
@@ -468,9 +483,9 @@ async function handleMessage(p) {
   const isMedia = !text && ['image', 'video', 'ptt', 'audio', 'document', 'sticker', 'location', 'vcard'].includes(kind);
   if (!text && !isMedia) return;
   if (ALLOW_CHATS.length && !ALLOW_CHATS.includes(chatId)) { console.log('[skip] chat not in allow list: ' + chatId); return; }
-  if ((await getSetting('busy', '0')) === '1') {
+  if (await coverOn()) {
     if (text) await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [chatId, 'user', text]);
-    scheduleAuto(chatId, text, kind);
+    queueIncoming(chatId, text, kind, pushName);
     return;
   }
   console.log('[skip] busy mode off, not replying to ' + chatId);
@@ -555,6 +570,20 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end(html);
     }
+    if ((req.method === 'POST' || req.method === 'GET') && url.pathname === '/admin/cover') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const force = url.searchParams.get('force') === '1';
+      const info = { cover: await coverOn(), pending: pendingChats.size, quiet_s: Math.round((Date.now() - activityAt) / 1000), window_s: Math.round(WINDOW_MS / 1000) };
+      if (force && req.method === 'POST') {
+        for (const [cid, job] of [...pendingChats.entries()]) {
+          pendingChats.delete(cid);
+          await handlePending(cid, job).catch((e) => console.error('[cover]', e.message));
+        }
+        info.forced = true;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify(info));
+    }
     if (req.method === 'POST' && url.pathname === '/admin/waha') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       let raw = '';
@@ -631,7 +660,8 @@ init()
     console.log('[app] mode: ' + (SELF_CHAT_ONLY ? 'SELF_CHAT_ONLY (self-chat only)' : 'normal'));
     console.log('[app] allow list: ' + (ALLOW_CHATS.length ? ALLOW_CHATS.join(',') : 'ALL chats'));
     console.log('[app] retention: ' + RETENTION_DAYS + ' days');
-    getSetting('busy', '0').then((b) => console.log('[app] busy mode: ' + b + ' | delay ' + BUSY_DELAY + 'ms')).catch(() => {});
+    getSetting('cover', '0').then((b) => console.log('[app] cover mode: ' + b + ' | activity window ' + Math.round(WINDOW_MS / 1000) + 's')).catch(() => {});
+    setInterval(() => { coverTick(); }, 30000);
     console.log('[app] build: ' + BUILD);
     loadOwnIds().catch(() => {});
     setInterval(() => { loadOwnIds().catch(() => {}); }, 10 * 60 * 1000);
