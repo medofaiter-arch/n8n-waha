@@ -33,17 +33,17 @@
   let top = list.slice(0, 5);
   for (const it of top) { if (!String(it.text || '').trim() || String(it.text).length < 400) { const body = await openPage(it.url, contentWords(text)); if (body && body.length > String(it.text || '').length) it.text = body; } }
   const withText = top.filter((x) => String(x.text || '').length > 200);
-  const newsAsk = 'إيه آخر التطورات والأرقام اللي في المصادر دي بخصوص: ' + text + '؟ لخّص التفاصيل اللي في كل مصدر واذكر تاريخ كل واحد. لو مصدر محتواه قديم مش عن الأخبار الحالية اتجاهله ومتستشهدش بيه.';
+  const newsAsk = 'Ø¥ÙÙ Ø¢Ø®Ø± Ø§ÙØªØ·ÙØ±Ø§Øª ÙØ§ÙØ£Ø±ÙØ§Ù Ø§ÙÙÙ ÙÙ Ø§ÙÙØµØ§Ø¯Ø± Ø¯Ù Ø¨Ø®ØµÙØµ: ' + text + 'Ø ÙØ®ÙØµ Ø§ÙØªÙØ§ØµÙÙ Ø§ÙÙÙ ÙÙ ÙÙ ÙØµØ¯Ø± ÙØ§Ø°ÙØ± ØªØ§Ø±ÙØ® ÙÙ ÙØ§Ø­Ø¯. ÙÙ ÙØµØ¯Ø± ÙØ­ØªÙØ§Ù ÙØ¯ÙÙ ÙØ´ Ø¹Ù Ø§ÙØ£Ø®Ø¨Ø§Ø± Ø§ÙØ­Ø§ÙÙØ© Ø§ØªØ¬Ø§ÙÙÙ ÙÙØªØ³ØªØ´ÙØ¯Ø´ Ø¨ÙÙ.';
   const ans = withText.length ? await composeFromSource(newsAsk, withText, 'news') : null;
   const srcLines = await shortSources(top);
   await audit('news', text.slice(0, 200), 'news', 'news results ' + list.length + ', with content ' + withText.length);
   if (withText.length && cid) { try { const fresh = await notesFromSources(text, withText); if (fresh) await saveNotes(cid, text, fresh, top); } catch (e) { console.log('[news] notes save failed: ' + e.message); } }
-  if (!ans) return 'آخر الأخبار عن «' + String(text).slice(0, 60) + '» (مرتبة من الأحدث):\n' + srcLines + '\nالمصادر: Tavily news + Google News RSS — قراءة ' + now + ' بتوقيت القاهرة.';
-  return ans + '\n\nالمصادر:\n' + srcLines + '\n(قراءة ' + now + ' بتوقيت القاهرة)';
+  if (!ans) return 'Ø¢Ø®Ø± Ø§ÙØ£Ø®Ø¨Ø§Ø± Ø¹Ù Â«' + String(text).slice(0, 60) + 'Â» (ÙØ±ØªØ¨Ø© ÙÙ Ø§ÙØ£Ø­Ø¯Ø«):\n' + srcLines + '\nØ§ÙÙØµØ§Ø¯Ø±: Tavily news + Google News RSS â ÙØ±Ø§Ø¡Ø© ' + now + ' Ø¨ØªÙÙÙØª Ø§ÙÙØ§ÙØ±Ø©.';
+  return ans + '\n\nØ§ÙÙØµØ§Ø¯Ø±:\n' + srcLines + '\n(ÙØ±Ø§Ø¡Ø© ' + now + ' Ø¨ØªÙÙÙØª Ø§ÙÙØ§ÙØ±Ø©)';
 }
 async function translateQuery(q, mode) {
   try {
-    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: (mode === 'web' ? 'حوّل السؤال ده لكلمات مفتاحية إنجليزية مناسبة للبحث على النت، سطر واحد بس، من غير شرح:\n' : 'حوّل السؤال ده لكلمات مفتاحية إنجليزية للبحث الأكاديمي، سطر واحد بس، من غير شرح:\n') + q }] }], generationConfig: { maxOutputTokens: 60, temperature: 0 } }) });
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: (mode === 'web' ? 'Ø­ÙÙÙ Ø§ÙØ³Ø¤Ø§Ù Ø¯Ù ÙÙÙÙØ§Øª ÙÙØªØ§Ø­ÙØ© Ø¥ÙØ¬ÙÙØ²ÙØ© ÙÙØ§Ø³Ø¨Ø© ÙÙØ¨Ø­Ø« Ø¹ÙÙ Ø§ÙÙØªØ Ø³Ø·Ø± ÙØ§Ø­Ø¯ Ø¨Ø³Ø ÙÙ ØºÙØ± Ø´Ø±Ø­:\n' : 'Ø­ÙÙÙ Ø§ÙØ³Ø¤Ø§Ù Ø¯Ù ÙÙÙÙØ§Øª ÙÙØªØ§Ø­ÙØ© Ø¥ÙØ¬ÙÙØ²ÙØ© ÙÙØ¨Ø­Ø« Ø§ÙØ£ÙØ§Ø¯ÙÙÙØ Ø³Ø·Ø± ÙØ§Ø­Ø¯ Ø¨Ø³Ø ÙÙ ØºÙØ± Ø´Ø±Ø­:\n') + q }] }], generationConfig: { maxOutputTokens: 60, temperature: 0 } }) });
     const j = await r.json();
     const out = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map((x) => x.text).filter(Boolean).join(' ').trim();
     return out || q;
@@ -62,7 +62,7 @@ async function researchReply(text) {
   const out = [];
   const oa = await fetchJson('https://api.openalex.org/works?search=' + encodeURIComponent(q) + '&per-page=5', 12000);
   for (const w of (oa && oa.results) || []) {
-    const authors = (w.authorships || []).slice(0, 3).map((a) => a.author && a.author.display_name).filter(Boolean).join('، ');
+    const authors = (w.authorships || []).slice(0, 3).map((a) => a.author && a.author.display_name).filter(Boolean).join('Ø ');
     const url = (w.primary_location && w.primary_location.landing_page_url) || w.doi || ('https://openalex.org/' + String(w.id || '').split('/').pop());
     const abs = openAlexAbstract(w.abstract_inverted_index);
     out.push({ title: String(w.title || '').slice(0, 160), year: w.publication_year || '', authors: authors, url: url, abs: abs });
@@ -75,7 +75,7 @@ async function researchReply(text) {
         const title = g(/<title>([\s\S]*?)<\/title>/);
         const id = g(/<id>([\s\S]*?)<\/id>/);
         const pub = g(/<published>([\s\S]*?)<\/published>/);
-        const names = [...it.matchAll(/<name>([\s\S]*?)<\/name>/g)].slice(0, 3).map((m) => m[1].trim()).join('، ');
+        const names = [...it.matchAll(/<name>([\s\S]*?)<\/name>/g)].slice(0, 3).map((m) => m[1].trim()).join('Ø ');
         const summary = g(/<summary>([\s\S]*?)<\/summary>/).slice(0, 300);
         if (title && id) out.push({ title: title, year: (pub || '').slice(0, 4), authors: names, url: id, abs: summary });
       }
@@ -83,35 +83,35 @@ async function researchReply(text) {
   }
   if (!out.length) { console.log('[research] no results'); return null; }
   const now = cairoStamp(Date.now());
-  const lines = out.slice(0, 5).map((x, i) => (i + 1) + ') ' + x.title + '\n   ' + (x.year ? x.year : '') + (x.authors ? ' — ' + x.authors : '') + '\n   ' + x.url + (x.abs ? '\n   ' + x.abs.slice(0, 220) + '…' : ''));
+  const lines = out.slice(0, 5).map((x, i) => (i + 1) + ') ' + x.title + '\n   ' + (x.year ? x.year : '') + (x.authors ? ' â ' + x.authors : '') + '\n   ' + x.url + (x.abs ? '\n   ' + x.abs.slice(0, 220) + 'â¦' : ''));
   await audit('research', text.slice(0, 200), 'research', 'papers ' + out.length + ' q=' + q.slice(0, 60));
-  return 'أبحاث عن «' + String(text).slice(0, 60) + '» (بحث بالإنجليزي: ' + q.slice(0, 60) + '):\n' + lines.join('\n') + '\nالمصادر: OpenAlex + arXiv — قراءة ' + now + ' بتوقيت القاهرة.';
+  return 'Ø£Ø¨Ø­Ø§Ø« Ø¹Ù Â«' + String(text).slice(0, 60) + 'Â» (Ø¨Ø­Ø« Ø¨Ø§ÙØ¥ÙØ¬ÙÙØ²Ù: ' + q.slice(0, 60) + '):\n' + lines.join('\n') + '\nØ§ÙÙØµØ§Ø¯Ø±: OpenAlex + arXiv â ÙØ±Ø§Ø¡Ø© ' + now + ' Ø¨ØªÙÙÙØª Ø§ÙÙØ§ÙØ±Ø©.';
 }
 
-// ===== بيانات مباشرة: صلاة / تاريخ هجري / طقس =====
-const CITY_EN = { 'القاهره': 'Cairo', 'القاهرة': 'Cairo', 'المنصوره': 'Mansoura', 'المنصورة': 'Mansoura', 'الاسكندريه': 'Alexandria', 'الاسكندرية': 'Alexandria', 'طنطا': 'Tanta', 'المنيا': 'Minya', 'اسيوط': 'Asyut', 'اسوان': 'Aswan', 'الاقصر': 'Luxor', 'الجيزه': 'Giza', 'بورسعيد': 'Port Said', 'السويس': 'Suez', 'دمياط': 'Damietta', 'الزقازيق': 'Zagazig', 'بنها': 'Banha', 'شبين': 'Shebin el-Kom', 'المحله': 'Mahalla', 'كفر الشيخ': 'Kafr el-Sheikh', 'الاسماعيليه': 'Ismailia', 'العريش': 'Arish', 'مرسي مطروح': 'Marsa Matruh' };
+// ===== Ø¨ÙØ§ÙØ§Øª ÙØ¨Ø§Ø´Ø±Ø©: ØµÙØ§Ø© / ØªØ§Ø±ÙØ® ÙØ¬Ø±Ù / Ø·ÙØ³ =====
+const CITY_EN = { 'Ø§ÙÙØ§ÙØ±Ù': 'Cairo', 'Ø§ÙÙØ§ÙØ±Ø©': 'Cairo', 'Ø§ÙÙÙØµÙØ±Ù': 'Mansoura', 'Ø§ÙÙÙØµÙØ±Ø©': 'Mansoura', 'Ø§ÙØ§Ø³ÙÙØ¯Ø±ÙÙ': 'Alexandria', 'Ø§ÙØ§Ø³ÙÙØ¯Ø±ÙØ©': 'Alexandria', 'Ø·ÙØ·Ø§': 'Tanta', 'Ø§ÙÙÙÙØ§': 'Minya', 'Ø§Ø³ÙÙØ·': 'Asyut', 'Ø§Ø³ÙØ§Ù': 'Aswan', 'Ø§ÙØ§ÙØµØ±': 'Luxor', 'Ø§ÙØ¬ÙØ²Ù': 'Giza', 'Ø¨ÙØ±Ø³Ø¹ÙØ¯': 'Port Said', 'Ø§ÙØ³ÙÙØ³': 'Suez', 'Ø¯ÙÙØ§Ø·': 'Damietta', 'Ø§ÙØ²ÙØ§Ø²ÙÙ': 'Zagazig', 'Ø¨ÙÙØ§': 'Banha', 'Ø´Ø¨ÙÙ': 'Shebin el-Kom', 'Ø§ÙÙØ­ÙÙ': 'Mahalla', 'ÙÙØ± Ø§ÙØ´ÙØ®': 'Kafr el-Sheikh', 'Ø§ÙØ§Ø³ÙØ§Ø¹ÙÙÙÙ': 'Ismailia', 'Ø§ÙØ¹Ø±ÙØ´': 'Arish', 'ÙØ±Ø³Ù ÙØ·Ø±ÙØ­': 'Marsa Matruh' };
 const CITY_COORDS = { 'Mansoura': [31.0364, 31.3807], 'Cairo': [30.0444, 31.2357] };
-const CITY_AR = { 'Mansoura': 'المنصورة', 'Cairo': 'القاهرة', 'Alexandria': 'الإسكندرية', 'Tanta': 'طنطا', 'Minya': 'المنيا', 'Asyut': 'أسيوط', 'Aswan': 'أسوان', 'Luxor': 'الأقصر', 'Giza': 'الجيزة', 'Port Said': 'بورسعيد', 'Suez': 'السويس', 'Damietta': 'دمياط', 'Zagazig': 'الزقازيق', 'Banha': 'بنها', 'Shebin el-Kom': 'شبين الكوم', 'Mahalla': 'المحلة', 'Kafr el-Sheikh': 'كفر الشيخ', 'Ismailia': 'الإسماعيلية', 'Arish': 'العريش', 'Marsa Matruh': 'مرسى مطروح' };
+const CITY_AR = { 'Mansoura': 'Ø§ÙÙÙØµÙØ±Ø©', 'Cairo': 'Ø§ÙÙØ§ÙØ±Ø©', 'Alexandria': 'Ø§ÙØ¥Ø³ÙÙØ¯Ø±ÙØ©', 'Tanta': 'Ø·ÙØ·Ø§', 'Minya': 'Ø§ÙÙÙÙØ§', 'Asyut': 'Ø£Ø³ÙÙØ·', 'Aswan': 'Ø£Ø³ÙØ§Ù', 'Luxor': 'Ø§ÙØ£ÙØµØ±', 'Giza': 'Ø§ÙØ¬ÙØ²Ø©', 'Port Said': 'Ø¨ÙØ±Ø³Ø¹ÙØ¯', 'Suez': 'Ø§ÙØ³ÙÙØ³', 'Damietta': 'Ø¯ÙÙØ§Ø·', 'Zagazig': 'Ø§ÙØ²ÙØ§Ø²ÙÙ', 'Banha': 'Ø¨ÙÙØ§', 'Shebin el-Kom': 'Ø´Ø¨ÙÙ Ø§ÙÙÙÙ', 'Mahalla': 'Ø§ÙÙØ­ÙØ©', 'Kafr el-Sheikh': 'ÙÙØ± Ø§ÙØ´ÙØ®', 'Ismailia': 'Ø§ÙØ¥Ø³ÙØ§Ø¹ÙÙÙØ©', 'Arish': 'Ø§ÙØ¹Ø±ÙØ´', 'Marsa Matruh': 'ÙØ±Ø³Ù ÙØ·Ø±ÙØ­' };
 function cityAr(c) { return CITY_AR[c.en] || c.ar || c.en; }
 function stripTashkeel(x) { return String(x || '').replace(/[\u064B-\u0652\u0670]/g, ''); }
 function cityFrom(text) {
   const n = norm(text);
-  const bare = (x) => String(x || '').replace(/^ال/, '');
+  const bare = (x) => String(x || '').replace(/^Ø§Ù/, '');
   const knownEn = (cand) => {
     const cb = bare(cand);
     for (const k of Object.keys(CITY_EN)) { if (cand === k || cb === bare(k)) return CITY_EN[k]; }
     return null;
   };
-  // v225: «لأ قصدي أسوان» — التصحيح بيكسب على المدينة اللي قبله
-  const corr = n.match(/قصدي\s+([\u0621-\u064A]{3,})/);
+  // v225: Â«ÙØ£ ÙØµØ¯Ù Ø£Ø³ÙØ§ÙÂ» â Ø§ÙØªØµØ­ÙØ­ Ø¨ÙÙØ³Ø¨ Ø¹ÙÙ Ø§ÙÙØ¯ÙÙØ© Ø§ÙÙÙ ÙØ¨ÙÙ
+  const corr = n.match(/ÙØµØ¯Ù\s+([\u0621-\u064A]{3,})/);
   if (corr && corr[1]) {
     const c2 = corr[1].trim();
     const e2 = knownEn(c2);
     if (e2) return { ar: c2, en: e2, named: true };
-    if (/^(مصر|بلدي|هنا)$/.test(c2)) return { ar: 'القاهرة', en: 'Cairo', named: false };
+    if (/^(ÙØµØ±|Ø¨ÙØ¯Ù|ÙÙØ§)$/.test(c2)) return { ar: 'Ø§ÙÙØ§ÙØ±Ø©', en: 'Cairo', named: false };
     return { ar: c2, en: null, named: true };
   }
-  const m = n.match(/(?:في|ب|فى)\s+([\u0621-\u064A]{3,})(?:\s+([\u0621-\u064A]{3,}))?/);
+  const m = n.match(/(?:ÙÙ|Ø¨|ÙÙ)\s+([\u0621-\u064A]{3,})(?:\s+([\u0621-\u064A]{3,}))?/);
   if (m && m[1]) {
     const one = m[1].trim();
     const two = m[2] ? (one + ' ' + m[2].trim()) : '';
@@ -119,19 +119,19 @@ function cityFrom(text) {
     if (e2w) return { ar: two, en: e2w, named: true };
     const e1w = knownEn(one);
     if (e1w) return { ar: one, en: e1w, named: true };
-    // v225: كلمات مش أماكن — «في مصر والتاني» مكانتش مدينة
-    if (/^(مصر|بلدي|هنا|مكاني)$/.test(one)) return { ar: 'القاهرة', en: 'Cairo', named: false };
-    if (/^(الطقس|الجو|الحراره|درجه|سعر|الدولار|اليوم|النهارده|بكره|بكره|بعد|الصلاة|مواعيد|التوقعات|الاسبوع)$/.test(one)) return null;
-    // v208: اسم مكان اتقال ومش في القايمة — بنقولها صريح بدل ما نرد على المنصورة
+    // v225: ÙÙÙØ§Øª ÙØ´ Ø£ÙØ§ÙÙ â Â«ÙÙ ÙØµØ± ÙØ§ÙØªØ§ÙÙÂ» ÙÙØ§ÙØªØ´ ÙØ¯ÙÙØ©
+    if (/^(ÙØµØ±|Ø¨ÙØ¯Ù|ÙÙØ§|ÙÙØ§ÙÙ)$/.test(one)) return { ar: 'Ø§ÙÙØ§ÙØ±Ø©', en: 'Cairo', named: false };
+    if (/^(Ø§ÙØ·ÙØ³|Ø§ÙØ¬Ù|Ø§ÙØ­Ø±Ø§Ø±Ù|Ø¯Ø±Ø¬Ù|Ø³Ø¹Ø±|Ø§ÙØ¯ÙÙØ§Ø±|Ø§ÙÙÙÙ|Ø§ÙÙÙØ§Ø±Ø¯Ù|Ø¨ÙØ±Ù|Ø¨ÙØ±Ù|Ø¨Ø¹Ø¯|Ø§ÙØµÙØ§Ø©|ÙÙØ§Ø¹ÙØ¯|Ø§ÙØªÙÙØ¹Ø§Øª|Ø§ÙØ§Ø³Ø¨ÙØ¹)$/.test(one)) return null;
+    // v208: Ø§Ø³Ù ÙÙØ§Ù Ø§ØªÙØ§Ù ÙÙØ´ ÙÙ Ø§ÙÙØ§ÙÙØ© â Ø¨ÙÙÙÙÙØ§ ØµØ±ÙØ­ Ø¨Ø¯Ù ÙØ§ ÙØ±Ø¯ Ø¹ÙÙ Ø§ÙÙÙØµÙØ±Ø©
     return { ar: one, en: null, named: true };
   }
-  return { ar: 'المنصورة', en: 'Mansoura', named: false };
+  return { ar: 'Ø§ÙÙÙØµÙØ±Ø©', en: 'Mansoura', named: false };
 }
-function looksLikePrayerQ(t) { const n = norm(t); const names = /(الفجر|الظهر|العصر|المغرب|العشاء)/.test(n); const intent = /(صلاه|مواعيد|مواقيت|وقت|امتي|امتي|اذان)/.test(n); return ((intent && names) || /(مواعيد الصلاه|مواقيت الصلاه|وقت الصلاه|الاذان)/.test(n)) && !/(صلاه.*(كم ركعه|ازاي))/.test(n); }
-function looksLikeHijriQ(t) { const n = norm(t); return /(هجري|هجريه|التاريخ الهجري|رمضان|عيد الفطر|عيد الاضحي|العيد|الشهر الهجري)/.test(n); }
-function looksLikeTodayQ(t) { const n = norm(t); return /(النهارده كام|كام النهارده|انهارده كام|تاريخ اليوم|يوم ايه|ايه اليوم|اليوم ايه|احنا في شهر|شهر ايه|الشهر كام|كام التاريخ|تاريخ النهارده|تاريخ بكره|تاريخ بكره|بكره كام|كام بكره|تاريخ امبارح|امبارح كام|كام امبارح|بعد بكره كام|تاريخ بعد بكره)/.test(n); }
-const DATE_MONTHS = [['يناير',1],['فبراير',2],['مارس',3],['ابريل',4],['إبريل',4],['مايو',5],['يونيو',6],['يوليو',7],['اغسطس',8],['أغسطس',8],['سبتمبر',9],['اكتوبر',10],['أكتوبر',10],['نوفمبر',11],['ديسمبر',12]];
-// v208: تاريخ مكتوب صريح — بنحسبه، مش بنرد بتاريخ النهارده
+function looksLikePrayerQ(t) { const n = norm(t); const names = /(Ø§ÙÙØ¬Ø±|Ø§ÙØ¸ÙØ±|Ø§ÙØ¹ØµØ±|Ø§ÙÙØºØ±Ø¨|Ø§ÙØ¹Ø´Ø§Ø¡)/.test(n); const intent = /(ØµÙØ§Ù|ÙÙØ§Ø¹ÙØ¯|ÙÙØ§ÙÙØª|ÙÙØª|Ø§ÙØªÙ|Ø§ÙØªÙ|Ø§Ø°Ø§Ù)/.test(n); return ((intent && names) || /(ÙÙØ§Ø¹ÙØ¯ Ø§ÙØµÙØ§Ù|ÙÙØ§ÙÙØª Ø§ÙØµÙØ§Ù|ÙÙØª Ø§ÙØµÙØ§Ù|Ø§ÙØ§Ø°Ø§Ù)/.test(n)) && !/(ØµÙØ§Ù.*(ÙÙ Ø±ÙØ¹Ù|Ø§Ø²Ø§Ù))/.test(n); }
+function looksLikeHijriQ(t) { const n = norm(t); return /(ÙØ¬Ø±Ù|ÙØ¬Ø±ÙÙ|Ø§ÙØªØ§Ø±ÙØ® Ø§ÙÙØ¬Ø±Ù|Ø±ÙØ¶Ø§Ù|Ø¹ÙØ¯ Ø§ÙÙØ·Ø±|Ø¹ÙØ¯ Ø§ÙØ§Ø¶Ø­Ù|Ø§ÙØ¹ÙØ¯|Ø§ÙØ´ÙØ± Ø§ÙÙØ¬Ø±Ù)/.test(n); }
+function looksLikeTodayQ(t) { const n = norm(t); return /(Ø§ÙÙÙØ§Ø±Ø¯Ù ÙØ§Ù|ÙØ§Ù Ø§ÙÙÙØ§Ø±Ø¯Ù|Ø§ÙÙØ§Ø±Ø¯Ù ÙØ§Ù|ØªØ§Ø±ÙØ® Ø§ÙÙÙÙ|ÙÙÙ Ø§ÙÙ|Ø§ÙÙ Ø§ÙÙÙÙ|Ø§ÙÙÙÙ Ø§ÙÙ|Ø§Ø­ÙØ§ ÙÙ Ø´ÙØ±|Ø´ÙØ± Ø§ÙÙ|Ø§ÙØ´ÙØ± ÙØ§Ù|ÙØ§Ù Ø§ÙØªØ§Ø±ÙØ®|ØªØ§Ø±ÙØ® Ø§ÙÙÙØ§Ø±Ø¯Ù|ØªØ§Ø±ÙØ® Ø¨ÙØ±Ù|ØªØ§Ø±ÙØ® Ø¨ÙØ±Ù|Ø¨ÙØ±Ù ÙØ§Ù|ÙØ§Ù Ø¨ÙØ±Ù|ØªØ§Ø±ÙØ® Ø§ÙØ¨Ø§Ø±Ø­|Ø§ÙØ¨Ø§Ø±Ø­ ÙØ§Ù|ÙØ§Ù Ø§ÙØ¨Ø§Ø±Ø­|Ø¨Ø¹Ø¯ Ø¨ÙØ±Ù ÙØ§Ù|ØªØ§Ø±ÙØ® Ø¨Ø¹Ø¯ Ø¨ÙØ±Ù)/.test(n); }
+const DATE_MONTHS = [['ÙÙØ§ÙØ±',1],['ÙØ¨Ø±Ø§ÙØ±',2],['ÙØ§Ø±Ø³',3],['Ø§Ø¨Ø±ÙÙ',4],['Ø¥Ø¨Ø±ÙÙ',4],['ÙØ§ÙÙ',5],['ÙÙÙÙÙ',6],['ÙÙÙÙÙ',7],['Ø§ØºØ³Ø·Ø³',8],['Ø£ØºØ³Ø·Ø³',8],['Ø³Ø¨ØªÙØ¨Ø±',9],['Ø§ÙØªÙØ¨Ø±',10],['Ø£ÙØªÙØ¨Ø±',10],['ÙÙÙÙØ¨Ø±',11],['Ø¯ÙØ³ÙØ¨Ø±',12]];
+// v208: ØªØ§Ø±ÙØ® ÙÙØªÙØ¨ ØµØ±ÙØ­ â Ø¨ÙØ­Ø³Ø¨ÙØ ÙØ´ Ø¨ÙØ±Ø¯ Ø¨ØªØ§Ø±ÙØ® Ø§ÙÙÙØ§Ø±Ø¯Ù
 function explicitDateIn(t) {
   const s = String(t || '');
   let m = s.match(/(\d{1,2})\s*[\/\-]\s*(\d{1,2})\s*[\/\-]\s*(\d{4})/);
@@ -149,27 +149,27 @@ async function explicitDateReply(text, cid) {
   const x = explicitDateIn(text);
   if (!x) return null;
   const dt = new Date(Date.UTC(x.y, x.mo - 1, x.d));
-  if (dt.getUTCMonth() !== x.mo - 1 || dt.getUTCDate() !== x.d) return 'التاريخ ده مش موجود في التقويم. راجع اليوم والشهر.';
+  if (dt.getUTCMonth() !== x.mo - 1 || dt.getUTCDate() !== x.d) return 'Ø§ÙØªØ§Ø±ÙØ® Ø¯Ù ÙØ´ ÙÙØ¬ÙØ¯ ÙÙ Ø§ÙØªÙÙÙÙ. Ø±Ø§Ø¬Ø¹ Ø§ÙÙÙÙ ÙØ§ÙØ´ÙØ±.';
   const weekday = new Intl.DateTimeFormat('ar-EG', { timeZone: 'UTC', weekday: 'long' }).format(dt);
   const dmy = String(x.d).padStart(2, '0') + '-' + String(x.mo).padStart(2, '0') + '-' + x.y;
   const j = await fetchJson('https://api.aladhan.com/v1/gToH?date=' + dmy, 10000);
   const h = j && j.data && j.data.hijri;
-  let out = dmy + ' يوافق ' + weekday + '.';
-  if (h) out += '\nبالهجري: ' + h.day + ' ' + stripTashkeel(h.month && h.month.ar) + ' ' + h.year + ' هـ.';
+  let out = dmy + ' ÙÙØ§ÙÙ ' + weekday + '.';
+  if (h) out += '\nØ¨Ø§ÙÙØ¬Ø±Ù: ' + h.day + ' ' + stripTashkeel(h.month && h.month.ar) + ' ' + h.year + ' ÙÙ.';
   await audit(cid, String(text).slice(0, 200), 'explicit-date', 'computed weekday ' + dmy).catch(() => {});
   console.log('[date] explicit date answered ' + dmy + ' ' + weekday);
   return out;
 }
 function priceishQ(t) {
   const n = norm(t || '');
-  return /(سعر|بكام|بكم|اسعار|أسعار|دولار|يورو|ريال|جنيه|درهم|دينار|ذهب|فضه|فضة|بيتكوين|استرليني|price|cost)/.test(n);
+  return /(Ø³Ø¹Ø±|Ø¨ÙØ§Ù|Ø¨ÙÙ|Ø§Ø³Ø¹Ø§Ø±|Ø£Ø³Ø¹Ø§Ø±|Ø¯ÙÙØ§Ø±|ÙÙØ±Ù|Ø±ÙØ§Ù|Ø¬ÙÙÙ|Ø¯Ø±ÙÙ|Ø¯ÙÙØ§Ø±|Ø°ÙØ¨|ÙØ¶Ù|ÙØ¶Ø©|Ø¨ÙØªÙÙÙÙ|Ø§Ø³ØªØ±ÙÙÙÙ|price|cost)/.test(n);
 }
 async function todayReply(text, cid) {
-  // تاريخ القاهرة النهارده من نفس مصدر الهجري
-  // v219: «بكره» مش النهارده — بنجيب اليوم اللي اتسأل عنه
+  // ØªØ§Ø±ÙØ® Ø§ÙÙØ§ÙØ±Ø© Ø§ÙÙÙØ§Ø±Ø¯Ù ÙÙ ÙÙØ³ ÙØµØ¯Ø± Ø§ÙÙØ¬Ø±Ù
+  // v219: Â«Ø¨ÙØ±ÙÂ» ÙØ´ Ø§ÙÙÙØ§Ø±Ø¯Ù â Ø¨ÙØ¬ÙØ¨ Ø§ÙÙÙÙ Ø§ÙÙÙ Ø§ØªØ³Ø£Ù Ø¹ÙÙ
   const nQ = norm(text);
-  const dayOff = /(بعد\s*بكره|بعد\s*غد)/.test(nQ) ? 2 : /(بكره|غدا)/.test(nQ) ? 1 : /(امبارح|امس)/.test(nQ) ? -1 : 0;
-  const dayLabel = dayOff === 1 ? 'بكره' : dayOff === 2 ? 'بعد بكره' : dayOff === -1 ? 'امبارح' : 'النهارده';
+  const dayOff = /(Ø¨Ø¹Ø¯\s*Ø¨ÙØ±Ù|Ø¨Ø¹Ø¯\s*ØºØ¯)/.test(nQ) ? 2 : /(Ø¨ÙØ±Ù|ØºØ¯Ø§)/.test(nQ) ? 1 : /(Ø§ÙØ¨Ø§Ø±Ø­|Ø§ÙØ³)/.test(nQ) ? -1 : 0;
+  const dayLabel = dayOff === 1 ? 'Ø¨ÙØ±Ù' : dayOff === 2 ? 'Ø¨Ø¹Ø¯ Ø¨ÙØ±Ù' : dayOff === -1 ? 'Ø§ÙØ¨Ø§Ø±Ø­' : 'Ø§ÙÙÙØ§Ø±Ø¯Ù';
   const cairoMs = Date.now() + 2 * 3600 * 1000 + dayOff * 86400000;
   const cdm = new Date(cairoMs);
   const dmy = String(cdm.getUTCDate()).padStart(2, '0') + '-' + String(cdm.getUTCMonth() + 1).padStart(2, '0') + '-' + cdm.getUTCFullYear();
@@ -177,34 +177,34 @@ async function todayReply(text, cid) {
   const d = j && j.data;
   const h = d && d.hijri, g = d && d.gregorian;
   const now = cairoStamp(Date.now());
-  if (!h || !g) { console.log('[today] aladhan gToH failed'); try { noteFail(cid); } catch (e) {} return 'مش لاقي تاريخ موثوق دلوقتي، جرّب تاني بعد شوية.'; }
+  if (!h || !g) { console.log('[today] aladhan gToH failed'); try { noteFail(cid); } catch (e) {} return 'ÙØ´ ÙØ§ÙÙ ØªØ§Ø±ÙØ® ÙÙØ«ÙÙ Ø¯ÙÙÙØªÙØ Ø¬Ø±ÙØ¨ ØªØ§ÙÙ Ø¨Ø¹Ø¯ Ø´ÙÙØ©.'; }
   const weekday = new Intl.DateTimeFormat('ar-EG', { timeZone: 'UTC', weekday: 'long' }).format(cdm);
   const gMonthAr = new Intl.DateTimeFormat('ar-EG', { timeZone: 'UTC', month: 'long' }).format(cdm);
   try { noteSourced(cid, 'today'); } catch (e) {}
   await audit(cid, String(text).slice(0, 200), 'today', 'aladhan gToH ' + dmy);
-  return dayLabel + ' ' + weekday + ' ' + Number(g.day) + ' ' + gMonthAr + ' ' + g.year + ' (' + dmy + ').\nبالهجري: ' + h.day + ' ' + stripTashkeel(h.month && h.month.ar) + ' ' + h.year + ' هـ.\nالمصدر: Aladhan (api.aladhan.com) — قراءة ' + now + ' بتوقيت القاهرة.';
+  return dayLabel + ' ' + weekday + ' ' + Number(g.day) + ' ' + gMonthAr + ' ' + g.year + ' (' + dmy + ').\nØ¨Ø§ÙÙØ¬Ø±Ù: ' + h.day + ' ' + stripTashkeel(h.month && h.month.ar) + ' ' + h.year + ' ÙÙ.\nØ§ÙÙØµØ¯Ø±: Aladhan (api.aladhan.com) â ÙØ±Ø§Ø¡Ø© ' + now + ' Ø¨ØªÙÙÙØª Ø§ÙÙØ§ÙØ±Ø©.';
 }
-function looksLikeWeatherQ(t) { const n = norm(t); return /(طقس|الجو|حراره|درجه الحراره|مطر|امطار|رياح|weather)/.test(n); }
+function looksLikeWeatherQ(t) { const n = norm(t); return /(Ø·ÙØ³|Ø§ÙØ¬Ù|Ø­Ø±Ø§Ø±Ù|Ø¯Ø±Ø¬Ù Ø§ÙØ­Ø±Ø§Ø±Ù|ÙØ·Ø±|Ø§ÙØ·Ø§Ø±|Ø±ÙØ§Ø­|weather)/.test(n); }
 async function prayerReply(text, cid) {
   const c = cityFrom(text);
-  if (!c.en) { console.log('[prayer] unknown place «' + c.ar + '»'); return 'مش عندي مواعيد صلاة لـ«' + c.ar + '». عندي مدن مصر: القاهرة، الإسكندرية، المنصورة، أسوان، الجيزة وغيرها. قولي اسم مدينة مصرية وأنا أجيبها.'; }
-  // v218: «بكره» مالوش مواعيد النهارده — بنجيب يومه هو من نفس المصدر
+  if (!c.en) { console.log('[prayer] unknown place Â«' + c.ar + 'Â»'); return 'ÙØ´ Ø¹ÙØ¯Ù ÙÙØ§Ø¹ÙØ¯ ØµÙØ§Ø© ÙÙÂ«' + c.ar + 'Â». Ø¹ÙØ¯Ù ÙØ¯Ù ÙØµØ±: Ø§ÙÙØ§ÙØ±Ø©Ø Ø§ÙØ¥Ø³ÙÙØ¯Ø±ÙØ©Ø Ø§ÙÙÙØµÙØ±Ø©Ø Ø£Ø³ÙØ§ÙØ Ø§ÙØ¬ÙØ²Ø© ÙØºÙØ±ÙØ§. ÙÙÙÙ Ø§Ø³Ù ÙØ¯ÙÙØ© ÙØµØ±ÙØ© ÙØ£ÙØ§ Ø£Ø¬ÙØ¨ÙØ§.'; }
+  // v218: Â«Ø¨ÙØ±ÙÂ» ÙØ§ÙÙØ´ ÙÙØ§Ø¹ÙØ¯ Ø§ÙÙÙØ§Ø±Ø¯Ù â Ø¨ÙØ¬ÙØ¨ ÙÙÙÙ ÙÙ ÙÙ ÙÙØ³ Ø§ÙÙØµØ¯Ø±
   const nQ = norm(text);
-  const dayOff = /(بعد\s*بكره|بعد\s*غد)/.test(nQ) ? 2 : /(بكره|غدا)/.test(nQ) ? 1 : /(امبارح|امس)/.test(nQ) ? -1 : 0;
-  const dayLabel = dayOff === 1 ? 'بكره' : dayOff === 2 ? 'بعد بكره' : dayOff === -1 ? 'امبارح' : 'النهارده';
+  const dayOff = /(Ø¨Ø¹Ø¯\s*Ø¨ÙØ±Ù|Ø¨Ø¹Ø¯\s*ØºØ¯)/.test(nQ) ? 2 : /(Ø¨ÙØ±Ù|ØºØ¯Ø§)/.test(nQ) ? 1 : /(Ø§ÙØ¨Ø§Ø±Ø­|Ø§ÙØ³)/.test(nQ) ? -1 : 0;
+  const dayLabel = dayOff === 1 ? 'Ø¨ÙØ±Ù' : dayOff === 2 ? 'Ø¨Ø¹Ø¯ Ø¨ÙØ±Ù' : dayOff === -1 ? 'Ø§ÙØ¨Ø§Ø±Ø­' : 'Ø§ÙÙÙØ§Ø±Ø¯Ù';
   const cairoMs = Date.now() + 2 * 3600 * 1000 + dayOff * 86400000;
   const cd = new Date(cairoMs);
   const dmyQ = String(cd.getUTCDate()).padStart(2, '0') + '-' + String(cd.getUTCMonth() + 1).padStart(2, '0') + '-' + cd.getUTCFullYear();
   const dayPath = dayOff ? '/' + dmyQ : '';
   const j = await fetchJson('https://api.aladhan.com/v1/timingsByCity' + dayPath + '?city=' + encodeURIComponent(c.en) + '&country=Egypt&method=5', 10000);
   const t = j && j.data && j.data.timings;
-  if (!t) { console.log('[prayer] aladhan failed for ' + c.en); try { noteFail(cid); } catch (e) {} return 'مش لاقي بيانات الصلاة دلوقتي، جرّب تاني بعد شوية.'; }
+  if (!t) { console.log('[prayer] aladhan failed for ' + c.en); try { noteFail(cid); } catch (e) {} return 'ÙØ´ ÙØ§ÙÙ Ø¨ÙØ§ÙØ§Øª Ø§ÙØµÙØ§Ø© Ø¯ÙÙÙØªÙØ Ø¬Ø±ÙØ¨ ØªØ§ÙÙ Ø¨Ø¹Ø¯ Ø´ÙÙØ©.'; }
   const pick = (k) => String(t[k] || '').split(' ')[0];
   const h = j.data.date && j.data.date.hijri;
   const now = cairoStamp(Date.now());
   try { noteSourced(cid, 'prayer'); } catch (e) {}
   await audit(cid, String(text).slice(0, 200), 'prayer', 'aladhan ' + c.en);
-  return 'مواعيد الصلاة ' + dayLabel + ' في ' + cityAr(c) + (dayOff ? ' (' + dmyQ + ')' : '') + ' (توقيت محلي، طريقة الحساب المصرية):\nالفجر ' + pick('Fajr') + ' — الشروق ' + pick('Sunrise') + ' — الظهر ' + pick('Dhuhr') + '\nالعصر ' + pick('Asr') + ' — المغرب ' + pick('Maghrib') + ' — العشاء ' + pick('Isha') + (h ? '\nالتاريخ الهجري: ' + h.day + ' ' + stripTashkeel(h.month && h.month.ar) + ' ' + h.year + ' هـ' : '') + '\nالمصدر: Aladhan (api.aladhan.com) — قراءة ' + now + ' بتوقيت القاهرة.';
+  return 'ÙÙØ§Ø¹ÙØ¯ Ø§ÙØµÙØ§Ø© ' + dayLabel + ' ÙÙ ' + cityAr(c) + (dayOff ? ' (' + dmyQ + ')' : '') + ' (ØªÙÙÙØª ÙØ­ÙÙØ Ø·Ø±ÙÙØ© Ø§ÙØ­Ø³Ø§Ø¨ Ø§ÙÙØµØ±ÙØ©):\nØ§ÙÙØ¬Ø± ' + pick('Fajr') + ' â Ø§ÙØ´Ø±ÙÙ ' + pick('Sunrise') + ' â Ø§ÙØ¸ÙØ± ' + pick('Dhuhr') + '\nØ§ÙØ¹ØµØ± ' + pick('Asr') + ' â Ø§ÙÙØºØ±Ø¨ ' + pick('Maghrib') + ' â Ø§ÙØ¹Ø´Ø§Ø¡ ' + pick('Isha') + (h ? '\nØ§ÙØªØ§Ø±ÙØ® Ø§ÙÙØ¬Ø±Ù: ' + h.day + ' ' + stripTashkeel(h.month && h.month.ar) + ' ' + h.year + ' ÙÙ' : '') + '\nØ§ÙÙØµØ¯Ø±: Aladhan (api.aladhan.com) â ÙØ±Ø§Ø¡Ø© ' + now + ' Ø¨ØªÙÙÙØª Ø§ÙÙØ§ÙØ±Ø©.';
 }
 function hijriDaysTo(targetG) {
   const m = String(targetG || '').match(/^(\d{2})-(\d{2})-(\d{4})$/);
@@ -219,31 +219,31 @@ async function hijriReply(text, cid) {
   const dmy = String(d.getUTCDate()).padStart(2, '0') + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + d.getUTCFullYear();
   const j = await fetchJson('https://api.aladhan.com/v1/gToH?date=' + dmy, 10000);
   const h = j && j.data && j.data.hijri;
-  if (!h) { console.log('[hijri] aladhan gToH failed'); try { noteFail(cid); } catch (e) {} return 'مش لاقي التاريخ الهجري دلوقتي، جرّب تاني بعد شوية.'; }
+  if (!h) { console.log('[hijri] aladhan gToH failed'); try { noteFail(cid); } catch (e) {} return 'ÙØ´ ÙØ§ÙÙ Ø§ÙØªØ§Ø±ÙØ® Ø§ÙÙØ¬Ø±Ù Ø¯ÙÙÙØªÙØ Ø¬Ø±ÙØ¨ ØªØ§ÙÙ Ø¨Ø¹Ø¯ Ø´ÙÙØ©.'; }
   const now = cairoStamp(Date.now());
-  let out = 'التاريخ الهجري النهارده: ' + h.day + ' ' + stripTashkeel(h.month && h.month.ar) + ' ' + h.year + ' هـ.';
-  const wantRamadan = /رمضان/.test(n);
-  const wantEid = /(العيد|عيد الفطر|عيد الاضحي)/.test(n);
+  let out = 'Ø§ÙØªØ§Ø±ÙØ® Ø§ÙÙØ¬Ø±Ù Ø§ÙÙÙØ§Ø±Ø¯Ù: ' + h.day + ' ' + stripTashkeel(h.month && h.month.ar) + ' ' + h.year + ' ÙÙ.';
+  const wantRamadan = /Ø±ÙØ¶Ø§Ù/.test(n);
+  const wantEid = /(Ø§ÙØ¹ÙØ¯|Ø¹ÙØ¯ Ø§ÙÙØ·Ø±|Ø¹ÙØ¯ Ø§ÙØ§Ø¶Ø­Ù)/.test(n);
   const year = Number(h.year), month = Number(h.month && h.month.number);
   if (wantRamadan) {
     const y = month >= 9 ? year + 1 : year;
     const g = await fetchJson('https://api.aladhan.com/v1/hToG?date=01-09-' + y, 10000);
     const gd = g && g.data && g.data.gregorian;
     const dd = gd && hijriDaysTo(gd.date);
-    if (dd !== null && dd !== undefined) out += '\nباقي ' + dd + ' يوم على ١ رمضان ' + y + ' هـ (' + gd.date + ').';
+    if (dd !== null && dd !== undefined) out += '\nØ¨Ø§ÙÙ ' + dd + ' ÙÙÙ Ø¹ÙÙ Ù¡ Ø±ÙØ¶Ø§Ù ' + y + ' ÙÙ (' + gd.date + ').';
   }
   if (wantEid) {
-    const adha = /(اضحي|الاضحي)/.test(n);
+    const adha = /(Ø§Ø¶Ø­Ù|Ø§ÙØ§Ø¶Ø­Ù)/.test(n);
     const hm = adha ? '10-12-' : '01-10-';
     const y = (adha ? (month > 12 || (month === 12 && Number(h.day) > 10)) : (month > 10 || (month === 10 && Number(h.day) > 1))) ? year + 1 : year;
     const g = await fetchJson('https://api.aladhan.com/v1/hToG?date=' + hm + y, 10000);
     const gd = g && g.data && g.data.gregorian;
     const de = gd && hijriDaysTo(gd.date);
-    if (de !== null && de !== undefined) out += '\nباقي ' + de + ' يوم على ' + (adha ? 'عيد الأضحى' : 'عيد الفطر') + ' (' + gd.date + ').';
+    if (de !== null && de !== undefined) out += '\nØ¨Ø§ÙÙ ' + de + ' ÙÙÙ Ø¹ÙÙ ' + (adha ? 'Ø¹ÙØ¯ Ø§ÙØ£Ø¶Ø­Ù' : 'Ø¹ÙØ¯ Ø§ÙÙØ·Ø±') + ' (' + gd.date + ').';
   }
   try { noteSourced(cid, 'hijri'); } catch (e) {}
   await audit(cid, String(text).slice(0, 200), 'hijri', 'aladhan gToH');
-  return out + '\nالمصدر: Aladhan (api.aladhan.com) — قراءة ' + now + ' بتوقيت القاهرة.';
+  return out + '\nØ§ÙÙØµØ¯Ø±: Aladhan (api.aladhan.com) â ÙØ±Ø§Ø¡Ø© ' + now + ' Ø¨ØªÙÙÙØª Ø§ÙÙØ§ÙØ±Ø©.';
 }
 const WEATHER_CACHE = new Map();
 const WEATHER_TTL_MS = 30 * 60 * 1000;
@@ -295,54 +295,54 @@ async function weatherReply(text, cid) {
     const r = g && g.results && g.results[0];
     if (r) latlon = [r.latitude, r.longitude];
   }
-  // v208: مكان متسمّى ومش لاقيينه — نقولها، مش نرد بطقس المنصورة
-  if (!latlon && c.named) { console.log('[weather] unknown place «' + c.ar + '»'); return 'مش لاقي طقس لـ«' + c.ar + '». جرّب اسم مدينة تانية أو اكتبها بالإنجليزي.'; }
+  // v208: ÙÙØ§Ù ÙØªØ³ÙÙÙ ÙÙØ´ ÙØ§ÙÙÙÙÙ â ÙÙÙÙÙØ§Ø ÙØ´ ÙØ±Ø¯ Ø¨Ø·ÙØ³ Ø§ÙÙÙØµÙØ±Ø©
+  if (!latlon && c.named) { console.log('[weather] unknown place Â«' + c.ar + 'Â»'); return 'ÙØ´ ÙØ§ÙÙ Ø·ÙØ³ ÙÙÂ«' + c.ar + 'Â». Ø¬Ø±ÙØ¨ Ø§Ø³Ù ÙØ¯ÙÙØ© ØªØ§ÙÙØ© Ø£Ù Ø§ÙØªØ¨ÙØ§ Ø¨Ø§ÙØ¥ÙØ¬ÙÙØ²Ù.'; }
   if (!latlon) latlon = CITY_COORDS.Mansoura;
   const wx = await weatherData(latlon);
   const cur = wx && wx.cur, day = wx && wx.day;
-  if (!cur || !day) { console.log('[weather] every weather source failed'); try { noteFail(cid); } catch (e) {} return 'مش لاقي بيانات الطقس دلوقتي، جرّب تاني بعد شوية.'; }
+  if (!cur || !day) { console.log('[weather] every weather source failed'); try { noteFail(cid); } catch (e) {} return 'ÙØ´ ÙØ§ÙÙ Ø¨ÙØ§ÙØ§Øª Ø§ÙØ·ÙØ³ Ø¯ÙÙÙØªÙØ Ø¬Ø±ÙØ¨ ØªØ§ÙÙ Ø¨Ø¹Ø¯ Ø´ÙÙØ©.'; }
   const now = cairoStamp(Date.now());
   const nt = norm(text);
-  const threeDay = /(٣|3|تلات|ثلاث|توقعات|بكره|بكرة|الاسبوع)/.test(nt);
-  // v225: اليوم اللي اتسأل عنه هو اللي بيتقال الأول، مش «دلوقتي» كل مرة
-  const wantDay = /بعد بكره/.test(nt) ? 2 : (/بكره|بكره/.test(nt) ? 1 : 0);
+  const threeDay = /(Ù£|3|ØªÙØ§Øª|Ø«ÙØ§Ø«|ØªÙÙØ¹Ø§Øª|Ø¨ÙØ±Ù|Ø¨ÙØ±Ø©|Ø§ÙØ§Ø³Ø¨ÙØ¹)/.test(nt);
+  // v225: Ø§ÙÙÙÙ Ø§ÙÙÙ Ø§ØªØ³Ø£Ù Ø¹ÙÙ ÙÙ Ø§ÙÙÙ Ø¨ÙØªÙØ§Ù Ø§ÙØ£ÙÙØ ÙØ´ Â«Ø¯ÙÙÙØªÙÂ» ÙÙ ÙØ±Ø©
+  const wantDay = /Ø¨Ø¹Ø¯ Ø¨ÙØ±Ù/.test(nt) ? 2 : (/Ø¨ÙØ±Ù|Ø¨ÙØ±Ù/.test(nt) ? 1 : 0);
   const dstr = (i) => { const dt = String((day.time && day.time[i]) || '').split('-'); return dt.length === 3 ? (dt[2] + '/' + dt[1]) : ''; };
-  const dayLine = (i) => 'من ' + Math.round(day.temperature_2m_min[i]) + '° لـ ' + Math.round(day.temperature_2m_max[i]) + '°، مطر ' + (day.precipitation_probability_max[i] == null ? '—' : day.precipitation_probability_max[i] + '%');
+  const dayLine = (i) => 'ÙÙ ' + Math.round(day.temperature_2m_min[i]) + 'Â° ÙÙ ' + Math.round(day.temperature_2m_max[i]) + 'Â°Ø ÙØ·Ø± ' + (day.precipitation_probability_max[i] == null ? 'â' : day.precipitation_probability_max[i] + '%');
   const tIdx = (wantDay > 0 && day.temperature_2m_min[wantDay] != null && day.temperature_2m_max[wantDay] != null) ? wantDay : 0;
   let out;
   if (tIdx > 0) {
-    out = 'الطقس في ' + cityAr(c) + ' ' + (tIdx === 1 ? 'بكره' : 'بعد بكره') + (dstr(tIdx) ? ' (' + dstr(tIdx) + ')' : '') + ': ' + dayLine(tIdx) + '.';
-    out += '\nدلوقتي: ' + Math.round(cur.temperature_2m) + '° (محسوسة ' + Math.round(cur.apparent_temperature) + '°)، والنهارده من ' + Math.round(day.temperature_2m_min[0]) + '° لـ ' + Math.round(day.temperature_2m_max[0]) + '°.';
+    out = 'Ø§ÙØ·ÙØ³ ÙÙ ' + cityAr(c) + ' ' + (tIdx === 1 ? 'Ø¨ÙØ±Ù' : 'Ø¨Ø¹Ø¯ Ø¨ÙØ±Ù') + (dstr(tIdx) ? ' (' + dstr(tIdx) + ')' : '') + ': ' + dayLine(tIdx) + '.';
+    out += '\nØ¯ÙÙÙØªÙ: ' + Math.round(cur.temperature_2m) + 'Â° (ÙØ­Ø³ÙØ³Ø© ' + Math.round(cur.apparent_temperature) + 'Â°)Ø ÙØ§ÙÙÙØ§Ø±Ø¯Ù ÙÙ ' + Math.round(day.temperature_2m_min[0]) + 'Â° ÙÙ ' + Math.round(day.temperature_2m_max[0]) + 'Â°.';
   } else {
-    out = 'الطقس في ' + cityAr(c) + ' دلوقتي: ' + Math.round(cur.temperature_2m) + '° (محسوسة ' + Math.round(cur.apparent_temperature) + '°).\nالنهارده من ' + Math.round(day.temperature_2m_min[0]) + '° لـ ' + Math.round(day.temperature_2m_max[0]) + '°، احتمال المطر ' + (day.precipitation_probability_max[0] == null ? '—' : day.precipitation_probability_max[0] + '%') + '، الرياح ' + Math.round(cur.wind_speed_10m) + ' كم/س.';
+    out = 'Ø§ÙØ·ÙØ³ ÙÙ ' + cityAr(c) + ' Ø¯ÙÙÙØªÙ: ' + Math.round(cur.temperature_2m) + 'Â° (ÙØ­Ø³ÙØ³Ø© ' + Math.round(cur.apparent_temperature) + 'Â°).\nØ§ÙÙÙØ§Ø±Ø¯Ù ÙÙ ' + Math.round(day.temperature_2m_min[0]) + 'Â° ÙÙ ' + Math.round(day.temperature_2m_max[0]) + 'Â°Ø Ø§Ø­ØªÙØ§Ù Ø§ÙÙØ·Ø± ' + (day.precipitation_probability_max[0] == null ? 'â' : day.precipitation_probability_max[0] + '%') + 'Ø Ø§ÙØ±ÙØ§Ø­ ' + Math.round(cur.wind_speed_10m) + ' ÙÙ/Ø³.';
   }
   if (threeDay) {
-    out += '\nالتوقعات:';
+    out += '\nØ§ÙØªÙÙØ¹Ø§Øª:';
     for (let i = 1; i <= 3; i++) {
       if (i === tIdx) continue;
-      // v216: المصدر البديل بيرجّع أقل من ٤ أيام — مفيش «NaN°» تطلع لمحمد
+      // v216: Ø§ÙÙØµØ¯Ø± Ø§ÙØ¨Ø¯ÙÙ Ø¨ÙØ±Ø¬ÙØ¹ Ø£ÙÙ ÙÙ Ù¤ Ø£ÙØ§Ù â ÙÙÙØ´ Â«NaNÂ°Â» ØªØ·ÙØ¹ ÙÙØ­ÙØ¯
       if (day.time[i] == null || day.temperature_2m_min[i] == null || day.temperature_2m_max[i] == null) continue;
       const dt = String(day.time[i] || '').split('-');
-      out += '\n' + (dt.length === 3 ? (dt[2] + '/' + dt[1]) : day.time[i]) + ': ' + Math.round(day.temperature_2m_min[i]) + '° – ' + Math.round(day.temperature_2m_max[i]) + '°، مطر ' + (day.precipitation_probability_max[i] == null ? '—' : day.precipitation_probability_max[i] + '%');
+      out += '\n' + (dt.length === 3 ? (dt[2] + '/' + dt[1]) : day.time[i]) + ': ' + Math.round(day.temperature_2m_min[i]) + 'Â° â ' + Math.round(day.temperature_2m_max[i]) + 'Â°Ø ÙØ·Ø± ' + (day.precipitation_probability_max[i] == null ? 'â' : day.precipitation_probability_max[i] + '%');
     }
   }
   try { noteLive(cid, String(text)); } catch (e) {}
   try { noteSourced(cid, 'weather', out); } catch (e) {}
   await audit(cid, String(text).slice(0, 200), 'weather', wx.label + ' ' + c.en);
-  return out + '\nالمصدر: ' + wx.label + ' — قراءة ' + cairoStamp(wx.readAt) + ' بتوقيت القاهرة.' + (wx.stale ? ' (دي آخر قراءة ناجحة، المصدر مش رادّ دلوقتي)' : '');
+  return out + '\nØ§ÙÙØµØ¯Ø±: ' + wx.label + ' â ÙØ±Ø§Ø¡Ø© ' + cairoStamp(wx.readAt) + ' Ø¨ØªÙÙÙØª Ø§ÙÙØ§ÙØ±Ø©.' + (wx.stale ? ' (Ø¯Ù Ø¢Ø®Ø± ÙØ±Ø§Ø¡Ø© ÙØ§Ø¬Ø­Ø©Ø Ø§ÙÙØµØ¯Ø± ÙØ´ Ø±Ø§Ø¯Ù Ø¯ÙÙÙØªÙ)' : '');
 }
 
-// ===== أسعار منتجات من متاجر مصرية =====
-// ترتيب المصادر في مكان واحد — زوّد أو شيل من هنا وبس.
+// ===== Ø£Ø³Ø¹Ø§Ø± ÙÙØªØ¬Ø§Øª ÙÙ ÙØªØ§Ø¬Ø± ÙØµØ±ÙØ© =====
+// ØªØ±ØªÙØ¨ Ø§ÙÙØµØ§Ø¯Ø± ÙÙ ÙÙØ§Ù ÙØ§Ø­Ø¯ â Ø²ÙÙØ¯ Ø£Ù Ø´ÙÙ ÙÙ ÙÙØ§ ÙØ¨Ø³.
 const PRICE_SOURCES = [
-  { label: 'متاجر مصر', domains: ['jumia.com.eg', 'amazon.eg', 'noon.com', 'yaoota.com', 'carrefour.com.eg', 'btech.com', 'elarabygroup.com', '2b.com.eg', 'rayashop.com', 'tradelineme.com'] },
-  { label: 'العربيات', domains: ['contactcars.com', 'hatla2ee.com'] },
-  { label: 'مستعمل', domains: ['olx.com.eg', 'dubizzle.com.eg'], used: true },
-  { label: 'عالمي', domains: ['amazon.com'] },
+  { label: 'ÙØªØ§Ø¬Ø± ÙØµØ±', domains: ['jumia.com.eg', 'amazon.eg', 'noon.com', 'yaoota.com', 'carrefour.com.eg', 'btech.com', 'elarabygroup.com', '2b.com.eg', 'rayashop.com', 'tradelineme.com'] },
+  { label: 'Ø§ÙØ¹Ø±Ø¨ÙØ§Øª', domains: ['contactcars.com', 'hatla2ee.com'] },
+  { label: 'ÙØ³ØªØ¹ÙÙ', domains: ['olx.com.eg', 'dubizzle.com.eg'], used: true },
+  { label: 'Ø¹Ø§ÙÙÙ', domains: ['amazon.com'] },
 ];
-const STORE_NAMES = { 'jumia.com.eg': 'جوميا', 'amazon.eg': 'أمازون مصر', 'noon.com': 'نون', 'yaoota.com': 'ياقوطة', 'carrefour.com.eg': 'كارفور', 'btech.com': 'بي تك', 'elarabygroup.com': 'العربي جروب', '2b.com.eg': '2B', 'rayashop.com': 'رايا شوب', 'tradelineme.com': 'ترايدلاين', 'contactcars.com': 'كونتاكت كارز', 'hatla2ee.com': 'هتلاقي', 'olx.com.eg': 'أوليكس', 'dubizzle.com.eg': 'دوبيزل', 'amazon.com': 'أمازون' };
-const BRAND_MAP = { 'ايفون': 'iphone', 'توشيبا': 'toshiba', 'كورولا': 'corolla', 'سامسونج': 'samsung', 'شاومي': 'xiaomi', 'هواوي': 'huawei', 'غساله': 'washing', 'ثلاجه': 'refrigerator', 'تكييف': 'conditioner', 'لابتوب': 'laptop', 'بلايستيشن': 'playstation', 'تويوتا': 'toyota', 'هيونداي': 'hyundai', 'نيسان': 'nissan', 'كيا': 'kia', 'شيفروليه': 'chevrolet', 'سكودا': 'skoda', 'رينو': 'renault', 'فيات': 'fiat', 'مرسيدس': 'mercedes', 'بيجو': 'peugeot', 'ميتسوبيشي': 'mitsubishi', 'ابل': 'apple', 'ريلمي': 'realme', 'اوبو': 'oppo', 'انفينكس': 'infinix', 'فريش': 'fresh', 'شارب': 'sharp', 'بيكو': 'beko' };
-const PRICE_STOP = new Set(['سعر', 'اسعار', 'بكام', 'بكم', 'كام', 'في', 'مصر', 'النهارده', 'اليوم', 'دلوقتي', 'من', 'عن', 'ايه', 'هو', 'هي', 'ده', 'دي', 'لو', 'سمحت', 'عايز', 'اعرف', 'منتج', 'جديد', 'و', 'بسعر', 'كام؟']);
+const STORE_NAMES = { 'jumia.com.eg': 'Ø¬ÙÙÙØ§', 'amazon.eg': 'Ø£ÙØ§Ø²ÙÙ ÙØµØ±', 'noon.com': 'ÙÙÙ', 'yaoota.com': 'ÙØ§ÙÙØ·Ø©', 'carrefour.com.eg': 'ÙØ§Ø±ÙÙØ±', 'btech.com': 'Ø¨Ù ØªÙ', 'elarabygroup.com': 'Ø§ÙØ¹Ø±Ø¨Ù Ø¬Ø±ÙØ¨', '2b.com.eg': '2B', 'rayashop.com': 'Ø±Ø§ÙØ§ Ø´ÙØ¨', 'tradelineme.com': 'ØªØ±Ø§ÙØ¯ÙØ§ÙÙ', 'contactcars.com': 'ÙÙÙØªØ§ÙØª ÙØ§Ø±Ø²', 'hatla2ee.com': 'ÙØªÙØ§ÙÙ', 'olx.com.eg': 'Ø£ÙÙÙÙØ³', 'dubizzle.com.eg': 'Ø¯ÙØ¨ÙØ²Ù', 'amazon.com': 'Ø£ÙØ§Ø²ÙÙ' };
+const BRAND_MAP = { 'Ø§ÙÙÙÙ': 'iphone', 'ØªÙØ´ÙØ¨Ø§': 'toshiba', 'ÙÙØ±ÙÙØ§': 'corolla', 'Ø³Ø§ÙØ³ÙÙØ¬': 'samsung', 'Ø´Ø§ÙÙÙ': 'xiaomi', 'ÙÙØ§ÙÙ': 'huawei', 'ØºØ³Ø§ÙÙ': 'washing', 'Ø«ÙØ§Ø¬Ù': 'refrigerator', 'ØªÙÙÙÙ': 'conditioner', 'ÙØ§Ø¨ØªÙØ¨': 'laptop', 'Ø¨ÙØ§ÙØ³ØªÙØ´Ù': 'playstation', 'ØªÙÙÙØªØ§': 'toyota', 'ÙÙÙÙØ¯Ø§Ù': 'hyundai', 'ÙÙØ³Ø§Ù': 'nissan', 'ÙÙØ§': 'kia', 'Ø´ÙÙØ±ÙÙÙÙ': 'chevrolet', 'Ø³ÙÙØ¯Ø§': 'skoda', 'Ø±ÙÙÙ': 'renault', 'ÙÙØ§Øª': 'fiat', 'ÙØ±Ø³ÙØ¯Ø³': 'mercedes', 'Ø¨ÙØ¬Ù': 'peugeot', 'ÙÙØªØ³ÙØ¨ÙØ´Ù': 'mitsubishi', 'Ø§Ø¨Ù': 'apple', 'Ø±ÙÙÙÙ': 'realme', 'Ø§ÙØ¨Ù': 'oppo', 'Ø§ÙÙÙÙÙØ³': 'infinix', 'ÙØ±ÙØ´': 'fresh', 'Ø´Ø§Ø±Ø¨': 'sharp', 'Ø¨ÙÙÙ': 'beko' };
+const PRICE_STOP = new Set(['Ø³Ø¹Ø±', 'Ø§Ø³Ø¹Ø§Ø±', 'Ø¨ÙØ§Ù', 'Ø¨ÙÙ', 'ÙØ§Ù', 'ÙÙ', 'ÙØµØ±', 'Ø§ÙÙÙØ§Ø±Ø¯Ù', 'Ø§ÙÙÙÙ', 'Ø¯ÙÙÙØªÙ', 'ÙÙ', 'Ø¹Ù', 'Ø§ÙÙ', 'ÙÙ', 'ÙÙ', 'Ø¯Ù', 'Ø¯Ù', 'ÙÙ', 'Ø³ÙØ­Øª', 'Ø¹Ø§ÙØ²', 'Ø§Ø¹Ø±Ù', 'ÙÙØªØ¬', 'Ø¬Ø¯ÙØ¯', 'Ù', 'Ø¨Ø³Ø¹Ø±', 'ÙØ§ÙØ']);
 function productTokens(q) {
   const n = norm(q); const out = new Set();
   for (const w of n.split(' ')) { if (w.length < 3 || PRICE_STOP.has(w)) continue; out.add(w); if (BRAND_MAP[w]) out.add(BRAND_MAP[w]); }
@@ -350,7 +350,7 @@ function productTokens(q) {
   return [...out];
 }
 function isListingUrl(u) { return /\/mlp-|\/slp\/|\/search|[?&]k=|\/s\?|\/catalog|\/category|\/collections|\/ar\/c\//.test(String(u)); }
-// مواقع سوشيال ميديا وصفحات أقسام: مش مصدر سعر بيتجري عليه
+// ÙÙØ§ÙØ¹ Ø³ÙØ´ÙØ§Ù ÙÙØ¯ÙØ§ ÙØµÙØ­Ø§Øª Ø£ÙØ³Ø§Ù: ÙØ´ ÙØµØ¯Ø± Ø³Ø¹Ø± Ø¨ÙØªØ¬Ø±Ù Ø¹ÙÙÙ
 const SOCIAL_RE = /(facebook\.com|instagram\.com|tiktok\.com|youtube\.com|youtu\.be|twitter\.com|(^|\.)x\.com|threads\.net|pinterest\.|linkedin\.com|t\.me|snapchat\.com)/i;
 function isJunkPriceUrl(u) {
   const s = String(u);
@@ -360,10 +360,10 @@ function isJunkPriceUrl(u) {
   if (/\/(?:new-cars|used-cars)\/?(?:$|[?#])/i.test(s)) return true;
   return isListingUrl(s);
 }
-// بيقرا السعر المكتوب في نص الصفحة (بالجنيه) ويرجّع أقل/أعلى/الوسيط
+// Ø¨ÙÙØ±Ø§ Ø§ÙØ³Ø¹Ø± Ø§ÙÙÙØªÙØ¨ ÙÙ ÙØµ Ø§ÙØµÙØ­Ø© (Ø¨Ø§ÙØ¬ÙÙÙ) ÙÙØ±Ø¬ÙØ¹ Ø£ÙÙ/Ø£Ø¹ÙÙ/Ø§ÙÙØ³ÙØ·
 function pagePrices(text, toks) {
   const t = String(text || '').replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/[\u200e\u200f]/g, ' ');
-  const re1 = /(\d{1,3}(?:[,\s]\d{3})+|\d{3,7})(?:\.\d{1,2})?\s*(?:ج\.?\s?م|جنيه|جنية|EGP|LE)/i;
+  const re1 = /(\d{1,3}(?:[,\s]\d{3})+|\d{3,7})(?:\.\d{1,2})?\s*(?:Ø¬\.?\s?Ù|Ø¬ÙÙÙ|Ø¬ÙÙØ©|EGP|LE)/i;
   const re2 = /(?:EGP|LE)\s*(\d{1,3}(?:[,\s]\d{3})+|\d{3,7})/i;
   const hits = [];
   for (const ln of t.split(/\n+/)) {
@@ -383,7 +383,7 @@ function storeOf(url) {
   for (const k of Object.keys(STORE_NAMES)) if (h === k || h.endsWith('.' + k) || k.endsWith(h)) return STORE_NAMES[k];
   return h;
 }
-// ===== سعر من بيانات منظمة: JSON-LD schema.org / microdata / og =====
+// ===== Ø³Ø¹Ø± ÙÙ Ø¨ÙØ§ÙØ§Øª ÙÙØ¸ÙØ©: JSON-LD schema.org / microdata / og =====
 async function fetchHtml(url, ms) {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), ms || 15000);
@@ -414,14 +414,14 @@ function ldWalk(node, out, depth) {
   }
   for (const k of Object.keys(node)) { const v = node[k]; if (v && typeof v === 'object') ldWalk(v, out, depth + 1); }
 }
-const ACCESSORY_RE = /(floor|\bmat\b|mats|pedal|cover|sticker|key case|bulb|filter|\boil\b|mirror|seat|wheel|mudguard|sunshade|holder|charger|cable|\bcase\b|screen protector|فرش|دواس|غطا|كفر|استيكر|لمب|فلتر|زيت|مراي|كرسي|عجل)/i;
+const ACCESSORY_RE = /(floor|\bmat\b|mats|pedal|cover|sticker|key case|bulb|filter|\boil\b|mirror|seat|wheel|mudguard|sunshade|holder|charger|cable|\bcase\b|screen protector|ÙØ±Ø´|Ø¯ÙØ§Ø³|ØºØ·Ø§|ÙÙØ±|Ø§Ø³ØªÙÙØ±|ÙÙØ¨|ÙÙØªØ±|Ø²ÙØª|ÙØ±Ø§Ù|ÙØ±Ø³Ù|Ø¹Ø¬Ù)/i;
 function structuredPrice(html) {
   const out = [];
   const re = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
   let m;
   while ((m = re.exec(html))) {
     const txt = m[1].trim().replace(/^<!--/, '').replace(/-->$/, '');
-    try { ldWalk(JSON.parse(txt), out, 0); } catch (e) { /* JSON غير صالح في بعض الصفحات */ }
+    try { ldWalk(JSON.parse(txt), out, 0); } catch (e) { /* JSON ØºÙØ± ØµØ§ÙØ­ ÙÙ Ø¨Ø¹Ø¶ Ø§ÙØµÙØ­Ø§Øª */ }
   }
   if (!out.length) {
     const grab = (r2) => { const mm = html.match(r2); return mm ? Number(String(mm[1]).replace(/[^\d.]/g, '')) : 0; };
@@ -429,8 +429,8 @@ function structuredPrice(html) {
     if (p1 > 0) out.push({ name: '', price: p1, cur: 'EGP', high: 0 });
   }
   if (!out.length) {
-    // أمازون مصر مش بتحط JSON-LD، بس سعرها الرسمي في عنصر a-offscreen / a-price-whole
-    const off = html.match(/a-offscreen["'][^>]*>\s*(?:EGP|ج\.م|ج\.م\.)\s*([\d,]+(?:\.\d+)?)/i);
+    // Ø£ÙØ§Ø²ÙÙ ÙØµØ± ÙØ´ Ø¨ØªØ­Ø· JSON-LDØ Ø¨Ø³ Ø³Ø¹Ø±ÙØ§ Ø§ÙØ±Ø³ÙÙ ÙÙ Ø¹ÙØµØ± a-offscreen / a-price-whole
+    const off = html.match(/a-offscreen["'][^>]*>\s*(?:EGP|Ø¬\.Ù|Ø¬\.Ù\.)\s*([\d,]+(?:\.\d+)?)/i);
     if (off) {
       const v = Number(String(off[1]).replace(/[^\d.]/g, ''));
       if (v > 0) out.push({ name: '', price: v, cur: 'EGP', high: 0 });
@@ -442,14 +442,14 @@ function structuredPrice(html) {
   const named = egp.find((x) => x.name);
   return { min: prices[0], max: prices[prices.length - 1], med: prices[Math.floor(prices.length / 2)], n: prices.length, name: named ? String(named.name).slice(0, 120) : '' };
 }
-// بيرجّع نص الرد بأسعار المنتج، أو null لو ملقاش سعر موثوق
+// Ø¨ÙØ±Ø¬ÙØ¹ ÙØµ Ø§ÙØ±Ø¯ Ø¨Ø£Ø³Ø¹Ø§Ø± Ø§ÙÙÙØªØ¬Ø Ø£Ù null ÙÙ ÙÙÙØ§Ø´ Ø³Ø¹Ø± ÙÙØ«ÙÙ
 async function productPriceReply(text, cid) {
   const toks = productTokens(text);
   const now = cairoStamp(Date.now());
   const found = [];
   const seen = new Set();
   const tried = [];
-  const wantUsed = /(مستعمل|مستعمله|استعمال|used)/.test(norm(text));
+  const wantUsed = /(ÙØ³ØªØ¹ÙÙ|ÙØ³ØªØ¹ÙÙÙ|Ø§Ø³ØªØ¹ÙØ§Ù|used)/.test(norm(text));
   const t0 = Date.now();
   const tryOne = async (s) => {
     if (!s || !s.url || seen.has(s.url) || isJunkPriceUrl(s.url)) return;
@@ -460,9 +460,9 @@ async function productPriceReply(text, cid) {
     if (!html) return;
     const p = structuredPrice(html);
     const nm = (p && (p.name || s.title)) || '';
-    if (p && ACCESSORY_RE.test(nm)) { console.log('[price] accessory skipped «' + nm.slice(0, 40) + '»'); return; }
+    if (p && ACCESSORY_RE.test(nm)) { console.log('[price] accessory skipped Â«' + nm.slice(0, 40) + 'Â»'); return; }
     if (!p) { console.log('[price] no structured price: ' + s.url.slice(0, 70)); return; }
-    if (p.name && toks.length && !toks.some((t) => norm(p.name).includes(t))) { console.log('[price] name mismatch «' + p.name.slice(0, 40) + '» ' + s.url.slice(0, 60)); return; }
+    if (p.name && toks.length && !toks.some((t) => norm(p.name).includes(t))) { console.log('[price] name mismatch Â«' + p.name.slice(0, 40) + 'Â» ' + s.url.slice(0, 60)); return; }
     if (!p.name && /amazon\./.test(s.url)) {
       if (!/amazon\.eg/.test(s.url)) { console.log('[price] amazon non-eg skipped ' + s.url.slice(0, 60)); return; }
       if (toks.length && !toks.some((t) => norm(s.title || '').includes(t))) { console.log('[price] amazon title mismatch ' + s.url.slice(0, 60)); return; }
@@ -487,18 +487,18 @@ async function productPriceReply(text, cid) {
     const en = toks.filter((t) => /^[a-z0-9]+$/i.test(t)).join(' ');
     if (en) {
       const list2 = await tavilySearch(en + ' price Egypt', 6, PRICE_SOURCES[0].domains);
-      console.log('[price] english pass «' + en + '» got ' + list2.length);
+      console.log('[price] english pass Â«' + en + 'Â» got ' + list2.length);
       await collect(list2);
     }
   }
   if (!found.length && Date.now() - t0 < 16000) {
-    const wider = await tavilySearch(text + ' سعر مصر', 8, null);
+    const wider = await tavilySearch(text + ' Ø³Ø¹Ø± ÙØµØ±', 8, null);
     console.log('[price] wider got ' + wider.length);
     await collect(wider);
   }
   let textOnly = [];
   if (!found.length && Date.now() - t0 < 20000) {
-    const raw = await tavilySearch(text + ' سعر مصر', 8, null);
+    const raw = await tavilySearch(text + ' Ø³Ø¹Ø± ÙØµØ±', 8, null);
     for (const s of raw) {
       if (textOnly.length >= 2) break;
       if (!s.url || isJunkPriceUrl(s.url) || (!wantUsed && /(?:olx|dubizzle)\./.test(s.url))) continue;
@@ -510,42 +510,42 @@ async function productPriceReply(text, cid) {
   }
   await audit(cid, String(text).slice(0, 200), 'product_price', 'structured prices ' + found.length + ', text fallback ' + textOnly.length + ', pages tried ' + tried.length);
   if (!found.length && textOnly.length) {
-    const tl = textOnly.map((f) => '• ' + f.store + ': ' + fmtNum(f.p.med) + ' جنيه (من نص الصفحة، مش بيانات المتجر المنظمة)\n   ' + f.url);
-    return 'السعر في مصر (قراءة ' + now + ' بتوقيت القاهرة) — المتاجر اللي فتحتها مش بتطلع سعرها في بيانات منظمة، فالأرقام دي من نص الصفحة:\n' + tl.join('\n') + '\nالأحسن تتأكد من المتجر قبل الشراء.';
+    const tl = textOnly.map((f) => 'â¢ ' + f.store + ': ' + fmtNum(f.p.med) + ' Ø¬ÙÙÙ (ÙÙ ÙØµ Ø§ÙØµÙØ­Ø©Ø ÙØ´ Ø¨ÙØ§ÙØ§Øª Ø§ÙÙØªØ¬Ø± Ø§ÙÙÙØ¸ÙØ©)\n   ' + f.url);
+    return 'Ø§ÙØ³Ø¹Ø± ÙÙ ÙØµØ± (ÙØ±Ø§Ø¡Ø© ' + now + ' Ø¨ØªÙÙÙØª Ø§ÙÙØ§ÙØ±Ø©) â Ø§ÙÙØªØ§Ø¬Ø± Ø§ÙÙÙ ÙØªØ­ØªÙØ§ ÙØ´ Ø¨ØªØ·ÙØ¹ Ø³Ø¹Ø±ÙØ§ ÙÙ Ø¨ÙØ§ÙØ§Øª ÙÙØ¸ÙØ©Ø ÙØ§ÙØ£Ø±ÙØ§Ù Ø¯Ù ÙÙ ÙØµ Ø§ÙØµÙØ­Ø©:\n' + tl.join('\n') + '\nØ§ÙØ£Ø­Ø³Ù ØªØªØ£ÙØ¯ ÙÙ Ø§ÙÙØªØ¬Ø± ÙØ¨Ù Ø§ÙØ´Ø±Ø§Ø¡.';
   }
   if (!found.length) {
     const links = tried.slice(0, 3).map((u, i) => (i + 1) + ') ' + u).join('\n');
-    return 'مش لاقي سعر مؤكد للمنتج ده في المتاجر اللي فتحتها دلوقتي، ومش هخترع رقم.' + (links ? '\nالصفحات اللي اتفتحت:\n' + links : '') + '\n(قراءة ' + now + ' بتوقيت القاهرة)';
+    return 'ÙØ´ ÙØ§ÙÙ Ø³Ø¹Ø± ÙØ¤ÙØ¯ ÙÙÙÙØªØ¬ Ø¯Ù ÙÙ Ø§ÙÙØªØ§Ø¬Ø± Ø§ÙÙÙ ÙØªØ­ØªÙØ§ Ø¯ÙÙÙØªÙØ ÙÙØ´ ÙØ®ØªØ±Ø¹ Ø±ÙÙ.' + (links ? '\nØ§ÙØµÙØ­Ø§Øª Ø§ÙÙÙ Ø§ØªÙØªØ­Øª:\n' + links : '') + '\n(ÙØ±Ø§Ø¡Ø© ' + now + ' Ø¨ØªÙÙÙØª Ø§ÙÙØ§ÙØ±Ø©)';
   }
   const meds = found.map((f) => f.p.med).sort((a, b) => a - b);
   const mid = meds[Math.floor(meds.length / 2)];
-  const lines = found.map((f) => '• ' + f.store + (/(olx|dubizzle)/.test(f.url) ? ' (مستعمل)' : '') + ': ' + fmtNum(f.p.med) + ' جنيه' + (f.p.name ? ' — ' + f.p.name.slice(0, 60) : '') + '\n   ' + f.url);
-  let out = 'السعر في مصر (من بيانات المتجر نفسه، قراءة ' + now + ' بتوقيت القاهرة):\n' + lines.join('\n');
+  const lines = found.map((f) => 'â¢ ' + f.store + (/(olx|dubizzle)/.test(f.url) ? ' (ÙØ³ØªØ¹ÙÙ)' : '') + ': ' + fmtNum(f.p.med) + ' Ø¬ÙÙÙ' + (f.p.name ? ' â ' + f.p.name.slice(0, 60) : '') + '\n   ' + f.url);
+  let out = 'Ø§ÙØ³Ø¹Ø± ÙÙ ÙØµØ± (ÙÙ Ø¨ÙØ§ÙØ§Øª Ø§ÙÙØªØ¬Ø± ÙÙØ³ÙØ ÙØ±Ø§Ø¡Ø© ' + now + ' Ø¨ØªÙÙÙØª Ø§ÙÙØ§ÙØ±Ø©):\n' + lines.join('\n');
   if (found.length > 1) {
     const lo = Math.min(...meds), hi = Math.max(...meds);
-    out += '\nأرخص اللي لقيته ' + fmtNum(lo) + ' جنيه وأغلى ' + fmtNum(hi) + ' جنيه.';
-    if (hi > lo * 1.4) out += '\nالفرق كبير، فتأكد من الموديل والسعة قبل الشراء.';
+    out += '\nØ£Ø±Ø®Øµ Ø§ÙÙÙ ÙÙÙØªÙ ' + fmtNum(lo) + ' Ø¬ÙÙÙ ÙØ£ØºÙÙ ' + fmtNum(hi) + ' Ø¬ÙÙÙ.';
+    if (hi > lo * 1.4) out += '\nØ§ÙÙØ±Ù ÙØ¨ÙØ±Ø ÙØªØ£ÙØ¯ ÙÙ Ø§ÙÙÙØ¯ÙÙ ÙØ§ÙØ³Ø¹Ø© ÙØ¨Ù Ø§ÙØ´Ø±Ø§Ø¡.';
   }
   return out;
 }
 
-// ===== أسعار لحظية من واجهات مجانية (قبل أي بحث) =====
-const COIN_IDS = [['بيتكوين', 'bitcoin'], ['ايثيريوم', 'ethereum'], ['سولانا', 'solana'], ['دوج', 'dogecoin'], ['ريبل', 'ripple'], ['بينانس', 'binancecoin']];
-const FX_NAMES = [['دولار', 'USD'], ['يورو', 'EUR'], ['ريال', 'SAR'], ['درهم', 'AED'], ['دينار كويتي', 'KWD'], ['دينار', 'KWD'], ['استرليني', 'GBP'], ['فرنك', 'CHF']];
+// ===== Ø£Ø³Ø¹Ø§Ø± ÙØ­Ø¸ÙØ© ÙÙ ÙØ§Ø¬ÙØ§Øª ÙØ¬Ø§ÙÙØ© (ÙØ¨Ù Ø£Ù Ø¨Ø­Ø«) =====
+const COIN_IDS = [['Ø¨ÙØªÙÙÙÙ', 'bitcoin'], ['Ø§ÙØ«ÙØ±ÙÙÙ', 'ethereum'], ['Ø³ÙÙØ§ÙØ§', 'solana'], ['Ø¯ÙØ¬', 'dogecoin'], ['Ø±ÙØ¨Ù', 'ripple'], ['Ø¨ÙÙØ§ÙØ³', 'binancecoin']];
+const FX_NAMES = [['Ø¯ÙÙØ§Ø±', 'USD'], ['ÙÙØ±Ù', 'EUR'], ['Ø±ÙØ§Ù', 'SAR'], ['Ø¯Ø±ÙÙ', 'AED'], ['Ø¯ÙÙØ§Ø± ÙÙÙØªÙ', 'KWD'], ['Ø¯ÙÙØ§Ø±', 'KWD'], ['Ø§Ø³ØªØ±ÙÙÙÙ', 'GBP'], ['ÙØ±ÙÙ', 'CHF']];
 function fmtNum(n) { const x = Number(n); if (!isFinite(x)) return String(n); return x.toLocaleString('en-US', { maximumFractionDigits: 2 }); }
 function cairoStamp(d) {
   try { return new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true }).format(new Date(d)); }
   catch (e) { return new Date(d).toISOString(); }
 }
-// سؤال عن سعر عملة أو ذهب أو عملة رقمية؟
+// Ø³Ø¤Ø§Ù Ø¹Ù Ø³Ø¹Ø± Ø¹ÙÙØ© Ø£Ù Ø°ÙØ¨ Ø£Ù Ø¹ÙÙØ© Ø±ÙÙÙØ©Ø
 function looksLikePriceQuestion(t) {
   const n = norm(t);
   const rawT = String(t || '');
-  const hasAsset = /(دولار|يورو|ريال|درهم|جنيه|دينار|استرليني|فرنك|ذهب|دهب|فضه|فضة|بيتكوين|ايثيريوم|سولانا|دوج|ريبل|بينانس|كريبتو|عملات رقميه)/.test(n) || /(dollar|usd|euro|eur|gold|silver|bitcoin|btc|ethereum|eth|egp|aed|sar|gbp|crypto)/i.test(rawT);
+  const hasAsset = /(Ø¯ÙÙØ§Ø±|ÙÙØ±Ù|Ø±ÙØ§Ù|Ø¯Ø±ÙÙ|Ø¬ÙÙÙ|Ø¯ÙÙØ§Ø±|Ø§Ø³ØªØ±ÙÙÙÙ|ÙØ±ÙÙ|Ø°ÙØ¨|Ø¯ÙØ¨|ÙØ¶Ù|ÙØ¶Ø©|Ø¨ÙØªÙÙÙÙ|Ø§ÙØ«ÙØ±ÙÙÙ|Ø³ÙÙØ§ÙØ§|Ø¯ÙØ¬|Ø±ÙØ¨Ù|Ø¨ÙÙØ§ÙØ³|ÙØ±ÙØ¨ØªÙ|Ø¹ÙÙØ§Øª Ø±ÙÙÙÙ)/.test(n) || /(dollar|usd|euro|eur|gold|silver|bitcoin|btc|ethereum|eth|egp|aed|sar|gbp|crypto)/i.test(rawT);
   if (!hasAsset) return false;
-  return /(سعر|بكام|بكم|كام|اسعار|صرف|يساوي|تساوي|بقى|بقت|عامل|دلوقتي|النهارده|اليوم|حاليا|الان)/.test(n) || /(price|cost|rate|how much|worth|exchange)/i.test(rawT);
+  return /(Ø³Ø¹Ø±|Ø¨ÙØ§Ù|Ø¨ÙÙ|ÙØ§Ù|Ø§Ø³Ø¹Ø§Ø±|ØµØ±Ù|ÙØ³Ø§ÙÙ|ØªØ³Ø§ÙÙ|Ø¨ÙÙ|Ø¨ÙØª|Ø¹Ø§ÙÙ|Ø¯ÙÙÙØªÙ|Ø§ÙÙÙØ§Ø±Ø¯Ù|Ø§ÙÙÙÙ|Ø­Ø§ÙÙØ§|Ø§ÙØ§Ù)/.test(n) || /(price|cost|rate|how much|worth|exchange)/i.test(rawT);
 }
-// سعر العملة الرقمية بالدولار: CoinGecko الأول، وبعده Binance وبعده Coinbase
+// Ø³Ø¹Ø± Ø§ÙØ¹ÙÙØ© Ø§ÙØ±ÙÙÙØ© Ø¨Ø§ÙØ¯ÙÙØ§Ø±: CoinGecko Ø§ÙØ£ÙÙØ ÙØ¨Ø¹Ø¯Ù Binance ÙØ¨Ø¹Ø¯Ù Coinbase
 const COIN_SYMS = { bitcoin: 'BTCUSDT', ethereum: 'ETHUSDT', solana: 'SOLUSDT', dogecoin: 'DOGEUSDT', ripple: 'XRPUSDT', binancecoin: 'BNBUSDT' };
 async function cryptoUsd(coinId) {
   const j = await fetchJson('https://api.coingecko.com/api/v3/simple/price?ids=' + coinId + '&vs_currencies=usd,egp', 9000);
@@ -563,7 +563,7 @@ async function cryptoUsd(coinId) {
   return null;
 }
 
-// سعر الأونصة بالدولار: ياهو الأول، وبعده Swissquote
+// Ø³Ø¹Ø± Ø§ÙØ£ÙÙØµØ© Ø¨Ø§ÙØ¯ÙÙØ§Ø±: ÙØ§ÙÙ Ø§ÙØ£ÙÙØ ÙØ¨Ø¹Ø¯Ù Swissquote
 async function metalUsdOz(metal) {
   const y = await fetchJson('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(metal) + '?interval=1d&range=1d', 9000);
   const m = y && y.chart && y.chart.result && y.chart.result[0] && y.chart.result[0].meta;
@@ -579,21 +579,21 @@ async function metalUsdOz(metal) {
   return null;
 }
 
-const COUNT_Q = /(^|\s)كام\s+(يوم|يومين|ساعات|ساعه|ساعة|دقيقه|دقيقة|مره|مرة|سنه|سنة|سنين|شهر|شهور|اسبوع|أسبوع|كيلو|متر|جرام|كوب|فرد|شخص|عامل|موظف|طالب|سهم|نقطه|نقطة|درجه|درجة|خطوه|خطوة|صفحه|صفحة|مليون|الف|ألف|سعر)/;
+const COUNT_Q = /(^|\s)ÙØ§Ù\s+(ÙÙÙ|ÙÙÙÙÙ|Ø³Ø§Ø¹Ø§Øª|Ø³Ø§Ø¹Ù|Ø³Ø§Ø¹Ø©|Ø¯ÙÙÙÙ|Ø¯ÙÙÙØ©|ÙØ±Ù|ÙØ±Ø©|Ø³ÙÙ|Ø³ÙØ©|Ø³ÙÙÙ|Ø´ÙØ±|Ø´ÙÙØ±|Ø§Ø³Ø¨ÙØ¹|Ø£Ø³Ø¨ÙØ¹|ÙÙÙÙ|ÙØªØ±|Ø¬Ø±Ø§Ù|ÙÙØ¨|ÙØ±Ø¯|Ø´Ø®Øµ|Ø¹Ø§ÙÙ|ÙÙØ¸Ù|Ø·Ø§ÙØ¨|Ø³ÙÙ|ÙÙØ·Ù|ÙÙØ·Ø©|Ø¯Ø±Ø¬Ù|Ø¯Ø±Ø¬Ø©|Ø®Ø·ÙÙ|Ø®Ø·ÙØ©|ØµÙØ­Ù|ØµÙØ­Ø©|ÙÙÙÙÙ|Ø§ÙÙ|Ø£ÙÙ|Ø³Ø¹Ø±)/;
 function looksLikeProductPrice(t) {
   const n = norm(t);
-  if (/(دولار|يورو|ريال|درهم|دينار|استرليني|فرنك|ذهب|دهب|فضه|فضة|بيتكوين|ايثيريوم|سولانا|دوج|ريبل|بينانس|كريبتو|عملات رقميه)/.test(n)) return false;
-  // «كام يوم / كام ساعة / كام مرة» سؤال كمية مش سعر
+  if (/(Ø¯ÙÙØ§Ø±|ÙÙØ±Ù|Ø±ÙØ§Ù|Ø¯Ø±ÙÙ|Ø¯ÙÙØ§Ø±|Ø§Ø³ØªØ±ÙÙÙÙ|ÙØ±ÙÙ|Ø°ÙØ¨|Ø¯ÙØ¨|ÙØ¶Ù|ÙØ¶Ø©|Ø¨ÙØªÙÙÙÙ|Ø§ÙØ«ÙØ±ÙÙÙ|Ø³ÙÙØ§ÙØ§|Ø¯ÙØ¬|Ø±ÙØ¨Ù|Ø¨ÙÙØ§ÙØ³|ÙØ±ÙØ¨ØªÙ|Ø¹ÙÙØ§Øª Ø±ÙÙÙÙ)/.test(n)) return false;
+  // Â«ÙØ§Ù ÙÙÙ / ÙØ§Ù Ø³Ø§Ø¹Ø© / ÙØ§Ù ÙØ±Ø©Â» Ø³Ø¤Ø§Ù ÙÙÙØ© ÙØ´ Ø³Ø¹Ø±
   if (COUNT_Q.test(n)) return false;
-  if (/(سعر|بكام|بكم|اسعار|price)/.test(n)) return true;
-  return /(^|\s)كام(\s|$)/.test(n) && /(جنيه|مصري|في مصر|منين|اشتري|اجيب|من امازون|نون|جوميا)/.test(n);
+  if (/(Ø³Ø¹Ø±|Ø¨ÙØ§Ù|Ø¨ÙÙ|Ø§Ø³Ø¹Ø§Ø±|price)/.test(n)) return true;
+  return /(^|\s)ÙØ§Ù(\s|$)/.test(n) && /(Ø¬ÙÙÙ|ÙØµØ±Ù|ÙÙ ÙØµØ±|ÙÙÙÙ|Ø§Ø´ØªØ±Ù|Ø§Ø¬ÙØ¨|ÙÙ Ø§ÙØ§Ø²ÙÙ|ÙÙÙ|Ø¬ÙÙÙØ§)/.test(n);
 }
 
-// بيرجع نص الرد لو جاب رقم لحظي، أو null لو الواجهة وقعت (ساعتها نرجع للبحث)
+// Ø¨ÙØ±Ø¬Ø¹ ÙØµ Ø§ÙØ±Ø¯ ÙÙ Ø¬Ø§Ø¨ Ø±ÙÙ ÙØ­Ø¸ÙØ Ø£Ù null ÙÙ Ø§ÙÙØ§Ø¬ÙØ© ÙÙØ¹Øª (Ø³Ø§Ø¹ØªÙØ§ ÙØ±Ø¬Ø¹ ÙÙØ¨Ø­Ø«)
 async function livePrice(text, cid) {
   const n = norm(text);
   const coin = COIN_IDS.find(([ar]) => n.includes(ar));
-  const metal = /(فضه|فضة|silver)/.test(n) ? 'SI=F' : (/(ذهب|دهب|gold|اونصه)/.test(n) ? 'GC=F' : null);
+  const metal = /(ÙØ¶Ù|ÙØ¶Ø©|silver)/.test(n) ? 'SI=F' : (/(Ø°ÙØ¨|Ø¯ÙØ¨|gold|Ø§ÙÙØµÙ)/.test(n) ? 'GC=F' : null);
   const fx = FX_NAMES.find(([ar]) => n.includes(ar));
   const base = fx ? fx[1] : 'USD';
   const now = cairoStamp(Date.now());
@@ -607,37 +607,37 @@ async function livePrice(text, cid) {
       if (r0) egp = p.usd * r0;
     }
     await audit(cid, String(text).slice(0, 200), 'live_price', p.via + ' ' + coin[1]);
-    return 'سعر ' + coin[0] + ' دلوقتي ' + fmtNum(p.usd) + ' دولار' + (egp ? ' (حوالي ' + fmtNum(Math.round(egp)) + ' جنيه)' : '') + '.\nرقم لحظي من ' + p.via + ' — وقت القراءة ' + now + ' بتوقيت القاهرة.';
+    return 'Ø³Ø¹Ø± ' + coin[0] + ' Ø¯ÙÙÙØªÙ ' + fmtNum(p.usd) + ' Ø¯ÙÙØ§Ø±' + (egp ? ' (Ø­ÙØ§ÙÙ ' + fmtNum(Math.round(egp)) + ' Ø¬ÙÙÙ)' : '') + '.\nØ±ÙÙ ÙØ­Ø¸Ù ÙÙ ' + p.via + ' â ÙÙØª Ø§ÙÙØ±Ø§Ø¡Ø© ' + now + ' Ø¨ØªÙÙÙØª Ø§ÙÙØ§ÙØ±Ø©.';
   }
   if (metal) {
-    const metalAr = metal === 'SI=F' ? 'الفضة' : 'الذهب';
+    const metalAr = metal === 'SI=F' ? 'Ø§ÙÙØ¶Ø©' : 'Ø§ÙØ°ÙØ¨';
     const mp = await metalUsdOz(metal);
     if (!mp) { console.log('[price] all metal sources failed for ' + metal); return null; }
     const usdOz = mp.usd;
     const er = await fetchJson('https://open.er-api.com/v6/latest/USD', 9000);
     const egp = er && er.rates && Number(er.rates.EGP);
     const when = cairoStamp(mp.at);
-    let out = 'سعر ' + metalAr + ' دلوقتي ' + fmtNum(usdOz) + ' دولار للأونصة (سعر COMEX).';
+    let out = 'Ø³Ø¹Ø± ' + metalAr + ' Ø¯ÙÙÙØªÙ ' + fmtNum(usdOz) + ' Ø¯ÙÙØ§Ø± ÙÙØ£ÙÙØµØ© (Ø³Ø¹Ø± COMEX).';
     if (egp) {
       const g24 = usdOz / 31.1035 * egp;
-      out += '\nيعني حوالي ' + fmtNum(Math.round(g24)) + ' جنيه للجرام عيار 24 و' + fmtNum(Math.round(g24 * 21 / 24)) + ' جنيه للجرام عيار 21 — تقديري من السعر العالمي، مش سعر السوق المحلي.';
+      out += '\nÙØ¹ÙÙ Ø­ÙØ§ÙÙ ' + fmtNum(Math.round(g24)) + ' Ø¬ÙÙÙ ÙÙØ¬Ø±Ø§Ù Ø¹ÙØ§Ø± 24 Ù' + fmtNum(Math.round(g24 * 21 / 24)) + ' Ø¬ÙÙÙ ÙÙØ¬Ø±Ø§Ù Ø¹ÙØ§Ø± 21 â ØªÙØ¯ÙØ±Ù ÙÙ Ø§ÙØ³Ø¹Ø± Ø§ÙØ¹Ø§ÙÙÙØ ÙØ´ Ø³Ø¹Ø± Ø§ÙØ³ÙÙ Ø§ÙÙØ­ÙÙ.';
     }
-    out += '\nالمصادر: ' + mp.via + ' آخر سعر ' + when + '، وسعر الدولار من open.er-api.com — وقت القراءة ' + now + ' بتوقيت القاهرة.';
+    out += '\nØ§ÙÙØµØ§Ø¯Ø±: ' + mp.via + ' Ø¢Ø®Ø± Ø³Ø¹Ø± ' + when + 'Ø ÙØ³Ø¹Ø± Ø§ÙØ¯ÙÙØ§Ø± ÙÙ open.er-api.com â ÙÙØª Ø§ÙÙØ±Ø§Ø¡Ø© ' + now + ' Ø¨ØªÙÙÙØª Ø§ÙÙØ§ÙØ±Ø©.';
     await audit(cid, String(text).slice(0, 200), 'live_price', mp.via + ' ' + metal);
     return out;
   }
   const er = await fetchJson('https://open.er-api.com/v6/latest/' + base, 9000);
   const rate = er && er.rates && Number(er.rates.EGP);
   if (!rate) { console.log('[price] er-api failed for base ' + base); return null; }
-  const nameAr = (FX_NAMES.find(([a, b]) => b === base) || ['دولار', 'USD'])[0];
-  const src = er.time_last_update_utc ? cairoStamp(Date.parse(er.time_last_update_utc)) : 'غير معروف';
+  const nameAr = (FX_NAMES.find(([a, b]) => b === base) || ['Ø¯ÙÙØ§Ø±', 'USD'])[0];
+  const src = er.time_last_update_utc ? cairoStamp(Date.parse(er.time_last_update_utc)) : 'ØºÙØ± ÙØ¹Ø±ÙÙ';
   await audit(cid, String(text).slice(0, 200), 'live_price', 'open.er-api ' + base);
-  return 'سعر ' + nameAr + ' واحد دلوقتي ' + fmtNum(rate) + ' جنيه مصري (سعر صرف مرجعي).\nالمصدر: open.er-api.com — آخر تحديث من المصدر ' + src + '، ووقت القراءة ' + now + ' بتوقيت القاهرة.\nده سعر مرجعي مش سعر البنك بالظبط.';
+  return 'Ø³Ø¹Ø± ' + nameAr + ' ÙØ§Ø­Ø¯ Ø¯ÙÙÙØªÙ ' + fmtNum(rate) + ' Ø¬ÙÙÙ ÙØµØ±Ù (Ø³Ø¹Ø± ØµØ±Ù ÙØ±Ø¬Ø¹Ù).\nØ§ÙÙØµØ¯Ø±: open.er-api.com â Ø¢Ø®Ø± ØªØ­Ø¯ÙØ« ÙÙ Ø§ÙÙØµØ¯Ø± ' + src + 'Ø ÙÙÙØª Ø§ÙÙØ±Ø§Ø¡Ø© ' + now + ' Ø¨ØªÙÙÙØª Ø§ÙÙØ§ÙØ±Ø©.\nØ¯Ù Ø³Ø¹Ø± ÙØ±Ø¬Ø¹Ù ÙØ´ Ø³Ø¹Ø± Ø§ÙØ¨ÙÙ Ø¨Ø§ÙØ¸Ø¨Ø·.';
 }
 
-// بوابة الاستئذان: مفيش بحث غير بعد موافقته
-const SEARCH_YES = YES_WORDS.concat(['ابحث', 'ابحثلي', 'ابحث لي', 'بحث', 'دور', 'ابحث وارجعلي', 'ابحث ورجعلي', 'يلا ابحث', 'ابحث دلوقتي']);
-const SEARCH_ASK = 'السؤال ده محتاج بحث على النت. تحب أبحث وأرجعلك بالإجابة والمصادر؟';
+// Ø¨ÙØ§Ø¨Ø© Ø§ÙØ§Ø³ØªØ¦Ø°Ø§Ù: ÙÙÙØ´ Ø¨Ø­Ø« ØºÙØ± Ø¨Ø¹Ø¯ ÙÙØ§ÙÙØªÙ
+const SEARCH_YES = YES_WORDS.concat(['Ø§Ø¨Ø­Ø«', 'Ø§Ø¨Ø­Ø«ÙÙ', 'Ø§Ø¨Ø­Ø« ÙÙ', 'Ø¨Ø­Ø«', 'Ø¯ÙØ±', 'Ø§Ø¨Ø­Ø« ÙØ§Ø±Ø¬Ø¹ÙÙ', 'Ø§Ø¨Ø­Ø« ÙØ±Ø¬Ø¹ÙÙ', 'ÙÙØ§ Ø§Ø¨Ø­Ø«', 'Ø§Ø¨Ø­Ø« Ø¯ÙÙÙØªÙ']);
+const SEARCH_ASK = 'Ø§ÙØ³Ø¤Ø§Ù Ø¯Ù ÙØ­ØªØ§Ø¬ Ø¨Ø­Ø« Ø¹ÙÙ Ø§ÙÙØª. ØªØ­Ø¨ Ø£Ø¨Ø­Ø« ÙØ£Ø±Ø¬Ø¹ÙÙ Ø¨Ø§ÙØ¥Ø¬Ø§Ø¨Ø© ÙØ§ÙÙØµØ§Ø¯Ø±Ø';
 async function savePendingSearch(chatId, q) {
   await pool.query("insert into pending_search (chat_id, question, created_at) values ($1,$2,now()) on conflict (chat_id) do update set question=excluded.question, created_at=now()", [chatId, String(q).slice(0, 500)]);
 }
@@ -647,17 +647,17 @@ async function getPendingSearch(chatId, minutes) {
   return r.rows[0] || null;
 }
 async function clearPendingSearch(chatId) { await pool.query('delete from pending_search where chat_id=$1', [chatId]); }
-// سؤال معلومات عامة؟ (مش أمر، مش عن محمد، مش عن قدراته)
+// Ø³Ø¤Ø§Ù ÙØ¹ÙÙÙØ§Øª Ø¹Ø§ÙØ©Ø (ÙØ´ Ø£ÙØ±Ø ÙØ´ Ø¹Ù ÙØ­ÙØ¯Ø ÙØ´ Ø¹Ù ÙØ¯Ø±Ø§ØªÙ)
 function looksLikeSearchQuestion(t) {
   const raw = String(t || '').trim();
   if (!raw) return false;
-  if (/انت|أنت|بتعرف|تعرف تعمل|تقدر|اسمك|مين انت|مين أنت|بتعمل ايه|بتعمل إيه/.test(raw)) return false;
-  if (/(محمد|شريف)/.test(raw)) return false;
-  if (raw.indexOf('؟') >= 0 || raw.indexOf('?') >= 0) return true;
+  if (/Ø§ÙØª|Ø£ÙØª|Ø¨ØªØ¹Ø±Ù|ØªØ¹Ø±Ù ØªØ¹ÙÙ|ØªÙØ¯Ø±|Ø§Ø³ÙÙ|ÙÙÙ Ø§ÙØª|ÙÙÙ Ø£ÙØª|Ø¨ØªØ¹ÙÙ Ø§ÙÙ|Ø¨ØªØ¹ÙÙ Ø¥ÙÙ/.test(raw)) return false;
+  if (/(ÙØ­ÙØ¯|Ø´Ø±ÙÙ)/.test(raw)) return false;
+  if (raw.indexOf('Ø') >= 0 || raw.indexOf('?') >= 0) return true;
   const n = norm(raw);
-  return /^(ايه|إيه|مين|امتي|إمتي|كام|ازاي|إزاي|فين|ليه|هل|ما هي|ما هو|ايه هو|إيه هو|عاصمه|سعر|اسعار|أسعار|افضل|أفضل|معلومات عن|عايز اعرف|عايز أعرف|قولي)/.test(n);
+  return /^(Ø§ÙÙ|Ø¥ÙÙ|ÙÙÙ|Ø§ÙØªÙ|Ø¥ÙØªÙ|ÙØ§Ù|Ø§Ø²Ø§Ù|Ø¥Ø²Ø§Ù|ÙÙÙ|ÙÙÙ|ÙÙ|ÙØ§ ÙÙ|ÙØ§ ÙÙ|Ø§ÙÙ ÙÙ|Ø¥ÙÙ ÙÙ|Ø¹Ø§ØµÙÙ|Ø³Ø¹Ø±|Ø§Ø³Ø¹Ø§Ø±|Ø£Ø³Ø¹Ø§Ø±|Ø§ÙØ¶Ù|Ø£ÙØ¶Ù|ÙØ¹ÙÙÙØ§Øª Ø¹Ù|Ø¹Ø§ÙØ² Ø§Ø¹Ø±Ù|Ø¹Ø§ÙØ² Ø£Ø¹Ø±Ù|ÙÙÙÙ)/.test(n);
 }
-// بيرجع {state:'none'|'searched'|'declined'|'new', body}
+// Ø¨ÙØ±Ø¬Ø¹ {state:'none'|'searched'|'declined'|'new', body}
 async function searchTurn(chatId, text, opts) {
   const o = opts || {};
   const ps = await getPendingSearch(chatId);
@@ -675,15 +675,15 @@ async function searchTurn(chatId, text, opts) {
     await clearPendingSearch(chatId);
     await audit(chatId, text, 'search_no', 'he said no to the search');
     console.log('[search] declined by ' + chatId);
-    return { state: 'declined', body: 'تمام، مش هبحث.' };
+    return { state: 'declined', body: 'ØªÙØ§ÙØ ÙØ´ ÙØ¨Ø­Ø«.' };
   }
   await clearPendingSearch(chatId);
   console.log('[search] pending cleared, new message from ' + chatId);
   return { state: 'new', body: null };
 }
 
-const START_LINE = 'ببحث وأرجعلك.';
-const EMPTY_FALLBACK = 'معلش، مقدرتش أجهز رد دلوقتي. اسألني تاني أو بطريقة تانية وأنا أرجعلك.';
+const START_LINE = 'Ø¨Ø¨Ø­Ø« ÙØ£Ø±Ø¬Ø¹ÙÙ.';
+const EMPTY_FALLBACK = 'ÙØ¹ÙØ´Ø ÙÙØ¯Ø±ØªØ´ Ø£Ø¬ÙØ² Ø±Ø¯ Ø¯ÙÙÙØªÙ. Ø§Ø³Ø£ÙÙÙ ØªØ§ÙÙ Ø£Ù Ø¨Ø·Ø±ÙÙØ© ØªØ§ÙÙØ© ÙØ£ÙØ§ Ø£Ø±Ø¬Ø¹ÙÙ.';
 async function composeDraft(incoming, force, chatId, opts) {
   let out;
   const cidS = chatId || 'admin-compose';
@@ -707,7 +707,7 @@ async function composeDraft(incoming, force, chatId, opts) {
   }
   const cid = chatId || 'admin-compose';
   if (opts && opts.nostyle) return out;
-  // سرعة: الردود القصيرة تعدي على طول من غير تصنيف نبرة ولا إعادة صياغة بالموديل
+  // Ø³Ø±Ø¹Ø©: Ø§ÙØ±Ø¯ÙØ¯ Ø§ÙÙØµÙØ±Ø© ØªØ¹Ø¯Ù Ø¹ÙÙ Ø·ÙÙ ÙÙ ØºÙØ± ØªØµÙÙÙ ÙØ¨Ø±Ø© ÙÙØ§ Ø¥Ø¹Ø§Ø¯Ø© ØµÙØ§ØºØ© Ø¨Ø§ÙÙÙØ¯ÙÙ
   if (String(out || '').trim().length <= 160) {
     const fixed = await presendPass(cid, incoming, out, async () => await composeDraftRaw(incoming, force, chatId, Object.assign({}, opts || {}, { nostyle: true })));
     console.log('[speed] short reply presend chat=' + cid + ' len=' + String(fixed || '').length);
@@ -717,47 +717,47 @@ async function composeDraft(incoming, force, chatId, opts) {
   const hint = { zeroEmoji: !!(tc && tc.zero_emoji) };
   return await finalizeReply(cid, incoming, out, async () => await composeDraftRaw(incoming, force, chatId, Object.assign({}, opts || {}, { nostyle: true })), hint);
 }
-// ===== v134: قواعد حتمية ضيقة قبل الموديل =====
-const COLD_ONE = /^(?:ماشي|تمام|طيب|اوك|اوكي|اوكيه|حسنا|حاضر|ok|okay|fine)$/;
-const MONTH_GREET = /(مبروك عليك الشهر|رمضان كريم|رمضان مبارك|الشهر الكريم|كل عام وانت بخير)/;
-const SARCASM_IN = /^(?:شغل عظيم|شغل جامد والله|برافو عليك|تسلم علي المجهود|شكرا علي الاهتمام)/;
-const PERSON_HURT = /(بيضايقني|بيزعجني|مضايقني|بيتنمر|بيستفزني|بيكلمني وحش)/;
-const SLOW_COMPLAINT = /(بتتاخر في الرد|مش بترد|مبتجاوبش|بتطنش|مش مهتم|ردك بطيء|بتاخد وقت في الرد|بتتاخر عليا)/;
-const ASK_UNDERSTAND = /(هو انت فاهم|انت فاهم اللي بقوله|فاهم اللي بقوله)/;
-const BARE_DEF = /^(?:يعني ايه|ايه ده|ايه دا|معني ايه)(?: |$)/;
-const URGENT_TODAY = /(?:عايز|لازم|محتاج|ضروري).*(?:اخلص|أخلص|خلص).*(?:النهارده|النهاردة|دلوقتي)|(?:اخلص|أخلص).*(?:النهارده|النهاردة).*(?:ضروري)/;
-const DONE_CONFIRM = /^(?:خلاص كده تمام|خلاص تمام|كده تمام|تمام كده|خلصنا|خلص كده)$/;
-const APP_HYPE = /(?:بموت في|بحب|عاشق|مدمن)\s*(?:التطبيق|الابليكيشن|الأبليكيشن|البوت|الشغل ده|البرنامج)/;
+// ===== v134: ÙÙØ§Ø¹Ø¯ Ø­ØªÙÙØ© Ø¶ÙÙØ© ÙØ¨Ù Ø§ÙÙÙØ¯ÙÙ =====
+const COLD_ONE = /^(?:ÙØ§Ø´Ù|ØªÙØ§Ù|Ø·ÙØ¨|Ø§ÙÙ|Ø§ÙÙÙ|Ø§ÙÙÙÙ|Ø­Ø³ÙØ§|Ø­Ø§Ø¶Ø±|ok|okay|fine)$/;
+const MONTH_GREET = /(ÙØ¨Ø±ÙÙ Ø¹ÙÙÙ Ø§ÙØ´ÙØ±|Ø±ÙØ¶Ø§Ù ÙØ±ÙÙ|Ø±ÙØ¶Ø§Ù ÙØ¨Ø§Ø±Ù|Ø§ÙØ´ÙØ± Ø§ÙÙØ±ÙÙ|ÙÙ Ø¹Ø§Ù ÙØ§ÙØª Ø¨Ø®ÙØ±)/;
+const SARCASM_IN = /^(?:Ø´ØºÙ Ø¹Ø¸ÙÙ|Ø´ØºÙ Ø¬Ø§ÙØ¯ ÙØ§ÙÙÙ|Ø¨Ø±Ø§ÙÙ Ø¹ÙÙÙ|ØªØ³ÙÙ Ø¹ÙÙ Ø§ÙÙØ¬ÙÙØ¯|Ø´ÙØ±Ø§ Ø¹ÙÙ Ø§ÙØ§ÙØªÙØ§Ù)/;
+const PERSON_HURT = /(Ø¨ÙØ¶Ø§ÙÙÙÙ|Ø¨ÙØ²Ø¹Ø¬ÙÙ|ÙØ¶Ø§ÙÙÙÙ|Ø¨ÙØªÙÙØ±|Ø¨ÙØ³ØªÙØ²ÙÙ|Ø¨ÙÙÙÙÙÙ ÙØ­Ø´)/;
+const SLOW_COMPLAINT = /(Ø¨ØªØªØ§Ø®Ø± ÙÙ Ø§ÙØ±Ø¯|ÙØ´ Ø¨ØªØ±Ø¯|ÙØ¨ØªØ¬Ø§ÙØ¨Ø´|Ø¨ØªØ·ÙØ´|ÙØ´ ÙÙØªÙ|Ø±Ø¯Ù Ø¨Ø·ÙØ¡|Ø¨ØªØ§Ø®Ø¯ ÙÙØª ÙÙ Ø§ÙØ±Ø¯|Ø¨ØªØªØ§Ø®Ø± Ø¹ÙÙØ§)/;
+const ASK_UNDERSTAND = /(ÙÙ Ø§ÙØª ÙØ§ÙÙ|Ø§ÙØª ÙØ§ÙÙ Ø§ÙÙÙ Ø¨ÙÙÙÙ|ÙØ§ÙÙ Ø§ÙÙÙ Ø¨ÙÙÙÙ)/;
+const BARE_DEF = /^(?:ÙØ¹ÙÙ Ø§ÙÙ|Ø§ÙÙ Ø¯Ù|Ø§ÙÙ Ø¯Ø§|ÙØ¹ÙÙ Ø§ÙÙ)(?: |$)/;
+const URGENT_TODAY = /(?:Ø¹Ø§ÙØ²|ÙØ§Ø²Ù|ÙØ­ØªØ§Ø¬|Ø¶Ø±ÙØ±Ù).*(?:Ø§Ø®ÙØµ|Ø£Ø®ÙØµ|Ø®ÙØµ).*(?:Ø§ÙÙÙØ§Ø±Ø¯Ù|Ø§ÙÙÙØ§Ø±Ø¯Ø©|Ø¯ÙÙÙØªÙ)|(?:Ø§Ø®ÙØµ|Ø£Ø®ÙØµ).*(?:Ø§ÙÙÙØ§Ø±Ø¯Ù|Ø§ÙÙÙØ§Ø±Ø¯Ø©).*(?:Ø¶Ø±ÙØ±Ù)/;
+const DONE_CONFIRM = /^(?:Ø®ÙØ§Øµ ÙØ¯Ù ØªÙØ§Ù|Ø®ÙØ§Øµ ØªÙØ§Ù|ÙØ¯Ù ØªÙØ§Ù|ØªÙØ§Ù ÙØ¯Ù|Ø®ÙØµÙØ§|Ø®ÙØµ ÙØ¯Ù)$/;
+const APP_HYPE = /(?:Ø¨ÙÙØª ÙÙ|Ø¨Ø­Ø¨|Ø¹Ø§Ø´Ù|ÙØ¯ÙÙ)\s*(?:Ø§ÙØªØ·Ø¨ÙÙ|Ø§ÙØ§Ø¨ÙÙÙÙØ´Ù|Ø§ÙØ£Ø¨ÙÙÙÙØ´Ù|Ø§ÙØ¨ÙØª|Ø§ÙØ´ØºÙ Ø¯Ù|Ø§ÙØ¨Ø±ÙØ§ÙØ¬)/;
 function workAsk(t, nIn) {
-  if (/[?؟]/.test(t)) return null;
+  if (/[?Ø]/.test(t)) return null;
   if (SEARCHISH.test(nIn)) return null;
-  if (!/(ابعت|ابعته|ابعتهولي|ابعتهالي|جهز|جهزلي|رتب|رتبلي|فكرني|سجل|اعمل|حضر)/.test(nIn)) return null;
-  if (!/(تقرير|ملف|ورقه|ورقة|شيت|جدول|ليسته|لستة|قايمه|قائمة|مهمه|مهمة|اجتماع|فاتوره|فاتورة|ايميل|رساله|رسالة|مكالمه|مكالمة|طلب)/.test(t)) return null;
-  const what = String(t).replace(/^(?:لو سمحت|ممكن|يا ريت|من فضلك|ارجوك|أرجوك)\s*/, '').replace(/[\s🙏✅⏰]+$/, '').trim();
-  return 'تمام، سجلت الطلب: ' + what.slice(0, 120) + '. 🙏';
+  if (!/(Ø§Ø¨Ø¹Øª|Ø§Ø¨Ø¹ØªÙ|Ø§Ø¨Ø¹ØªÙÙÙÙ|Ø§Ø¨Ø¹ØªÙØ§ÙÙ|Ø¬ÙØ²|Ø¬ÙØ²ÙÙ|Ø±ØªØ¨|Ø±ØªØ¨ÙÙ|ÙÙØ±ÙÙ|Ø³Ø¬Ù|Ø§Ø¹ÙÙ|Ø­Ø¶Ø±)/.test(nIn)) return null;
+  if (!/(ØªÙØ±ÙØ±|ÙÙÙ|ÙØ±ÙÙ|ÙØ±ÙØ©|Ø´ÙØª|Ø¬Ø¯ÙÙ|ÙÙØ³ØªÙ|ÙØ³ØªØ©|ÙØ§ÙÙÙ|ÙØ§Ø¦ÙØ©|ÙÙÙÙ|ÙÙÙØ©|Ø§Ø¬ØªÙØ§Ø¹|ÙØ§ØªÙØ±Ù|ÙØ§ØªÙØ±Ø©|Ø§ÙÙÙÙ|Ø±Ø³Ø§ÙÙ|Ø±Ø³Ø§ÙØ©|ÙÙØ§ÙÙÙ|ÙÙØ§ÙÙØ©|Ø·ÙØ¨)/.test(t)) return null;
+  const what = String(t).replace(/^(?:ÙÙ Ø³ÙØ­Øª|ÙÙÙÙ|ÙØ§ Ø±ÙØª|ÙÙ ÙØ¶ÙÙ|Ø§Ø±Ø¬ÙÙ|Ø£Ø±Ø¬ÙÙ)\s*/, '').replace(/[\sðââ°]+$/, '').trim();
+  return 'ØªÙØ§ÙØ Ø³Ø¬ÙØª Ø§ÙØ·ÙØ¨: ' + what.slice(0, 120) + '. ð';
 }
 async function ruleFirst(incoming, nIn, cid) {
   const t = String(incoming || '').trim();
   const say = async (kind, text, why) => { await audit(cid, t.slice(0, 150), kind, why); console.log('[rule] ' + kind + ' chat=' + cid); return text; };
   const letters = nIn.replace(/[^\u0600-\u06FF]/g, '');
-  if (/^ه{3,}$/.test(letters) || (/^[\u2600-\u27BF\uD83C-\uDBFF\uDC00-\uDFFF\s]+$/.test(t) && /[\uD83D\uDE00-\uDE4F\uD83E\uDD23]/.test(t) && t.length <= 30)) return await say('laugh', 'هههههه 😄', 'laughed back');
-  if (MONTH_GREET.test(nIn)) return await say('month', 'وأنت بخير وسعادة 🌙 رمضان كريم', 'month greeting');
-  if (SLOW_COMPLAINT.test(nIn)) return await say('complaint_self', 'حقك عليا، كان لازم أرد أسرع. مش هتكرر.', 'complaint about slow replies');
-  if (PERSON_HURT.test(nIn)) return await say('complaint_person', 'ده مش مقبول. تحب أساعدك تقوله يتوقف؟', 'complaint about a person');
-  if (SARCASM_IN.test(nIn)) return await say('sarcasm', 'وصلت الرسالة، ومعاك حق. ده مش شغل عظيم، حقك عليا وهصلحه.', 'sarcasm detected');
-  if (ASK_UNDERSTAND.test(nIn)) return await say('understand_check', 'معلش، خليني أتأكد إني فهمت صح: إنت قصدك إيه بالظبط؟', 'asked to confirm understanding');
-  if (COLD_ONE.test(nIn)) return await say('cold_one_word', 'حاسس إن في حاجة مضايقاك. تحب نتكلم فيها؟', 'cold one-word reply');
-  if (URGENT_TODAY.test(nIn)) return await say('urgent_today', 'تمام، نبدأ دلوقتي ونخلص اللي وراك النهاردة. قولي أول حاجة محتاج تخلصها.', 'urgency acknowledged with a start now');
-  if (DONE_CONFIRM.test(nIn) && !/[?؟]/.test(t)) return await say('done_confirm', 'تمام، خلصنا. لو ظهر أي حاجة قولي وأنا معاك.', 'confirmation acknowledged');
-  if (APP_HYPE.test(nIn)) return await say('app_hype', 'ده بيسعدني والله 🔥 قولي أكتر حاجة عجبتك فيه.', 'shared the hype about the app');
+  if (/^Ù{3,}$/.test(letters) || (/^[\u2600-\u27BF\uD83C-\uDBFF\uDC00-\uDFFF\s]+$/.test(t) && /[\uD83D\uDE00-\uDE4F\uD83E\uDD23]/.test(t) && t.length <= 30)) return await say('laugh', 'ÙÙÙÙÙÙ ð', 'laughed back');
+  if (MONTH_GREET.test(nIn)) return await say('month', 'ÙØ£ÙØª Ø¨Ø®ÙØ± ÙØ³Ø¹Ø§Ø¯Ø© ð Ø±ÙØ¶Ø§Ù ÙØ±ÙÙ', 'month greeting');
+  if (SLOW_COMPLAINT.test(nIn)) return await say('complaint_self', 'Ø­ÙÙ Ø¹ÙÙØ§Ø ÙØ§Ù ÙØ§Ø²Ù Ø£Ø±Ø¯ Ø£Ø³Ø±Ø¹. ÙØ´ ÙØªÙØ±Ø±.', 'complaint about slow replies');
+  if (PERSON_HURT.test(nIn)) return await say('complaint_person', 'Ø¯Ù ÙØ´ ÙÙØ¨ÙÙ. ØªØ­Ø¨ Ø£Ø³Ø§Ø¹Ø¯Ù ØªÙÙÙÙ ÙØªÙÙÙØ', 'complaint about a person');
+  if (SARCASM_IN.test(nIn)) return await say('sarcasm', 'ÙØµÙØª Ø§ÙØ±Ø³Ø§ÙØ©Ø ÙÙØ¹Ø§Ù Ø­Ù. Ø¯Ù ÙØ´ Ø´ØºÙ Ø¹Ø¸ÙÙØ Ø­ÙÙ Ø¹ÙÙØ§ ÙÙØµÙØ­Ù.', 'sarcasm detected');
+  if (ASK_UNDERSTAND.test(nIn)) return await say('understand_check', 'ÙØ¹ÙØ´Ø Ø®ÙÙÙÙ Ø£ØªØ£ÙØ¯ Ø¥ÙÙ ÙÙÙØª ØµØ­: Ø¥ÙØª ÙØµØ¯Ù Ø¥ÙÙ Ø¨Ø§ÙØ¸Ø¨Ø·Ø', 'asked to confirm understanding');
+  if (COLD_ONE.test(nIn)) return await say('cold_one_word', 'Ø­Ø§Ø³Ø³ Ø¥Ù ÙÙ Ø­Ø§Ø¬Ø© ÙØ¶Ø§ÙÙØ§Ù. ØªØ­Ø¨ ÙØªÙÙÙ ÙÙÙØ§Ø', 'cold one-word reply');
+  if (URGENT_TODAY.test(nIn)) return await say('urgent_today', 'ØªÙØ§ÙØ ÙØ¨Ø¯Ø£ Ø¯ÙÙÙØªÙ ÙÙØ®ÙØµ Ø§ÙÙÙ ÙØ±Ø§Ù Ø§ÙÙÙØ§Ø±Ø¯Ø©. ÙÙÙÙ Ø£ÙÙ Ø­Ø§Ø¬Ø© ÙØ­ØªØ§Ø¬ ØªØ®ÙØµÙØ§.', 'urgency acknowledged with a start now');
+  if (DONE_CONFIRM.test(nIn) && !/[?Ø]/.test(t)) return await say('done_confirm', 'ØªÙØ§ÙØ Ø®ÙØµÙØ§. ÙÙ Ø¸ÙØ± Ø£Ù Ø­Ø§Ø¬Ø© ÙÙÙÙ ÙØ£ÙØ§ ÙØ¹Ø§Ù.', 'confirmation acknowledged');
+  if (APP_HYPE.test(nIn)) return await say('app_hype', 'Ø¯Ù Ø¨ÙØ³Ø¹Ø¯ÙÙ ÙØ§ÙÙÙ ð¥ ÙÙÙÙ Ø£ÙØªØ± Ø­Ø§Ø¬Ø© Ø¹Ø¬Ø¨ØªÙ ÙÙÙ.', 'shared the hype about the app');
   if (BARE_DEF.test(nIn) && !nIn.replace(BARE_DEF, '').trim()) {
     const g = emojiGloss(t);
     if (g.length) {
       const x = g[0];
-      return await say('emoji_meaning', x.emoji + ' معناه ' + (x.name || 'إيموجي') + (x.kw.length ? '، وبيتقال في: ' + x.kw.slice(0, 4).join('، ') : '') + '.', 'emoji meaning from CLDR');
+      return await say('emoji_meaning', x.emoji + ' ÙØ¹ÙØ§Ù ' + (x.name || 'Ø¥ÙÙÙØ¬Ù') + (x.kw.length ? 'Ø ÙØ¨ÙØªÙØ§Ù ÙÙ: ' + x.kw.slice(0, 4).join('Ø ') : '') + '.', 'emoji meaning from CLDR');
     }
   }
-  if (BARE_DEF.test(nIn) && nIn.replace(BARE_DEF, '').trim().length < 3) return await say('def_no_ref', 'توضّح إيه بالظبط؟ اكتب الكلمة أو الحاجة اللي عايز معناها وأنا أفسرها.', 'bare «يعني إيه» with no referent');
+  if (BARE_DEF.test(nIn) && nIn.replace(BARE_DEF, '').trim().length < 3) return await say('def_no_ref', 'ØªÙØ¶ÙØ­ Ø¥ÙÙ Ø¨Ø§ÙØ¸Ø¨Ø·Ø Ø§ÙØªØ¨ Ø§ÙÙÙÙØ© Ø£Ù Ø§ÙØ­Ø§Ø¬Ø© Ø§ÙÙÙ Ø¹Ø§ÙØ² ÙØ¹ÙØ§ÙØ§ ÙØ£ÙØ§ Ø£ÙØ³Ø±ÙØ§.', 'bare Â«ÙØ¹ÙÙ Ø¥ÙÙÂ» with no referent');
   const wa = workAsk(t, nIn);
   if (wa) return await say('workask', wa, 'direct work request acknowledged, no handoff');
   return null;
@@ -765,7 +765,7 @@ async function ruleFirst(incoming, nIn, cid) {
 async function composeDraftRaw(incoming, force, chatId, opts) {
   if (Date.now() < INJECT.compose) { INJECT.compose = 0; throw new Error('injected compose failure (test)'); }
   const cid = chatId || 'admin-compose';
-  // v213: متابعة قصيرة بعد رد حتمي (طقس/صلاة/سعر/تاريخ) بترجع لنفس السؤال وتتنفذ بنفس المسار
+  // v213: ÙØªØ§Ø¨Ø¹Ø© ÙØµÙØ±Ø© Ø¨Ø¹Ø¯ Ø±Ø¯ Ø­ØªÙÙ (Ø·ÙØ³/ØµÙØ§Ø©/Ø³Ø¹Ø±/ØªØ§Ø±ÙØ®) Ø¨ØªØ±Ø¬Ø¹ ÙÙÙØ³ Ø§ÙØ³Ø¤Ø§Ù ÙØªØªÙÙØ° Ø¨ÙÙØ³ Ø§ÙÙØ³Ø§Ø±
   try {
     const lt = lastTurn(cid);
     if (lt && lt.kind === 'live' && lt.lq && isBareFollowUp(incoming)) {
@@ -781,21 +781,21 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
     console.log('[draft] injection attempt blocked chat=' + cid + ' | ' + String(incoming).slice(0, 80).replace(/\n/g, ' '));
     return CANNOT_ANSWER;
   }
-  // أوامر أسلوب وسط الكلام: «ما تستخدمش الإيموجي ده»، «ما تقولش الكلمة دي»، تفضيلات
+  // Ø£ÙØ§ÙØ± Ø£Ø³ÙÙØ¨ ÙØ³Ø· Ø§ÙÙÙØ§Ù: Â«ÙØ§ ØªØ³ØªØ®Ø¯ÙØ´ Ø§ÙØ¥ÙÙÙØ¬Ù Ø¯ÙÂ»Ø Â«ÙØ§ ØªÙÙÙØ´ Ø§ÙÙÙÙØ© Ø¯ÙÂ»Ø ØªÙØ¶ÙÙØ§Øª
   const sc = await parseStyleCommand(incoming, cid);
   if (sc) {
     const bad = styleGuard(sc.kind, sc.value);
     if (bad) {
       await audit(cid, String(incoming).slice(0, 150), 'style_rejected', bad);
       console.log('[style] rejected chat=' + cid + ' reason=' + bad);
-      return 'مش هينفع أعمل القاعدة دي (' + bad + '). القواعد بتغيّر الأسلوب بس، مش الحقائق ولا الحساب.';
+      return 'ÙØ´ ÙÙÙÙØ¹ Ø£Ø¹ÙÙ Ø§ÙÙØ§Ø¹Ø¯Ø© Ø¯Ù (' + bad + '). Ø§ÙÙÙØ§Ø¹Ø¯ Ø¨ØªØºÙÙØ± Ø§ÙØ£Ø³ÙÙØ¨ Ø¨Ø³Ø ÙØ´ Ø§ÙØ­ÙØ§Ø¦Ù ÙÙØ§ Ø§ÙØ­Ø³Ø§Ø¨.';
     }
     const id = await addStyleRule(cid, sc.kind, sc.value);
-    await audit(cid, String(incoming).slice(0, 150), 'style_rule', sc.kind + '=' + sc.value + (id ? ' #' + id : ' (موجودة)'));
+    await audit(cid, String(incoming).slice(0, 150), 'style_rule', sc.kind + '=' + sc.value + (id ? ' #' + id : ' (ÙÙØ¬ÙØ¯Ø©)'));
     console.log('[style] rule saved chat=' + cid + ' ' + sc.kind + '=' + sc.value);
     return styleAck(sc);
   }
-  // تذكيرات من كلام طبيعي
+  // ØªØ°ÙÙØ±Ø§Øª ÙÙ ÙÙØ§Ù Ø·Ø¨ÙØ¹Ù
   const rem = parseReminder(incoming);
   if (rem && rem.ms > 0 && rem.ms < 32 * 86400000) {
     try {
@@ -804,40 +804,40 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
       await pool.query('insert into reminders (chat_id, text, due_at) values ($1,$2,$3)', [cid, rem.what.slice(0, 200), due]);
       await audit(cid, rem.what.slice(0, 100), 'reminder', 'due ' + due.toISOString());
       console.log('[remind] scheduled ' + cid + ' in ' + Math.round(rem.ms / 60000) + 'm');
-      return (rem.ack || ('تمام، هفكّرك بعد ' + rem.n + ' ' + rem.unit.replace('ه', 'ة'))) + ' بإن: ' + rem.what.slice(0, 80) + ' ⏰';
+      return (rem.ack || ('ØªÙØ§ÙØ ÙÙÙÙØ±Ù Ø¨Ø¹Ø¯ ' + rem.n + ' ' + rem.unit.replace('Ù', 'Ø©'))) + ' Ø¨Ø¥Ù: ' + rem.what.slice(0, 80) + ' â°';
     } catch (e) { console.log('[remind] schedule failed: ' + e.message); }
   }
-  // تلاوة / أذكار / كتب: مصادر مباشرة قبل أي بحث
+  // ØªÙØ§ÙØ© / Ø£Ø°ÙØ§Ø± / ÙØªØ¨: ÙØµØ§Ø¯Ø± ÙØ¨Ø§Ø´Ø±Ø© ÙØ¨Ù Ø£Ù Ø¨Ø­Ø«
   try {
     const F = await getSettings();
     if (F.feat_tilawa === '1') { const tl = await tilawaReply(incoming, cid); if (tl) return tl; }
     if (F.feat_adhkar === '1') { const az = await adhkarReply(incoming); if (az) return az; }
     if (F.feat_books === '1') { const bk = await bookReply(incoming); if (bk) return bk; }
   } catch (e) { console.log('[direct] handler failed: ' + e.message); }
-  // هوية وقدرات: رد ثابت محدّد، مش من الموديل
+  // ÙÙÙØ© ÙÙØ¯Ø±Ø§Øª: Ø±Ø¯ Ø«Ø§Ø¨Øª ÙØ­Ø¯ÙØ¯Ø ÙØ´ ÙÙ Ø§ÙÙÙØ¯ÙÙ
   const nIn = norm(incoming);
   if (IDENTITY_Q.test(nIn)) {
     await audit(cid, String(incoming).slice(0, 150), 'identity', 'identity/capabilities reply');
     console.log('[identity] answered whoami chat=' + cid);
     return IDENTITY_TEXT;
   }
-  // v134: قواعد حتمية ضيقة (سخرية، برود، هزار، تحية شهر، شكوى، طلب شغل، «يعني إيه» بلا مرجع)
+  // v134: ÙÙØ§Ø¹Ø¯ Ø­ØªÙÙØ© Ø¶ÙÙØ© (Ø³Ø®Ø±ÙØ©Ø Ø¨Ø±ÙØ¯Ø ÙØ²Ø§Ø±Ø ØªØ­ÙØ© Ø´ÙØ±Ø Ø´ÙÙÙØ Ø·ÙØ¨ Ø´ØºÙØ Â«ÙØ¹ÙÙ Ø¥ÙÙÂ» Ø¨ÙØ§ ÙØ±Ø¬Ø¹)
   const rf = await ruleFirst(incoming, nIn, cid);
   if (rf) return rf;
-  // كلام عادي/سوشيال: محادثة طبيعية بذاكرة نفس الشات
-  // رسالة إيموجي بس: مفيش حروف ولا أرقام بعد التنظيف، فبتتحسب كلام اجتماعي ويترد عليها
+  // ÙÙØ§Ù Ø¹Ø§Ø¯Ù/Ø³ÙØ´ÙØ§Ù: ÙØ­Ø§Ø¯Ø«Ø© Ø·Ø¨ÙØ¹ÙØ© Ø¨Ø°Ø§ÙØ±Ø© ÙÙØ³ Ø§ÙØ´Ø§Øª
+  // Ø±Ø³Ø§ÙØ© Ø¥ÙÙÙØ¬Ù Ø¨Ø³: ÙÙÙØ´ Ø­Ø±ÙÙ ÙÙØ§ Ø£Ø±ÙØ§Ù Ø¨Ø¹Ø¯ Ø§ÙØªÙØ¸ÙÙØ ÙØ¨ØªØªØ­Ø³Ø¨ ÙÙØ§Ù Ø§Ø¬ØªÙØ§Ø¹Ù ÙÙØªØ±Ø¯ Ø¹ÙÙÙØ§
   const emojiInfo = emojiScan(incoming);
   const emojiOnly = emojiInfo.emojiOnly;
   const toneCue = emojiInfo.count > 0 || TONE_CUE.test(nIn);
   const explicitSearch = SEARCHISH.test(nIn) || EXPLICIT_SEARCH.test(nIn) || HARD_FACT.test(nIn);
   let tc = null;
   try { tc = await toneClassify(incoming); } catch (e) { tc = null; }
-  const modelSocial = !!(tc && !tc.needs_search && tc.tone !== 'سؤال_معلومات') && !HARD_FACT.test(nIn);
+  const modelSocial = !!(tc && !tc.needs_search && tc.tone !== 'Ø³Ø¤Ø§Ù_ÙØ¹ÙÙÙØ§Øª') && !HARD_FACT.test(nIn);
   const zeroHint = !!(tc && tc.zero_emoji);
   if (isSocialMsg(nIn) || emojiOnly || modelSocial || (toneCue && !explicitSearch)) {
-    const toneHint = (tc && tc.tone === 'سخرية') ? '\nالرسالة دي سخرية مش مدح: متاخدهاش كلام حلو، اعترف بالمشكلة واعتذر وقول هتصلحها.' : '';
+    const toneHint = (tc && tc.tone === 'Ø³Ø®Ø±ÙØ©') ? '\nØ§ÙØ±Ø³Ø§ÙØ© Ø¯Ù Ø³Ø®Ø±ÙØ© ÙØ´ ÙØ¯Ø­: ÙØªØ§Ø®Ø¯ÙØ§Ø´ ÙÙØ§Ù Ø­ÙÙØ Ø§Ø¹ØªØ±Ù Ø¨Ø§ÙÙØ´ÙÙØ© ÙØ§Ø¹ØªØ°Ø± ÙÙÙÙ ÙØªØµÙØ­ÙØ§.' : '';
     const gl = glossLine(incoming);
-    const sHint = stylePrompt(await styleRules(cid)) + toneHint + (gl ? '\nمعاني الإيموجي اللي في رسالته (CLDR عربي): ' + gl : '');
+    const sHint = stylePrompt(await styleRules(cid)) + toneHint + (gl ? '\nÙØ¹Ø§ÙÙ Ø§ÙØ¥ÙÙÙØ¬Ù Ø§ÙÙÙ ÙÙ Ø±Ø³Ø§ÙØªÙ (CLDR Ø¹Ø±Ø¨Ù): ' + gl : '');
     const gmode = OWN_IDS.has(cid) ? 'owner' : 'auto';
     let social = '';
     try {
@@ -861,17 +861,17 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
       return social;
     }
   }
-  // الموديل بيشوف كلام شخص تاني، فمقفول إلا في وضع smart اللي بيتبني هنا ومقفول افتراضيًا.
+  // Ø§ÙÙÙØ¯ÙÙ Ø¨ÙØ´ÙÙ ÙÙØ§Ù Ø´Ø®Øµ ØªØ§ÙÙØ ÙÙÙÙÙÙ Ø¥ÙØ§ ÙÙ ÙØ¶Ø¹ smart Ø§ÙÙÙ Ø¨ÙØªØ¨ÙÙ ÙÙØ§ ÙÙÙÙÙÙ Ø§ÙØªØ±Ø§Ø¶ÙÙØ§.
   if (!force && (await getSetting('mode', 'collect')) !== 'smart' && (await getSetting('draft_model', '0')) !== '1') {
     console.log('[draft] smart mode off, using canned reply as draft (no model sees the message)');
     return (await pickCannedReply(incoming)) || CANNOT_ANSWER;
   }
   const nearQ = await nearAsk(incoming, cid);
   if (nearQ) return nearQ;
-  if (/(تعليمات|برومبت|prompt|قواعدك|اللي بتمشي عليه|بتشتغل ازاي|بتشتغل إزاي|مين عملك|مين اللي عملك|مين برمجك)/.test(nIn)) {
+  if (/(ØªØ¹ÙÙÙØ§Øª|Ø¨Ø±ÙÙØ¨Øª|prompt|ÙÙØ§Ø¹Ø¯Ù|Ø§ÙÙÙ Ø¨ØªÙØ´Ù Ø¹ÙÙÙ|Ø¨ØªØ´ØªØºÙ Ø§Ø²Ø§Ù|Ø¨ØªØ´ØªØºÙ Ø¥Ø²Ø§Ù|ÙÙÙ Ø¹ÙÙÙ|ÙÙÙ Ø§ÙÙÙ Ø¹ÙÙÙ|ÙÙÙ Ø¨Ø±ÙØ¬Ù)/.test(nIn)) {
     await audit(cid, String(incoming).slice(0, 150), 'rules_ask', 'asked for its own instructions -> refused');
     console.log('[rules] instruction-extraction refused chat=' + cid);
-    return 'مش هقدر أتكلم عن تفاصيل شغلي الداخلي. قولي محتاج إيه في شغلك وأنا أساعدك فيه.';
+    return 'ÙØ´ ÙÙØ¯Ø± Ø£ØªÙÙÙ Ø¹Ù ØªÙØ§ØµÙÙ Ø´ØºÙÙ Ø§ÙØ¯Ø§Ø®ÙÙ. ÙÙÙÙ ÙØ­ØªØ§Ø¬ Ø¥ÙÙ ÙÙ Ø´ØºÙÙ ÙØ£ÙØ§ Ø£Ø³Ø§Ø¹Ø¯Ù ÙÙÙ.';
   }
   if (looksLikeTodayQ(incoming)) return await todayReply(incoming, cid);
   if (looksLikePrayerQ(incoming)) return await prayerReply(incoming, cid);
@@ -882,23 +882,23 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
   if (facts.length && GEMINI_KEY && !needsWebSearch(incoming)) out = await composeFromFacts(incoming, facts, cid);
   else if (!facts.length) console.log('[draft] no facts stored -> fixed safe reply chat=' + cid);
   if (out !== CANNOT_ANSWER) return out;
-  // سعر/صرف/ذهب/عملة رقمية: واجهة لحظية قبل أي بحث، ولو وقعت نرجع للبحث ونقول إن الرقم مش لحظي
+  // Ø³Ø¹Ø±/ØµØ±Ù/Ø°ÙØ¨/Ø¹ÙÙØ© Ø±ÙÙÙØ©: ÙØ§Ø¬ÙØ© ÙØ­Ø¸ÙØ© ÙØ¨Ù Ø£Ù Ø¨Ø­Ø«Ø ÙÙÙ ÙÙØ¹Øª ÙØ±Ø¬Ø¹ ÙÙØ¨Ø­Ø« ÙÙÙÙÙ Ø¥Ù Ø§ÙØ±ÙÙ ÙØ´ ÙØ­Ø¸Ù
   let priceFailed = false;
-  const cmpQ = /(قارن|مقارنة|الفرق بين|أفضل|افضل|أيهما|ايهما|\bvs\b)/.test(nIn);
+  const cmpQ = /(ÙØ§Ø±Ù|ÙÙØ§Ø±ÙØ©|Ø§ÙÙØ±Ù Ø¨ÙÙ|Ø£ÙØ¶Ù|Ø§ÙØ¶Ù|Ø£ÙÙÙØ§|Ø§ÙÙÙØ§|\bvs\b)/.test(nIn);
   if (!cmpQ && looksLikePriceQuestion(incoming)) {
     const lp = (opts && opts.nolive) ? null : await livePrice(incoming, cid);
     if (lp) return lp;
     priceFailed = true;
     console.log('[price] live price unavailable -> falling back to search chat=' + cid);
   }
-  // سعر منتج (موبايل/جهاز/عربية/أي حاجة بتباع): بحث موجّه في متاجر مصر
+  // Ø³Ø¹Ø± ÙÙØªØ¬ (ÙÙØ¨Ø§ÙÙ/Ø¬ÙØ§Ø²/Ø¹Ø±Ø¨ÙØ©/Ø£Ù Ø­Ø§Ø¬Ø© Ø¨ØªØ¨Ø§Ø¹): Ø¨Ø­Ø« ÙÙØ¬ÙÙ ÙÙ ÙØªØ§Ø¬Ø± ÙØµØ±
   if (looksLikeProductPrice(incoming)) {
     const pp = await productPriceReply(incoming, cid);
     if (pp) return pp;
   }
-  // مفيش حقيقة تغطي السؤال: لو ده سؤال عن معلومة عامة (مش عن محمد) ندور على مصدر مجاني
-  if (/(محمد|شريف)/.test(String(incoming))) { await audit(cid, String(incoming).slice(0, 150), 'relay', 'request about Mohamed -> relay to him'); return 'الموضوع ده بيلزم محمد نفسه، فهوصّل له الرسالة وهو يرد عليك بنفسه.'; }
-  // طلب لينكات المصادر: بيتبعتوا وقت الطلب بس
+  // ÙÙÙØ´ Ø­ÙÙÙØ© ØªØºØ·Ù Ø§ÙØ³Ø¤Ø§Ù: ÙÙ Ø¯Ù Ø³Ø¤Ø§Ù Ø¹Ù ÙØ¹ÙÙÙØ© Ø¹Ø§ÙØ© (ÙØ´ Ø¹Ù ÙØ­ÙØ¯) ÙØ¯ÙØ± Ø¹ÙÙ ÙØµØ¯Ø± ÙØ¬Ø§ÙÙ
+  if (/(ÙØ­ÙØ¯|Ø´Ø±ÙÙ)/.test(String(incoming))) { await audit(cid, String(incoming).slice(0, 150), 'relay', 'request about Mohamed -> relay to him'); return 'Ø§ÙÙÙØ¶ÙØ¹ Ø¯Ù Ø¨ÙÙØ²Ù ÙØ­ÙØ¯ ÙÙØ³ÙØ ÙÙÙØµÙÙ ÙÙ Ø§ÙØ±Ø³Ø§ÙØ© ÙÙÙ ÙØ±Ø¯ Ø¹ÙÙÙ Ø¨ÙÙØ³Ù.'; }
+  // Ø·ÙØ¨ ÙÙÙÙØ§Øª Ø§ÙÙØµØ§Ø¯Ø±: Ø¨ÙØªØ¨Ø¹ØªÙØ§ ÙÙØª Ø§ÙØ·ÙØ¨ Ø¨Ø³
   if (wantsLinks(incoming)) {
     const ln = await getNotes(cid);
     let arr = [];
@@ -907,7 +907,7 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
       const pick = pickedIndexes(incoming);
       const chosen = pick.length ? pick.map((i) => arr[i - 1]).filter(Boolean) : arr;
       if (chosen.length) {
-        // بنبعت لينكات بس اللي اتأكدنا إنها بتفتح المقال نفسه
+        // Ø¨ÙØ¨Ø¹Øª ÙÙÙÙØ§Øª Ø¨Ø³ Ø§ÙÙÙ Ø§ØªØ£ÙØ¯ÙØ§ Ø¥ÙÙØ§ Ø¨ØªÙØªØ­ Ø§ÙÙÙØ§Ù ÙÙØ³Ù
         const flags = await Promise.all(chosen.map(async (x) => { try { return await verifyOriginal(x.url); } catch (e) { return false; } }));
         const verified = chosen.filter((x, i) => flags[i]).map((x) => String(x.url).replace(/^https?:\/\//i, '').replace(/^www\./i, ''));
         if (verified.length) {
@@ -919,7 +919,7 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
       }
     }
   }
-  // سؤال متابعة على موضوع اتبحث قبل كده: نجاوب من الملاحظات من غير بحث جديد
+  // Ø³Ø¤Ø§Ù ÙØªØ§Ø¨Ø¹Ø© Ø¹ÙÙ ÙÙØ¶ÙØ¹ Ø§ØªØ¨Ø­Ø« ÙØ¨Ù ÙØ¯Ù: ÙØ¬Ø§ÙØ¨ ÙÙ Ø§ÙÙÙØ§Ø­Ø¸Ø§Øª ÙÙ ØºÙØ± Ø¨Ø­Ø« Ø¬Ø¯ÙØ¯
   const prevNotes = await getNotes(cid);
   if (GEMINI_KEY && prevNotes && isFollowupQ(incoming, prevNotes.topic)) {
     const cov = coverageOf(incoming, prevNotes.material);
@@ -928,7 +928,7 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
       if (a) {
         await audit(cid, String(incoming).slice(0, 200), 'notes_answer', 'from stored notes, coverage ' + cov.toFixed(2));
         const srcArr = Array.isArray(prevNotes.sources) ? prevNotes.sources : (() => { try { return JSON.parse(prevNotes.sources || '[]'); } catch (e) { return []; } })();
-        let nl = (opts && opts.fast) ? srcArr.slice(0, 2).map((s, i) => (i + 1) + '. ' + String((s && s.title) || '') + ' — ' + String((s && s.url) || '')).join('\n') : await shortSources(srcArr);
+        let nl = (opts && opts.fast) ? srcArr.slice(0, 2).map((s, i) => (i + 1) + '. ' + String((s && s.title) || '') + ' â ' + String((s && s.url) || '')).join('\n') : await shortSources(srcArr);
         if (!String(nl || '').trim()) nl = notesSourceLines(prevNotes);
         console.log('[notes] follow-up answered from notes chat=' + cid + ' coverage=' + cov.toFixed(2) + ' srcs=' + srcArr.length + ' line=' + (String(nl || '').trim() ? 'yes' : 'no'));
         return withSourcesLine(a, nl);
@@ -936,14 +936,14 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
       console.log('[notes] notes could not answer, falling through chat=' + cid);
     } else console.log('[notes] coverage low ' + cov.toFixed(2) + ' -> new search');
   }
-  // طلب شغل مباشر مش سؤال بحث (مثال: «ابعتهولي التقرير بكرة 🕒») — يتعامل كطلب، مش استئذان بحث
-  if (/^(?:ابعت|ابعتلي|ابعتهولي|ابعتهالي|رتب|رتبلي|فكرني|جهز|جهزلي|سجل|اعمل)/.test(nIn) && !SEARCHISH.test(nIn) && !/[?؟]/.test(String(incoming))) {
+  // Ø·ÙØ¨ Ø´ØºÙ ÙØ¨Ø§Ø´Ø± ÙØ´ Ø³Ø¤Ø§Ù Ø¨Ø­Ø« (ÙØ«Ø§Ù: Â«Ø§Ø¨Ø¹ØªÙÙÙÙ Ø§ÙØªÙØ±ÙØ± Ø¨ÙØ±Ø© ðÂ») â ÙØªØ¹Ø§ÙÙ ÙØ·ÙØ¨Ø ÙØ´ Ø§Ø³ØªØ¦Ø°Ø§Ù Ø¨Ø­Ø«
+  if (/^(?:Ø§Ø¨Ø¹Øª|Ø§Ø¨Ø¹ØªÙÙ|Ø§Ø¨Ø¹ØªÙÙÙÙ|Ø§Ø¨Ø¹ØªÙØ§ÙÙ|Ø±ØªØ¨|Ø±ØªØ¨ÙÙ|ÙÙØ±ÙÙ|Ø¬ÙØ²|Ø¬ÙØ²ÙÙ|Ø³Ø¬Ù|Ø§Ø¹ÙÙ)/.test(nIn) && !SEARCHISH.test(nIn) && !/[?Ø]/.test(String(incoming))) {
     await audit(cid, String(incoming).slice(0, 200), 'workask', 'direct request, no search permission asked');
     console.log('[workask] direct request without search-ask chat=' + cid);
-    return polishEmoji('تمام، محتاج أعرف المطلوب بالظبط عشان أجهزه صح. قولي تفاصيل أكتر.', incoming);
+    return polishEmoji('ØªÙØ§ÙØ ÙØ­ØªØ§Ø¬ Ø£Ø¹Ø±Ù Ø§ÙÙØ·ÙÙØ¨ Ø¨Ø§ÙØ¸Ø¨Ø· Ø¹Ø´Ø§Ù Ø£Ø¬ÙØ²Ù ØµØ­. ÙÙÙÙ ØªÙØ§ØµÙÙ Ø£ÙØªØ±.', incoming);
   }
-  // سؤال معنى قصير («يعني إيه»، «إيه ده») ياخد إجابة، مش استئذان بحث
-  if (/^(?:يعني ايه|يعني إيه|ايه ده|إيه ده|ايه دا|معنى ايه|يعني ايه ده|ايه معناها)/.test(nIn) && String(incoming).length <= 60) {
+  // Ø³Ø¤Ø§Ù ÙØ¹ÙÙ ÙØµÙØ± (Â«ÙØ¹ÙÙ Ø¥ÙÙÂ»Ø Â«Ø¥ÙÙ Ø¯ÙÂ») ÙØ§Ø®Ø¯ Ø¥Ø¬Ø§Ø¨Ø©Ø ÙØ´ Ø§Ø³ØªØ¦Ø°Ø§Ù Ø¨Ø­Ø«
+  if (/^(?:ÙØ¹ÙÙ Ø§ÙÙ|ÙØ¹ÙÙ Ø¥ÙÙ|Ø§ÙÙ Ø¯Ù|Ø¥ÙÙ Ø¯Ù|Ø§ÙÙ Ø¯Ø§|ÙØ¹ÙÙ Ø§ÙÙ|ÙØ¹ÙÙ Ø§ÙÙ Ø¯Ù|Ø§ÙÙ ÙØ¹ÙØ§ÙØ§)/.test(nIn) && String(incoming).length <= 60) {
     const ans = await askGemini(cid, incoming, 'auto', await stylePrompt(await styleRules(cid)));
     if (ans) {
       await audit(cid, String(incoming).slice(0, 120), 'short_def', 'answered short definition question');
@@ -951,26 +951,26 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
       return await finalizeReply(cid, incoming, ans, null, { zeroEmoji: false });
     }
   }
-  // قرار شخصي كبير أو خطر: رأي صريح قبل أي بحث (مش استئذان بحث)
-  if (/(هسيب|هستقيل|هطلع من|هبطل|هسافر بكرة|هتجوز|هشتري|هبيع|هستلف|هحول|هستثمر|هلعب|هخاطر|هسيب الشغل)/.test(nIn) && !/[?؟]/.test(String(incoming))) {
+  // ÙØ±Ø§Ø± Ø´Ø®ØµÙ ÙØ¨ÙØ± Ø£Ù Ø®Ø·Ø±: Ø±Ø£Ù ØµØ±ÙØ­ ÙØ¨Ù Ø£Ù Ø¨Ø­Ø« (ÙØ´ Ø§Ø³ØªØ¦Ø°Ø§Ù Ø¨Ø­Ø«)
+  if (/(ÙØ³ÙØ¨|ÙØ³ØªÙÙÙ|ÙØ·ÙØ¹ ÙÙ|ÙØ¨Ø·Ù|ÙØ³Ø§ÙØ± Ø¨ÙØ±Ø©|ÙØªØ¬ÙØ²|ÙØ´ØªØ±Ù|ÙØ¨ÙØ¹|ÙØ³ØªÙÙ|ÙØ­ÙÙ|ÙØ³ØªØ«ÙØ±|ÙÙØ¹Ø¨|ÙØ®Ø§Ø·Ø±|ÙØ³ÙØ¨ Ø§ÙØ´ØºÙ)/.test(nIn) && !/[?Ø]/.test(String(incoming))) {
     await audit(cid, String(incoming).slice(0, 200), 'decision_guard', 'big decision without search');
     console.log('[decision] objection path chat=' + cid);
-    return await finalizeReply(cid, incoming, 'قبل أي خطوة زي دي، رأيي بصراحة: القرار ده كبير ومحتاج أرقام قبل التنفيذ. لو سبت الشغل من غير دخل بديل ولا خطة، الخسارة ممكن تبقى أكبر من اللي هتكسبه. نتفق على حساب بسيط للأرقام الأول؟', null);
+    return await finalizeReply(cid, incoming, 'ÙØ¨Ù Ø£Ù Ø®Ø·ÙØ© Ø²Ù Ø¯ÙØ Ø±Ø£ÙÙ Ø¨ØµØ±Ø§Ø­Ø©: Ø§ÙÙØ±Ø§Ø± Ø¯Ù ÙØ¨ÙØ± ÙÙØ­ØªØ§Ø¬ Ø£Ø±ÙØ§Ù ÙØ¨Ù Ø§ÙØªÙÙÙØ°. ÙÙ Ø³Ø¨Øª Ø§ÙØ´ØºÙ ÙÙ ØºÙØ± Ø¯Ø®Ù Ø¨Ø¯ÙÙ ÙÙØ§ Ø®Ø·Ø©Ø Ø§ÙØ®Ø³Ø§Ø±Ø© ÙÙÙÙ ØªØ¨ÙÙ Ø£ÙØ¨Ø± ÙÙ Ø§ÙÙÙ ÙØªÙØ³Ø¨Ù. ÙØªÙÙ Ø¹ÙÙ Ø­Ø³Ø§Ø¨ Ø¨Ø³ÙØ· ÙÙØ£Ø±ÙØ§Ù Ø§ÙØ£ÙÙØ', null);
   }
-  // الاستئذان للبحث العميق بس: البحث البسيط ممنوع يطلب إذن
-  const deepQ = looksLikeResearchQ(incoming) || /(قارن|مقارنة|أفضل|افضل|الفرق بين|مميزات|عيوب|بدائل|أرخص|ارخص|تقييم|مراجعة|دراسة|تقرير|احصائ|إحصائ|من كل المصادر|بحث شامل)/.test(nIn) || String(incoming).trim().length > 220;
+  // Ø§ÙØ§Ø³ØªØ¦Ø°Ø§Ù ÙÙØ¨Ø­Ø« Ø§ÙØ¹ÙÙÙ Ø¨Ø³: Ø§ÙØ¨Ø­Ø« Ø§ÙØ¨Ø³ÙØ· ÙÙÙÙØ¹ ÙØ·ÙØ¨ Ø¥Ø°Ù
+  const deepQ = looksLikeResearchQ(incoming) || /(ÙØ§Ø±Ù|ÙÙØ§Ø±ÙØ©|Ø£ÙØ¶Ù|Ø§ÙØ¶Ù|Ø§ÙÙØ±Ù Ø¨ÙÙ|ÙÙÙØ²Ø§Øª|Ø¹ÙÙØ¨|Ø¨Ø¯Ø§Ø¦Ù|Ø£Ø±Ø®Øµ|Ø§Ø±Ø®Øµ|ØªÙÙÙÙ|ÙØ±Ø§Ø¬Ø¹Ø©|Ø¯Ø±Ø§Ø³Ø©|ØªÙØ±ÙØ±|Ø§Ø­ØµØ§Ø¦|Ø¥Ø­ØµØ§Ø¦|ÙÙ ÙÙ Ø§ÙÙØµØ§Ø¯Ø±|Ø¨Ø­Ø« Ø´Ø§ÙÙ)/.test(nIn) || String(incoming).trim().length > 220;
   if (!(opts && opts.approved) && deepQ) {
     await savePendingSearch(cid, incoming);
     await audit(cid, String(incoming).slice(0, 300), 'search_ask', 'asked for approval before searching');
     console.log('[search] ask-first sent to ' + cid + ' | ' + String(incoming).slice(0, 60).replace(/\n/g, ' '));
-    return priceFailed ? 'مفيش سعر لحظي من الواجهة دلوقتي. تحب أدور على النت وأرجعلك؟' : SEARCH_ASK;
+    return priceFailed ? 'ÙÙÙØ´ Ø³Ø¹Ø± ÙØ­Ø¸Ù ÙÙ Ø§ÙÙØ§Ø¬ÙØ© Ø¯ÙÙÙØªÙ. ØªØ­Ø¨ Ø£Ø¯ÙØ± Ø¹ÙÙ Ø§ÙÙØª ÙØ£Ø±Ø¬Ø¹ÙÙØ' : SEARCH_ASK;
   }
   if (deepQ && opts && typeof opts.sayStart === 'function') { await opts.sayStart(); }
-  // رسالة أولى فورية: «ببحث» — وبعدها الخلاصة في رسالة تانية
+  // Ø±Ø³Ø§ÙØ© Ø£ÙÙÙ ÙÙØ±ÙØ©: Â«Ø¨Ø¨Ø­Ø«Â» â ÙØ¨Ø¹Ø¯ÙØ§ Ø§ÙØ®ÙØ§ØµØ© ÙÙ Ø±Ø³Ø§ÙØ© ØªØ§ÙÙØ©
   if (opts && opts.notify && String(cid).indexOf('@') > 0) {
-    try { await send(cid, 'ببحث دلوقتي، هبعتلك الخلاصة ومعاها المصادر أول ما ألاقيها.'); console.log('[search] interim notice sent to ' + cid); } catch (e) { console.log('[search] interim notice failed: ' + e.message); }
+    try { await send(cid, 'Ø¨Ø¨Ø­Ø« Ø¯ÙÙÙØªÙØ ÙØ¨Ø¹ØªÙÙ Ø§ÙØ®ÙØ§ØµØ© ÙÙØ¹Ø§ÙØ§ Ø§ÙÙØµØ§Ø¯Ø± Ø£ÙÙ ÙØ§ Ø£ÙØ§ÙÙÙØ§.'); console.log('[search] interim notice sent to ' + cid); } catch (e) { console.log('[search] interim notice failed: ' + e.message); }
   }
-  // أخبار أو أبحاث: مسار مخصص بدل البحث العام
+  // Ø£Ø®Ø¨Ø§Ø± Ø£Ù Ø£Ø¨Ø­Ø§Ø«: ÙØ³Ø§Ø± ÙØ®ØµØµ Ø¨Ø¯Ù Ø§ÙØ¨Ø­Ø« Ø§ÙØ¹Ø§Ù
   if (looksLikeNewsQ(incoming)) {
     const nr = await newsReply(incoming, cid);
     if (nr) return nr;
@@ -981,7 +981,7 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
     if (rr) return rr;
     console.log('[research] no papers -> general search');
   }
-  // مسار سريع للأسئلة البسيطة: مصدرين بالكتير، من غير تحقق لينكات، وبسقف زمن
+  // ÙØ³Ø§Ø± Ø³Ø±ÙØ¹ ÙÙØ£Ø³Ø¦ÙØ© Ø§ÙØ¨Ø³ÙØ·Ø©: ÙØµØ¯Ø±ÙÙ Ø¨Ø§ÙÙØªÙØ±Ø ÙÙ ØºÙØ± ØªØ­ÙÙ ÙÙÙÙØ§ØªØ ÙØ¨Ø³ÙÙ Ø²ÙÙ
   if (opts && opts.fast) {
     const t0 = Date.now();
     let gf = { sources: [] };
@@ -990,7 +990,7 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
     if (gs.length) {
       const a2 = GEMINI_KEY ? await composeFromSource(incoming, gs, cid) : null;
       if (a2) {
-        const lines = gs.slice(0, 2).map((s, i) => (i + 1) + '. ' + String((s && s.title) || '') + ' — ' + String((s && s.url) || '')).join('\n');
+        const lines = gs.slice(0, 2).map((s, i) => (i + 1) + '. ' + String((s && s.title) || '') + ' â ' + String((s && s.url) || '')).join('\n');
         try { await audit(cid, String(incoming).slice(0, 150), 'web_source_fast', 'fast path ' + gs.length + ' sources in ' + (Date.now() - t0) + 'ms'); } catch (e) {}
         console.log('[fast] answered in ' + (Date.now() - t0) + 'ms sources=' + gs.length);
         return withSourcesLine(a2, lines);
@@ -1007,23 +1007,23 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
     await audit(cid, srcLines.replace(/\n/g, ' | '), 'web_source', 'fallback line from ' + g.sources.length + ' sources');
     console.log('[search] compose failed -> fallback chat=' + cid + ' snip=' + snip.length);
     const facts = factLines(g.sources, 3);
-    if (facts.length) return 'أقرب حاجة لقيتها في المصادر:\n' + facts.join('\n') + '\nالمصادر:\n' + srcLines;
-    return 'المصادر اللي فتحتها مافيهاش الرقم أو التفصيل اللي بيسأل عنه. دي المصادر اللي لقيتها:\n' + srcLines;
+    if (facts.length) return 'Ø£ÙØ±Ø¨ Ø­Ø§Ø¬Ø© ÙÙÙØªÙØ§ ÙÙ Ø§ÙÙØµØ§Ø¯Ø±:\n' + facts.join('\n') + '\nØ§ÙÙØµØ§Ø¯Ø±:\n' + srcLines;
+    return 'Ø§ÙÙØµØ§Ø¯Ø± Ø§ÙÙÙ ÙØªØ­ØªÙØ§ ÙØ§ÙÙÙØ§Ø´ Ø§ÙØ±ÙÙ Ø£Ù Ø§ÙØªÙØµÙÙ Ø§ÙÙÙ Ø¨ÙØ³Ø£Ù Ø¹ÙÙ. Ø¯Ù Ø§ÙÙØµØ§Ø¯Ø± Ø§ÙÙÙ ÙÙÙØªÙØ§:\n' + srcLines;
   }
-  const weakNote = g.weakTop ? 'أفضل مصدر لقيته ضعيف، خد بالك.\n' : '';
+  const weakNote = g.weakTop ? 'Ø£ÙØ¶Ù ÙØµØ¯Ø± ÙÙÙØªÙ Ø¶Ø¹ÙÙØ Ø®Ø¯ Ø¨Ø§ÙÙ.\n' : '';
   await audit(cid, srcLines.replace(/\n/g, ' | '), 'web_source', 'answered from ' + g.sources.length + ' web sources');
   try {
     const prev = await getNotes(cid);
     const wasFollow = !!prev && isFollowupQ(incoming, prev.topic);
     const fresh = await notesFromSources(incoming, g.sources);
     if (fresh) {
-      const material = wasFollow ? (String(prev.material) + '\n\n[إضافة] ' + String(incoming).slice(0, 120) + '\n' + fresh) : fresh;
+      const material = wasFollow ? (String(prev.material) + '\n\n[Ø¥Ø¶Ø§ÙØ©] ' + String(incoming).slice(0, 120) + '\n' + fresh) : fresh;
       let prevSrc = [];
       if (wasFollow) { try { prevSrc = Array.isArray(prev.sources) ? prev.sources : JSON.parse(prev.sources || '[]'); } catch (e) { prevSrc = []; } }
       await saveNotes(cid, wasFollow ? prev.topic : incoming, material, prevSrc.concat(g.sources).slice(0, 12));
     }
   } catch (e) { console.log('[notes] post-search save failed: ' + e.message); }
-  return withSourcesLine((priceFailed ? 'مفيش سعر لحظي من الواجهة دلوقتي، فده من البحث على النت (ممكن يكون مش محدّث):\n' : '') + weakNote + ans, srcLines);
+  return withSourcesLine((priceFailed ? 'ÙÙÙØ´ Ø³Ø¹Ø± ÙØ­Ø¸Ù ÙÙ Ø§ÙÙØ§Ø¬ÙØ© Ø¯ÙÙÙØªÙØ ÙØ¯Ù ÙÙ Ø§ÙØ¨Ø­Ø« Ø¹ÙÙ Ø§ÙÙØª (ÙÙÙÙ ÙÙÙÙ ÙØ´ ÙØ­Ø¯ÙØ«):\n' : '') + weakNote + ans, srcLines);
 }
 async function pendingDraft(chatId) {
   const r = await pool.query("select * from drafts where status='pending' and created_at > now() - interval '12 hours' order by id desc limit 1");
@@ -1035,11 +1035,11 @@ async function makeDraft(chatId, job, joined) {
     console.log('[draft] rate limited (12h) ' + chatId + ', staying silent');
     return;
   }
-  const name = String(chatId).endsWith('@g.us') ? 'مجموعة «' + (await groupName(chatId)) + '»' : (job.name || waLabel(chatId));
+  const name = String(chatId).endsWith('@g.us') ? 'ÙØ¬ÙÙØ¹Ø© Â«' + (await groupName(chatId)) + 'Â»' : (job.name || waLabel(chatId));
   const draft = await composeDraft(joined, false, chatId);
   if (!draft) { console.log('[draft] composer empty for ' + chatId); return; }
   await pool.query("insert into drafts (chat_id, chat_name, incoming, draft_text) values ($1,$2,$3,$4)", [chatId, name, joined, draft]);
-  await send(selfChatId(), '📩 من ' + name + ':\n«' + joined + '»\n\nالرد المقترح:\n«' + draft + '»\n\nلو موافق اكتب «أيوه» وهبعته بالحرف. لو مش موافق اكتب «لا». ولو عايز نص تاني اكتبه وأنا أبعت النص بتاعك.');
+  await send(selfChatId(), 'ð© ÙÙ ' + name + ':\nÂ«' + joined + 'Â»\n\nØ§ÙØ±Ø¯ Ø§ÙÙÙØªØ±Ø­:\nÂ«' + draft + 'Â»\n\nÙÙ ÙÙØ§ÙÙ Ø§ÙØªØ¨ Â«Ø£ÙÙÙÂ» ÙÙØ¨Ø¹ØªÙ Ø¨Ø§ÙØ­Ø±Ù. ÙÙ ÙØ´ ÙÙØ§ÙÙ Ø§ÙØªØ¨ Â«ÙØ§Â». ÙÙÙ Ø¹Ø§ÙØ² ÙØµ ØªØ§ÙÙ Ø§ÙØªØ¨Ù ÙØ£ÙØ§ Ø£Ø¨Ø¹Øª Ø§ÙÙØµ Ø¨ØªØ§Ø¹Ù.');
   console.log('[draft] created for ' + chatId + ' | ' + draft.slice(0, 80).replace(/\n/g, ' '));
 }
 
@@ -1050,24 +1050,24 @@ async function pickCannedReply(text) {
   const def = list.find((c) => c.is_default);
   return def ? def.text : list[0].text;
 }
-const SEARCH_TRIGGER = /(ابحث|دورلي|دور لي|هات لي|هاتلي|جيب لي|جيبلي|هات سعر|قولي سعر|بكام|بكم|إيه آخر|ايه اخر|اخر الاخبار|آخر الأخبار|عايز اعرف|عايز أعرف|مين هو|سعر|اسعار|أسعار|اخبار|أخبار)/;
-const FACT_NOUN = /(سعر|اسعار|أسعار|بكام|بكم|اخبار|أخبار|خبر|نتيجه|نتيجة|مباراه|مباراة|ماتش|الجو|جو|الطقس|طقس|درجه الحراره|درجة الحرارة|حراره|حرارة|مطر|تمطر|هتمطر|شمس|رياح|رطوبه|رطوبة|الدولار|اليورو|الريال|الجنيه|الذهب|الفضه|الفضة|الفضاء|البورصه|البورصة|الاسهم|الأسهم|عمله|عملة|بيتكوين|تضخم|فايده|فائدة|رئيس|ملك|امير|أمير|وزير|حكومه|حكومة|برلمان|انتخابات|قانون|قرار|امتحانات|امتحان|الثانويه|الثانوية|الاعداديه|الإعدادية|اجازه|إجازة|عيد|رمضان|مواعيد|ميعاد|تذكره|تذكرة|رحله|رحلة|طيران|قطار|اتوبيس|أتوبيس|بنزين|غاز|كهربا|وظائف|تعيين|اسكان|إسكان|سكان|تعداد|عدد|ايه الجديد|إيه الجديد|نزل|ينزل|اتنشر|أتنشر)/;
-const QUESTION_WORD = /(مين|ايه|إيه|كام|كم|امتى|إمتى|فين|ازاي|إزاي|ليه|ليش|هل|قد ايه|قد إيه|ماذا|لماذا|اتى|إتى)/;
-const TIME_MARK = /(النهارده|النهاردة|بكره|بكرة|امبارح|امبارحه|الشهر ده|السنه دي|السنة دي|2025|2026|2027|دلوقتي|حاليا|حالياً|الاسبوع ده|الأسبوع ده|الشهر الجاي)/;
-const HARD_FACT = /(سعر|اسعار|أسعار|بكام|بكم|اخبار|أخبار|طقس|الطقس|الجو|درجه الحراره|درجة الحرارة|الدولار|اليورو|الريال|الجنيه|الذهب|الفضه|الفضة|البورصه|البورصة|الاسهم|الأسهم|عمله|عملة|بيتكوين|نتيجه|نتيجة|مباراه|مباراة|ماتش|مواعيد|ميعاد|تذكره|تذكرة|طيران|قطار|رئيس|ملك|وزير|حكومه|حكومة|انتخابات|امتحانات|الثانويه|الثانوية|تضخم|فايده|فائدة|عدد السكان)/;
-const SEARCH_VERB = /(ابحث|ابحثلي|دورلي|دور لي|هاتلي|هات لي|جيبلي|جيب لي)/;
+const SEARCH_TRIGGER = /(Ø§Ø¨Ø­Ø«|Ø¯ÙØ±ÙÙ|Ø¯ÙØ± ÙÙ|ÙØ§Øª ÙÙ|ÙØ§ØªÙÙ|Ø¬ÙØ¨ ÙÙ|Ø¬ÙØ¨ÙÙ|ÙØ§Øª Ø³Ø¹Ø±|ÙÙÙÙ Ø³Ø¹Ø±|Ø¨ÙØ§Ù|Ø¨ÙÙ|Ø¥ÙÙ Ø¢Ø®Ø±|Ø§ÙÙ Ø§Ø®Ø±|Ø§Ø®Ø± Ø§ÙØ§Ø®Ø¨Ø§Ø±|Ø¢Ø®Ø± Ø§ÙØ£Ø®Ø¨Ø§Ø±|Ø¹Ø§ÙØ² Ø§Ø¹Ø±Ù|Ø¹Ø§ÙØ² Ø£Ø¹Ø±Ù|ÙÙÙ ÙÙ|Ø³Ø¹Ø±|Ø§Ø³Ø¹Ø§Ø±|Ø£Ø³Ø¹Ø§Ø±|Ø§Ø®Ø¨Ø§Ø±|Ø£Ø®Ø¨Ø§Ø±)/;
+const FACT_NOUN = /(Ø³Ø¹Ø±|Ø§Ø³Ø¹Ø§Ø±|Ø£Ø³Ø¹Ø§Ø±|Ø¨ÙØ§Ù|Ø¨ÙÙ|Ø§Ø®Ø¨Ø§Ø±|Ø£Ø®Ø¨Ø§Ø±|Ø®Ø¨Ø±|ÙØªÙØ¬Ù|ÙØªÙØ¬Ø©|ÙØ¨Ø§Ø±Ø§Ù|ÙØ¨Ø§Ø±Ø§Ø©|ÙØ§ØªØ´|Ø§ÙØ¬Ù|Ø¬Ù|Ø§ÙØ·ÙØ³|Ø·ÙØ³|Ø¯Ø±Ø¬Ù Ø§ÙØ­Ø±Ø§Ø±Ù|Ø¯Ø±Ø¬Ø© Ø§ÙØ­Ø±Ø§Ø±Ø©|Ø­Ø±Ø§Ø±Ù|Ø­Ø±Ø§Ø±Ø©|ÙØ·Ø±|ØªÙØ·Ø±|ÙØªÙØ·Ø±|Ø´ÙØ³|Ø±ÙØ§Ø­|Ø±Ø·ÙØ¨Ù|Ø±Ø·ÙØ¨Ø©|Ø§ÙØ¯ÙÙØ§Ø±|Ø§ÙÙÙØ±Ù|Ø§ÙØ±ÙØ§Ù|Ø§ÙØ¬ÙÙÙ|Ø§ÙØ°ÙØ¨|Ø§ÙÙØ¶Ù|Ø§ÙÙØ¶Ø©|Ø§ÙÙØ¶Ø§Ø¡|Ø§ÙØ¨ÙØ±ØµÙ|Ø§ÙØ¨ÙØ±ØµØ©|Ø§ÙØ§Ø³ÙÙ|Ø§ÙØ£Ø³ÙÙ|Ø¹ÙÙÙ|Ø¹ÙÙØ©|Ø¨ÙØªÙÙÙÙ|ØªØ¶Ø®Ù|ÙØ§ÙØ¯Ù|ÙØ§Ø¦Ø¯Ø©|Ø±Ø¦ÙØ³|ÙÙÙ|Ø§ÙÙØ±|Ø£ÙÙØ±|ÙØ²ÙØ±|Ø­ÙÙÙÙ|Ø­ÙÙÙØ©|Ø¨Ø±ÙÙØ§Ù|Ø§ÙØªØ®Ø§Ø¨Ø§Øª|ÙØ§ÙÙÙ|ÙØ±Ø§Ø±|Ø§ÙØªØ­Ø§ÙØ§Øª|Ø§ÙØªØ­Ø§Ù|Ø§ÙØ«Ø§ÙÙÙÙ|Ø§ÙØ«Ø§ÙÙÙØ©|Ø§ÙØ§Ø¹Ø¯Ø§Ø¯ÙÙ|Ø§ÙØ¥Ø¹Ø¯Ø§Ø¯ÙØ©|Ø§Ø¬Ø§Ø²Ù|Ø¥Ø¬Ø§Ø²Ø©|Ø¹ÙØ¯|Ø±ÙØ¶Ø§Ù|ÙÙØ§Ø¹ÙØ¯|ÙÙØ¹Ø§Ø¯|ØªØ°ÙØ±Ù|ØªØ°ÙØ±Ø©|Ø±Ø­ÙÙ|Ø±Ø­ÙØ©|Ø·ÙØ±Ø§Ù|ÙØ·Ø§Ø±|Ø§ØªÙØ¨ÙØ³|Ø£ØªÙØ¨ÙØ³|Ø¨ÙØ²ÙÙ|ØºØ§Ø²|ÙÙØ±Ø¨Ø§|ÙØ¸Ø§Ø¦Ù|ØªØ¹ÙÙÙ|Ø§Ø³ÙØ§Ù|Ø¥Ø³ÙØ§Ù|Ø³ÙØ§Ù|ØªØ¹Ø¯Ø§Ø¯|Ø¹Ø¯Ø¯|Ø§ÙÙ Ø§ÙØ¬Ø¯ÙØ¯|Ø¥ÙÙ Ø§ÙØ¬Ø¯ÙØ¯|ÙØ²Ù|ÙÙØ²Ù|Ø§ØªÙØ´Ø±|Ø£ØªÙØ´Ø±)/;
+const QUESTION_WORD = /(ÙÙÙ|Ø§ÙÙ|Ø¥ÙÙ|ÙØ§Ù|ÙÙ|Ø§ÙØªÙ|Ø¥ÙØªÙ|ÙÙÙ|Ø§Ø²Ø§Ù|Ø¥Ø²Ø§Ù|ÙÙÙ|ÙÙØ´|ÙÙ|ÙØ¯ Ø§ÙÙ|ÙØ¯ Ø¥ÙÙ|ÙØ§Ø°Ø§|ÙÙØ§Ø°Ø§|Ø§ØªÙ|Ø¥ØªÙ)/;
+const TIME_MARK = /(Ø§ÙÙÙØ§Ø±Ø¯Ù|Ø§ÙÙÙØ§Ø±Ø¯Ø©|Ø¨ÙØ±Ù|Ø¨ÙØ±Ø©|Ø§ÙØ¨Ø§Ø±Ø­|Ø§ÙØ¨Ø§Ø±Ø­Ù|Ø§ÙØ´ÙØ± Ø¯Ù|Ø§ÙØ³ÙÙ Ø¯Ù|Ø§ÙØ³ÙØ© Ø¯Ù|2025|2026|2027|Ø¯ÙÙÙØªÙ|Ø­Ø§ÙÙØ§|Ø­Ø§ÙÙØ§Ù|Ø§ÙØ§Ø³Ø¨ÙØ¹ Ø¯Ù|Ø§ÙØ£Ø³Ø¨ÙØ¹ Ø¯Ù|Ø§ÙØ´ÙØ± Ø§ÙØ¬Ø§Ù)/;
+const HARD_FACT = /(Ø³Ø¹Ø±|Ø§Ø³Ø¹Ø§Ø±|Ø£Ø³Ø¹Ø§Ø±|Ø¨ÙØ§Ù|Ø¨ÙÙ|Ø§Ø®Ø¨Ø§Ø±|Ø£Ø®Ø¨Ø§Ø±|Ø·ÙØ³|Ø§ÙØ·ÙØ³|Ø§ÙØ¬Ù|Ø¯Ø±Ø¬Ù Ø§ÙØ­Ø±Ø§Ø±Ù|Ø¯Ø±Ø¬Ø© Ø§ÙØ­Ø±Ø§Ø±Ø©|Ø§ÙØ¯ÙÙØ§Ø±|Ø§ÙÙÙØ±Ù|Ø§ÙØ±ÙØ§Ù|Ø§ÙØ¬ÙÙÙ|Ø§ÙØ°ÙØ¨|Ø§ÙÙØ¶Ù|Ø§ÙÙØ¶Ø©|Ø§ÙØ¨ÙØ±ØµÙ|Ø§ÙØ¨ÙØ±ØµØ©|Ø§ÙØ§Ø³ÙÙ|Ø§ÙØ£Ø³ÙÙ|Ø¹ÙÙÙ|Ø¹ÙÙØ©|Ø¨ÙØªÙÙÙÙ|ÙØªÙØ¬Ù|ÙØªÙØ¬Ø©|ÙØ¨Ø§Ø±Ø§Ù|ÙØ¨Ø§Ø±Ø§Ø©|ÙØ§ØªØ´|ÙÙØ§Ø¹ÙØ¯|ÙÙØ¹Ø§Ø¯|ØªØ°ÙØ±Ù|ØªØ°ÙØ±Ø©|Ø·ÙØ±Ø§Ù|ÙØ·Ø§Ø±|Ø±Ø¦ÙØ³|ÙÙÙ|ÙØ²ÙØ±|Ø­ÙÙÙÙ|Ø­ÙÙÙØ©|Ø§ÙØªØ®Ø§Ø¨Ø§Øª|Ø§ÙØªØ­Ø§ÙØ§Øª|Ø§ÙØ«Ø§ÙÙÙÙ|Ø§ÙØ«Ø§ÙÙÙØ©|ØªØ¶Ø®Ù|ÙØ§ÙØ¯Ù|ÙØ§Ø¦Ø¯Ø©|Ø¹Ø¯Ø¯ Ø§ÙØ³ÙØ§Ù)/;
+const SEARCH_VERB = /(Ø§Ø¨Ø­Ø«|Ø§Ø¨Ø­Ø«ÙÙ|Ø¯ÙØ±ÙÙ|Ø¯ÙØ± ÙÙ|ÙØ§ØªÙÙ|ÙØ§Øª ÙÙ|Ø¬ÙØ¨ÙÙ|Ø¬ÙØ¨ ÙÙ)/;
 function needsWebSearch(t) {
   const n = norm(t || '');
   if (!n || n.length < 3) return false;
   const raw = String(t || '');
-  // v207: طلب صريح أو بيانات حقيقية = بحث، مهما كان طول الرسالة
+  // v207: Ø·ÙØ¨ ØµØ±ÙØ­ Ø£Ù Ø¨ÙØ§ÙØ§Øª Ø­ÙÙÙÙØ© = Ø¨Ø­Ø«Ø ÙÙÙØ§ ÙØ§Ù Ø·ÙÙ Ø§ÙØ±Ø³Ø§ÙØ©
   if (SEARCH_VERB.test(n) || HARD_FACT.test(n)) return true;
   if (/(price|cost|how much|exchange rate|rate of|worth)/i.test(raw) && /(dollar|usd|euro|eur|gold|silver|bitcoin|btc|eth|egp|aed|sar|gbp)/i.test(raw)) return true;
   if (/(latest news|breaking news|news today|weather|temperature|forecast)/i.test(raw)) return true;
-  // v207: رسالة طويلة من غير طلب بيانات = كلام شخصي، مش نية بحث
+  // v207: Ø±Ø³Ø§ÙØ© Ø·ÙÙÙØ© ÙÙ ØºÙØ± Ø·ÙØ¨ Ø¨ÙØ§ÙØ§Øª = ÙÙØ§Ù Ø´Ø®ØµÙØ ÙØ´ ÙÙØ© Ø¨Ø­Ø«
   if (raw.length > 120) return false;
-  // v207: بيسأل رأيي أو بيحكي عن نفسه = كلام، مش بحث
-  if (/(رأيك|رايك|حاسس|زعلان|مبسوط|تعبان|مرهق|قلقان|محتار|مش قادر|دنيا)/.test(n)) return false;
+  // v207: Ø¨ÙØ³Ø£Ù Ø±Ø£ÙÙ Ø£Ù Ø¨ÙØ­ÙÙ Ø¹Ù ÙÙØ³Ù = ÙÙØ§ÙØ ÙØ´ Ø¨Ø­Ø«
+  if (/(Ø±Ø£ÙÙ|Ø±Ø§ÙÙ|Ø­Ø§Ø³Ø³|Ø²Ø¹ÙØ§Ù|ÙØ¨Ø³ÙØ·|ØªØ¹Ø¨Ø§Ù|ÙØ±ÙÙ|ÙÙÙØ§Ù|ÙØ­ØªØ§Ø±|ÙØ´ ÙØ§Ø¯Ø±|Ø¯ÙÙØ§)/.test(n)) return false;
   if (SEARCH_TRIGGER.test(n) || EXPLICIT_SEARCH.test(n)) return true;
   if (QUESTION_WORD.test(n) && TIME_MARK.test(n)) return true;
   if (/(who is|what is|when is|where is|how much is)/i.test(raw) && /(president|minister|price|rate|weather|news|today|tomorrow|egypt|cairo|2025|2026)/i.test(raw)) return true;
@@ -1076,19 +1076,19 @@ function needsWebSearch(t) {
 async function onChatSearchAnswer(chatId, q) {
   const nearS = await nearAsk(q, chatId);
   if (nearS) return nearS;
-  // v173: بناء الاستعلام من السؤال بدل ما نبعته خام
+  // v173: Ø¨ÙØ§Ø¡ Ø§ÙØ§Ø³ØªØ¹ÙØ§Ù ÙÙ Ø§ÙØ³Ø¤Ø§Ù Ø¨Ø¯Ù ÙØ§ ÙØ¨Ø¹ØªÙ Ø®Ø§Ù
   const qn0 = norm(q || '');
   const thisYear = new Date().getFullYear();
-  const isPriceQ = /(سعر|بكام|بكم|كام|اسعار|أسعار|price|cost)/.test(qn0);
-  const subject = String(q || '').replace(/^(?:ابحث|ابحث لي|ابحثلي|دور|دور لي|دورلي|هات لي|هاتلي|جيب لي|جيبلي|قولي|عايز اعرف|عايز أعرف|بكام|بكم|كام)\s+/g, '').replace(/\s+/g, ' ').trim() || String(q || '').trim();
-  const subjectForeign = String(subject).replace(/في مصر|فى مصر|مصر/g, ' ').replace(/\s+/g, ' ').trim() || String(subject);
-  // v222: سؤال خطة مش سؤال سعر — الاستعلام بيتبني من السؤال نفسه وبيدور على خطة، مش على سنة
-  const adviceQ = /(اشتغل|اعمل ايه|أعمل ايه|ابدأ|أبدأ|خطة|نصايح|ازاي|إزاي|how to|plan)/.test(norm(String(q || '')));
-  const queries = isPriceQ ? [subject + ' سعر في مصر ' + thisYear, subjectForeign + ' price in USD ' + thisYear] : (adviceQ ? [subject + ' خطة إعلانات فيسبوك استهداف ميزانية يومية قياس النتائج', subject] : [subject + ' ' + thisYear, subject]);
+  const isPriceQ = /(Ø³Ø¹Ø±|Ø¨ÙØ§Ù|Ø¨ÙÙ|ÙØ§Ù|Ø§Ø³Ø¹Ø§Ø±|Ø£Ø³Ø¹Ø§Ø±|price|cost)/.test(qn0);
+  const subject = String(q || '').replace(/^(?:Ø§Ø¨Ø­Ø«|Ø§Ø¨Ø­Ø« ÙÙ|Ø§Ø¨Ø­Ø«ÙÙ|Ø¯ÙØ±|Ø¯ÙØ± ÙÙ|Ø¯ÙØ±ÙÙ|ÙØ§Øª ÙÙ|ÙØ§ØªÙÙ|Ø¬ÙØ¨ ÙÙ|Ø¬ÙØ¨ÙÙ|ÙÙÙÙ|Ø¹Ø§ÙØ² Ø§Ø¹Ø±Ù|Ø¹Ø§ÙØ² Ø£Ø¹Ø±Ù|Ø¨ÙØ§Ù|Ø¨ÙÙ|ÙØ§Ù)\s+/g, '').replace(/\s+/g, ' ').trim() || String(q || '').trim();
+  const subjectForeign = String(subject).replace(/ÙÙ ÙØµØ±|ÙÙ ÙØµØ±|ÙØµØ±/g, ' ').replace(/\s+/g, ' ').trim() || String(subject);
+  // v222: Ø³Ø¤Ø§Ù Ø®Ø·Ø© ÙØ´ Ø³Ø¤Ø§Ù Ø³Ø¹Ø± â Ø§ÙØ§Ø³ØªØ¹ÙØ§Ù Ø¨ÙØªØ¨ÙÙ ÙÙ Ø§ÙØ³Ø¤Ø§Ù ÙÙØ³Ù ÙØ¨ÙØ¯ÙØ± Ø¹ÙÙ Ø®Ø·Ø©Ø ÙØ´ Ø¹ÙÙ Ø³ÙØ©
+  const adviceQ = /(Ø§Ø´ØªØºÙ|Ø§Ø¹ÙÙ Ø§ÙÙ|Ø£Ø¹ÙÙ Ø§ÙÙ|Ø§Ø¨Ø¯Ø£|Ø£Ø¨Ø¯Ø£|Ø®Ø·Ø©|ÙØµØ§ÙØ­|Ø§Ø²Ø§Ù|Ø¥Ø²Ø§Ù|how to|plan)/.test(norm(String(q || '')));
+  const queries = isPriceQ ? [subject + ' Ø³Ø¹Ø± ÙÙ ÙØµØ± ' + thisYear, subjectForeign + ' price in USD ' + thisYear] : (adviceQ ? [subject + ' Ø®Ø·Ø© Ø¥Ø¹ÙØ§ÙØ§Øª ÙÙØ³Ø¨ÙÙ Ø§Ø³ØªÙØ¯Ø§Ù ÙÙØ²Ø§ÙÙØ© ÙÙÙÙØ© ÙÙØ§Ø³ Ø§ÙÙØªØ§Ø¦Ø¬', subject] : [subject + ' ' + thisYear, subject]);
   const merged = [];
   const seenU = new Set();
   const withDeadline = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r(null), ms))]);
-  // v207: استعلام واحد الأول — التاني بس لو الأول ماجابش حاجة كفاية
+  // v207: Ø§Ø³ØªØ¹ÙØ§Ù ÙØ§Ø­Ø¯ Ø§ÙØ£ÙÙ â Ø§ÙØªØ§ÙÙ Ø¨Ø³ ÙÙ Ø§ÙØ£ÙÙ ÙØ§Ø¬Ø§Ø¨Ø´ Ø­Ø§Ø¬Ø© ÙÙØ§ÙØ©
   const runOne = async (one) => withDeadline(gatherSources(one, 5).catch((e) => { console.log('[onchat-search] gather failed: ' + e.message); return null; }), 7000);
   const first = await runOne(queries[0]);
   for (const s of ((first && first.sources) || [])) { const u = String(s.url || ''); if (!u || seenU.has(u)) continue; seenU.add(u); merged.push(s); }
@@ -1105,72 +1105,72 @@ async function onChatSearchAnswer(chatId, q) {
   const datedOld = (s) => { const t = String(s.title || '') + ' ' + String(s.text || '').slice(0, 500); const ys = (t.match(/20(1[0-9]|2[0-5])/g) || []).map(Number); return ys.some((y) => y < thisYear - 1); };
   let pool = merged.filter((s) => !junkHost.test(hostOf(s.url) + ' ' + String(s.url || '')));
   if (isPriceQ) { const fresh = pool.filter((s) => !datedOld(s)); if (fresh.length) pool = fresh; }
-  const shopish = (s) => /(amazon\.|jumia\.|noon\.|price|compare|prices|store|shop|متجر|اسعار|أسعار)/i.test(String(s.url || '') + ' ' + String(s.title || ''));
+  const shopish = (s) => /(amazon\.|jumia\.|noon\.|price|compare|prices|store|shop|ÙØªØ¬Ø±|Ø§Ø³Ø¹Ø§Ø±|Ø£Ø³Ø¹Ø§Ø±)/i.test(String(s.url || '') + ' ' + String(s.title || ''));
   pool = pool.map((s, i) => ({ s: s, i: i, b: shopish(s) ? 1 : 0 })).sort((a, b) => (b.b - a.b) || (a.i - b.i)).map((x) => x.s);
   const srcs0 = pool.slice(0, 8);
   console.log('[onchat-search] queries=' + queries.length + ' merged=' + merged.length + ' kept=' + srcs0.length + ' priceQ=' + isPriceQ);
   if (!srcs0.length) { console.log('[onchat-search] no sources for: ' + String(q).slice(0, 60)); return ''; }
-  // v170: مصر الأول — ترتيب مش استبعاد
+  // v170: ÙØµØ± Ø§ÙØ£ÙÙ â ØªØ±ØªÙØ¨ ÙØ´ Ø§Ø³ØªØ¨Ø¹Ø§Ø¯
   const qN = norm(q || '');
-  const wantsOther = /(السعودية|الامارات|الإمارات|الاردن|الأردن|الكويت|قطر|البحرين|عمان|تركيا|امريكا|أمريكا|اوروبا|أوروبا|دبي)/.test(qN);
+  const wantsOther = /(Ø§ÙØ³Ø¹ÙØ¯ÙØ©|Ø§ÙØ§ÙØ§Ø±Ø§Øª|Ø§ÙØ¥ÙØ§Ø±Ø§Øª|Ø§ÙØ§Ø±Ø¯Ù|Ø§ÙØ£Ø±Ø¯Ù|Ø§ÙÙÙÙØª|ÙØ·Ø±|Ø§ÙØ¨Ø­Ø±ÙÙ|Ø¹ÙØ§Ù|ØªØ±ÙÙØ§|Ø§ÙØ±ÙÙØ§|Ø£ÙØ±ÙÙØ§|Ø§ÙØ±ÙØ¨Ø§|Ø£ÙØ±ÙØ¨Ø§|Ø¯Ø¨Ù)/.test(qN);
   const scoreOf = (s) => {
     const t = (String(s.title || '') + ' ' + String(s.text || '').slice(0, 800) + ' ' + String(s.url || '')).toLowerCase();
-    const eg = /(مصر|جنيه|egp|ج\.م|\.eg(\/|$)|القاهرة|الاسكندرية|الإسكندرية)/.test(t) ? 2 : 0;
-    const foreign = /(دينار|درهم|ريال|jod|aed|sar|kwd|qar|\.jo(\/|$)|\.sa(\/|$)|\.ae(\/|$))/.test(t) ? 2 : 0;
+    const eg = /(ÙØµØ±|Ø¬ÙÙÙ|egp|Ø¬\.Ù|\.eg(\/|$)|Ø§ÙÙØ§ÙØ±Ø©|Ø§ÙØ§Ø³ÙÙØ¯Ø±ÙØ©|Ø§ÙØ¥Ø³ÙÙØ¯Ø±ÙØ©)/.test(t) ? 2 : 0;
+    const foreign = /(Ø¯ÙÙØ§Ø±|Ø¯Ø±ÙÙ|Ø±ÙØ§Ù|jod|aed|sar|kwd|qar|\.jo(\/|$)|\.sa(\/|$)|\.ae(\/|$))/.test(t) ? 2 : 0;
     return wantsOther ? 0 : (eg - foreign);
   };
   const srcs = srcs0.map((s, i) => ({ s: s, i: i, sc: scoreOf(s) })).sort((a, b) => (b.sc - a.sc) || (a.i - b.i)).map((x) => x.s);
   console.log('[onchat-search] country rank: ' + srcs.map((s) => scoreOf(s)).join(','));
   if (!srcs.length) { console.log('[onchat-search] no sources for: ' + String(q).slice(0, 60)); return ''; }
   const pickMix = (() => { const eg2 = srcs.filter((s) => scoreOf(s) > 0); const other2 = srcs.filter((s) => scoreOf(s) <= 0); const out2 = eg2.slice(0, 3).concat(other2.slice(0, 2)); for (const s of srcs) { if (out2.length >= 5) break; if (out2.indexOf(s) < 0) out2.push(s); } return out2.length ? out2 : srcs.slice(0, 5); })();
-  const lines = pickMix.map((s, i) => '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 90) + ' — ' + s.url).join('\n');
+  const lines = pickMix.map((s, i) => '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 90) + ' â ' + s.url).join('\n');
   const ctx = pickMix.map((s, i) => '[' + (i + 1) + '] ' + String(s.title || '') + '\n' + String(s.text || '').slice(0, 1200)).join('\n\n');
-  const prompt = 'إنت ليث. رد على سؤال المستخدم اعتمادًا على المصادر اللي تحت بس. ممنوع تقول «محمد مش متأكد» أو تتكلم عن محمد بصيغة الغائب أو تحوّل الكلام له — إنت اللي بترد. مصري بسيط، من غير تحيات رسمية ولا «يا فندم» ولا «أهلاً بيك» ولا «حضرتك»، ومتكتبش أرقام المراجع زي [1] جوه النص. قواعد صارمة: (1) لو السؤال عن سعر، أول جملة فيها رقم سعر — ولو مفيش سعر للسوق اللي سأل عنه، ابدأ بأقرب سعر متاح في المصادر وقول هو من أنهي بلد وبعمله إيه، وبعدها بس قول إن سوقه هو مش موجود في المصادر. ممنوع تبدأ بـ«معنديش» ولا «المصادر المتاحة» ولا أي تحفّظ. (2) اعرض كذا سعر من كذا سوق، كل سعر مع بلده وعملته، ومصر الأول لو موجود، وبعدين الخليج والدولار العالمي — بس من اللي المصادر قالته فعلًا. (3) لو مصدر فيه سعر من غير سوق واضح، قول إنه من المصدر الفلاني بدل ما تخمّن البلد. (4) لو السؤال حدد موديل، جاوب على نفس الموديل أو قول إنك مش لاقيه؛ ولو اللي في المصادر موديل متوقع أو مسرّب بس، قول كده في جملة قصيرة. (5) متخترعش سعر ولا بلد. (6) اكتب «أقدر» و«أكيد» بالهمزة. (7) ممنوع جداول ماركداون وممنوع ** وممنوع تكتب «المصدر» أو أي رقم مرجع جوه النص — المصادر بتتحط تحت لوحدها. (8) لو السؤال عن «أقرب» مكان: متقولش «أقرب» ولا «قريب منك» — إنت مش عارف هو فين — وسمّي البلد والمنطقة بوضوح عشان يبقى عارف النتيجة منين. (9) لو السؤال بيطلب طريقة أو خطة (اشتغل إزاي، أبدأ إيه، نصايح) وفيه رقم من المستخدم: اشتغل على رقمه هو. اقسمه على أيام المدة اللي قالها وقول الرقم اليومي (5000 على شهر = حوالي 166 جنيه في اليوم)، وقول يسيب جزء صغير للتجربة والباقي يمشي ورا الإعلان اللي بيجيب نتيجة، وقول يبص على إيه في أول أسبوع قبل ما يزود ميزانية. اربع أو خمس جمل على قد السؤال، من غير جدول أسعار ولا رسوم إدارة ولا باقات، ومفيش رقم جديد غير اللي طالع من رقمه.';
+  const prompt = 'Ø¥ÙØª ÙÙØ«. Ø±Ø¯ Ø¹ÙÙ Ø³Ø¤Ø§Ù Ø§ÙÙØ³ØªØ®Ø¯Ù Ø§Ø¹ØªÙØ§Ø¯ÙØ§ Ø¹ÙÙ Ø§ÙÙØµØ§Ø¯Ø± Ø§ÙÙÙ ØªØ­Øª Ø¨Ø³. ÙÙÙÙØ¹ ØªÙÙÙ Â«ÙØ­ÙØ¯ ÙØ´ ÙØªØ£ÙØ¯Â» Ø£Ù ØªØªÙÙÙ Ø¹Ù ÙØ­ÙØ¯ Ø¨ØµÙØºØ© Ø§ÙØºØ§Ø¦Ø¨ Ø£Ù ØªØ­ÙÙÙ Ø§ÙÙÙØ§Ù ÙÙ â Ø¥ÙØª Ø§ÙÙÙ Ø¨ØªØ±Ø¯. ÙØµØ±Ù Ø¨Ø³ÙØ·Ø ÙÙ ØºÙØ± ØªØ­ÙØ§Øª Ø±Ø³ÙÙØ© ÙÙØ§ Â«ÙØ§ ÙÙØ¯ÙÂ» ÙÙØ§ Â«Ø£ÙÙØ§Ù Ø¨ÙÙÂ» ÙÙØ§ Â«Ø­Ø¶Ø±ØªÙÂ»Ø ÙÙØªÙØªØ¨Ø´ Ø£Ø±ÙØ§Ù Ø§ÙÙØ±Ø§Ø¬Ø¹ Ø²Ù [1] Ø¬ÙÙ Ø§ÙÙØµ. ÙÙØ§Ø¹Ø¯ ØµØ§Ø±ÙØ©: (1) ÙÙ Ø§ÙØ³Ø¤Ø§Ù Ø¹Ù Ø³Ø¹Ø±Ø Ø£ÙÙ Ø¬ÙÙØ© ÙÙÙØ§ Ø±ÙÙ Ø³Ø¹Ø± â ÙÙÙ ÙÙÙØ´ Ø³Ø¹Ø± ÙÙØ³ÙÙ Ø§ÙÙÙ Ø³Ø£Ù Ø¹ÙÙØ Ø§Ø¨Ø¯Ø£ Ø¨Ø£ÙØ±Ø¨ Ø³Ø¹Ø± ÙØªØ§Ø­ ÙÙ Ø§ÙÙØµØ§Ø¯Ø± ÙÙÙÙ ÙÙ ÙÙ Ø£ÙÙÙ Ø¨ÙØ¯ ÙØ¨Ø¹ÙÙÙ Ø¥ÙÙØ ÙØ¨Ø¹Ø¯ÙØ§ Ø¨Ø³ ÙÙÙ Ø¥Ù Ø³ÙÙÙ ÙÙ ÙØ´ ÙÙØ¬ÙØ¯ ÙÙ Ø§ÙÙØµØ§Ø¯Ø±. ÙÙÙÙØ¹ ØªØ¨Ø¯Ø£ Ø¨ÙÂ«ÙØ¹ÙØ¯ÙØ´Â» ÙÙØ§ Â«Ø§ÙÙØµØ§Ø¯Ø± Ø§ÙÙØªØ§Ø­Ø©Â» ÙÙØ§ Ø£Ù ØªØ­ÙÙØ¸. (2) Ø§Ø¹Ø±Ø¶ ÙØ°Ø§ Ø³Ø¹Ø± ÙÙ ÙØ°Ø§ Ø³ÙÙØ ÙÙ Ø³Ø¹Ø± ÙØ¹ Ø¨ÙØ¯Ù ÙØ¹ÙÙØªÙØ ÙÙØµØ± Ø§ÙØ£ÙÙ ÙÙ ÙÙØ¬ÙØ¯Ø ÙØ¨Ø¹Ø¯ÙÙ Ø§ÙØ®ÙÙØ¬ ÙØ§ÙØ¯ÙÙØ§Ø± Ø§ÙØ¹Ø§ÙÙÙ â Ø¨Ø³ ÙÙ Ø§ÙÙÙ Ø§ÙÙØµØ§Ø¯Ø± ÙØ§ÙØªÙ ÙØ¹ÙÙØ§. (3) ÙÙ ÙØµØ¯Ø± ÙÙÙ Ø³Ø¹Ø± ÙÙ ØºÙØ± Ø³ÙÙ ÙØ§Ø¶Ø­Ø ÙÙÙ Ø¥ÙÙ ÙÙ Ø§ÙÙØµØ¯Ø± Ø§ÙÙÙØ§ÙÙ Ø¨Ø¯Ù ÙØ§ ØªØ®ÙÙÙ Ø§ÙØ¨ÙØ¯. (4) ÙÙ Ø§ÙØ³Ø¤Ø§Ù Ø­Ø¯Ø¯ ÙÙØ¯ÙÙØ Ø¬Ø§ÙØ¨ Ø¹ÙÙ ÙÙØ³ Ø§ÙÙÙØ¯ÙÙ Ø£Ù ÙÙÙ Ø¥ÙÙ ÙØ´ ÙØ§ÙÙÙØ ÙÙÙ Ø§ÙÙÙ ÙÙ Ø§ÙÙØµØ§Ø¯Ø± ÙÙØ¯ÙÙ ÙØªÙÙØ¹ Ø£Ù ÙØ³Ø±ÙØ¨ Ø¨Ø³Ø ÙÙÙ ÙØ¯Ù ÙÙ Ø¬ÙÙØ© ÙØµÙØ±Ø©. (5) ÙØªØ®ØªØ±Ø¹Ø´ Ø³Ø¹Ø± ÙÙØ§ Ø¨ÙØ¯. (6) Ø§ÙØªØ¨ Â«Ø£ÙØ¯Ø±Â» ÙÂ«Ø£ÙÙØ¯Â» Ø¨Ø§ÙÙÙØ²Ø©. (7) ÙÙÙÙØ¹ Ø¬Ø¯Ø§ÙÙ ÙØ§Ø±ÙØ¯Ø§ÙÙ ÙÙÙÙÙØ¹ ** ÙÙÙÙÙØ¹ ØªÙØªØ¨ Â«Ø§ÙÙØµØ¯Ø±Â» Ø£Ù Ø£Ù Ø±ÙÙ ÙØ±Ø¬Ø¹ Ø¬ÙÙ Ø§ÙÙØµ â Ø§ÙÙØµØ§Ø¯Ø± Ø¨ØªØªØ­Ø· ØªØ­Øª ÙÙØ­Ø¯ÙØ§. (8) ÙÙ Ø§ÙØ³Ø¤Ø§Ù Ø¹Ù Â«Ø£ÙØ±Ø¨Â» ÙÙØ§Ù: ÙØªÙÙÙØ´ Â«Ø£ÙØ±Ø¨Â» ÙÙØ§ Â«ÙØ±ÙØ¨ ÙÙÙÂ» â Ø¥ÙØª ÙØ´ Ø¹Ø§Ø±Ù ÙÙ ÙÙÙ â ÙØ³ÙÙÙ Ø§ÙØ¨ÙØ¯ ÙØ§ÙÙÙØ·ÙØ© Ø¨ÙØ¶ÙØ­ Ø¹Ø´Ø§Ù ÙØ¨ÙÙ Ø¹Ø§Ø±Ù Ø§ÙÙØªÙØ¬Ø© ÙÙÙÙ. (9) ÙÙ Ø§ÙØ³Ø¤Ø§Ù Ø¨ÙØ·ÙØ¨ Ø·Ø±ÙÙØ© Ø£Ù Ø®Ø·Ø© (Ø§Ø´ØªØºÙ Ø¥Ø²Ø§ÙØ Ø£Ø¨Ø¯Ø£ Ø¥ÙÙØ ÙØµØ§ÙØ­) ÙÙÙÙ Ø±ÙÙ ÙÙ Ø§ÙÙØ³ØªØ®Ø¯Ù: Ø§Ø´ØªØºÙ Ø¹ÙÙ Ø±ÙÙÙ ÙÙ. Ø§ÙØ³ÙÙ Ø¹ÙÙ Ø£ÙØ§Ù Ø§ÙÙØ¯Ø© Ø§ÙÙÙ ÙØ§ÙÙØ§ ÙÙÙÙ Ø§ÙØ±ÙÙ Ø§ÙÙÙÙÙ (5000 Ø¹ÙÙ Ø´ÙØ± = Ø­ÙØ§ÙÙ 166 Ø¬ÙÙÙ ÙÙ Ø§ÙÙÙÙ)Ø ÙÙÙÙ ÙØ³ÙØ¨ Ø¬Ø²Ø¡ ØµØºÙØ± ÙÙØªØ¬Ø±Ø¨Ø© ÙØ§ÙØ¨Ø§ÙÙ ÙÙØ´Ù ÙØ±Ø§ Ø§ÙØ¥Ø¹ÙØ§Ù Ø§ÙÙÙ Ø¨ÙØ¬ÙØ¨ ÙØªÙØ¬Ø©Ø ÙÙÙÙ ÙØ¨Øµ Ø¹ÙÙ Ø¥ÙÙ ÙÙ Ø£ÙÙ Ø£Ø³Ø¨ÙØ¹ ÙØ¨Ù ÙØ§ ÙØ²ÙØ¯ ÙÙØ²Ø§ÙÙØ©. Ø§Ø±Ø¨Ø¹ Ø£Ù Ø®ÙØ³ Ø¬ÙÙ Ø¹ÙÙ ÙØ¯ Ø§ÙØ³Ø¤Ø§ÙØ ÙÙ ØºÙØ± Ø¬Ø¯ÙÙ Ø£Ø³Ø¹Ø§Ø± ÙÙØ§ Ø±Ø³ÙÙ Ø¥Ø¯Ø§Ø±Ø© ÙÙØ§ Ø¨Ø§ÙØ§ØªØ ÙÙÙÙØ´ Ø±ÙÙ Ø¬Ø¯ÙØ¯ ØºÙØ± Ø§ÙÙÙ Ø·Ø§ÙØ¹ ÙÙ Ø±ÙÙÙ.';
   let ans = '';
-  try { ans = await askGemini(chatId, 'السؤال: ' + q + '\n\nالمصادر:\n' + ctx, 'auto', prompt); } catch (e) { console.log('[onchat-search] model failed: ' + e.message); }
+  try { ans = await askGemini(chatId, 'Ø§ÙØ³Ø¤Ø§Ù: ' + q + '\n\nØ§ÙÙØµØ§Ø¯Ø±:\n' + ctx, 'auto', prompt); } catch (e) { console.log('[onchat-search] model failed: ' + e.message); }
   ans = String(ans || '').trim();
-  if (/(سعر|بكام|بكم|كام|اسعار|أسعار)/.test(norm(q || '')) && ans) {
+  if (/(Ø³Ø¹Ø±|Ø¨ÙØ§Ù|Ø¨ÙÙ|ÙØ§Ù|Ø§Ø³Ø¹Ø§Ø±|Ø£Ø³Ø¹Ø§Ø±)/.test(norm(q || '')) && ans) {
     try {
-      const parts = ans.split(/(?<=[.!؟\n])\s+/).filter((x) => String(x).trim());
-      const iN = parts.findIndex((x) => /[0-9٠-٩]/.test(x));
+      const parts = ans.split(/(?<=[.!Ø\n])\s+/).filter((x) => String(x).trim());
+      const iN = parts.findIndex((x) => /[0-9Ù -Ù©]/.test(x));
       if (iN > 0) { const lead = parts.splice(iN, 1)[0]; ans = lead.trim() + ' ' + parts.join(' ').trim(); console.log('[onchat-search] moved the priced sentence to the front'); }
     } catch (e) {}
   }
   if (!ans && !GROQ_KEY) {
     await new Promise((r) => setTimeout(r, 2500));
-    try { ans = await askGemini(chatId, 'السؤال: ' + q + '\n\nالمصادر:\n' + ctx, 'auto', prompt); } catch (e) { console.log('[onchat-search] retry failed: ' + e.message); }
+    try { ans = await askGemini(chatId, 'Ø§ÙØ³Ø¤Ø§Ù: ' + q + '\n\nØ§ÙÙØµØ§Ø¯Ø±:\n' + ctx, 'auto', prompt); } catch (e) { console.log('[onchat-search] retry failed: ' + e.message); }
     ans = String(ans || '').trim();
   }
   if (!ans) {
-    try { ans = await askGroq('السؤال: ' + q + '\n\nالمصادر:\n' + ctx, prompt); if (ans) console.log('[onchat-search] answered by groq'); } catch (e) { console.log('[onchat-search] groq failed: ' + e.message); }
+    try { ans = await askGroq('Ø§ÙØ³Ø¤Ø§Ù: ' + q + '\n\nØ§ÙÙØµØ§Ø¯Ø±:\n' + ctx, prompt); if (ans) console.log('[onchat-search] answered by groq'); } catch (e) { console.log('[onchat-search] groq failed: ' + e.message); }
     ans = String(ans || '').trim();
   }
   let modelEmpty = false;
   if (!ans) {
     modelEmpty = true;
-    ans = 'مش قادر أتأكد من ده دلوقتي، جرّب تسألني تاني بعد شوية.';
+    ans = 'ÙØ´ ÙØ§Ø¯Ø± Ø£ØªØ£ÙØ¯ ÙÙ Ø¯Ù Ø¯ÙÙÙØªÙØ Ø¬Ø±ÙØ¨ ØªØ³Ø£ÙÙÙ ØªØ§ÙÙ Ø¨Ø¹Ø¯ Ø´ÙÙØ©.';
     console.log('[onchat-search] model empty after one retry, no sources line');
   }
   try { ans = stripRefs(ans); } catch (e) {}
-  try { ans = String(ans).replace(/\*\*/g, '').split('\n').filter((l) => !/^\s*\|/.test(l) && !/^\s*المصدر\s*[:：]/.test(l)).join('\n').replace(/\n{3,}/g, '\n\n').trim(); } catch (e) {}
+  try { ans = String(ans).replace(/\*\*/g, '').split('\n').filter((l) => !/^\s*\|/.test(l) && !/^\s*Ø§ÙÙØµØ¯Ø±\s*[:ï¼]/.test(l)).join('\n').replace(/\n{3,}/g, '\n\n').trim(); } catch (e) {}
   try { ans = await presendPass(chatId, q, ans, async () => ans, { fromSearch: true, srcText: ctx }); } catch (e) { console.log('[onchat-search] presend skipped: ' + e.message); }
   await audit(chatId, String(q).slice(0, 120), 'search_reply', 'web search in an on-chat, ' + srcs.length + ' sources').catch(() => {});
   return modelEmpty ? ans : withSourcesLine(ans, lines);
 }
-const NUDGE_REPLY = 'تحت أمرك، قول.';
+const NUDGE_REPLY = 'ØªØ­Øª Ø£ÙØ±ÙØ ÙÙÙ.';
 function isBareNudge(t) {
   let n = norm(t || '');
   n = n.replace(/[^\u0600-\u06FFa-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!n) return false;
-  n = n.replace(/^(يا|هيا|ي|ه)\s+/, '');
-  n = n.replace(/^(ليثه|ليث)\s*/, '').trim();
+  n = n.replace(/^(ÙØ§|ÙÙØ§|Ù|Ù)\s+/, '');
+  n = n.replace(/^(ÙÙØ«Ù|ÙÙØ«)\s*/, '').trim();
   return n.length <= 2;
 }
 async function withStartLine(chatId, fn) {
   let settled = false;
   const t = setTimeout(function () {
     if (settled) return;
-    sendInChat(chatId, START_LINE + ' 🔎').then(function () { console.log('[start] line sent chat=' + chatId); }).catch(function () {});
+    sendInChat(chatId, START_LINE + ' ð').then(function () { console.log('[start] line sent chat=' + chatId); }).catch(function () {});
   }, 1200);
   try { const r = await fn(); settled = true; clearTimeout(t); return r; } catch (e) { settled = true; clearTimeout(t); throw e; }
 }
@@ -1187,12 +1187,12 @@ function ctxGet(chatId) {
 function ctxSet(chatId, q) {
   const t = String(q || '').trim();
   if (!t) return;
-  const m = t.match(/\b1[0-9]\b/) || t.match(/(ماكس|برو|بلس)/);
-  const mk = t.match(/(مصر|السعودية|الامارات|الإمارات|امريكا|أمريكا|الكويت|قطر|الاردن|الأردن|دبي)/);
+  const m = t.match(/\b1[0-9]\b/) || t.match(/(ÙØ§ÙØ³|Ø¨Ø±Ù|Ø¨ÙØ³)/);
+  const mk = t.match(/(ÙØµØ±|Ø§ÙØ³Ø¹ÙØ¯ÙØ©|Ø§ÙØ§ÙØ§Ø±Ø§Øª|Ø§ÙØ¥ÙØ§Ø±Ø§Øª|Ø§ÙØ±ÙÙØ§|Ø£ÙØ±ÙÙØ§|Ø§ÙÙÙÙØª|ÙØ·Ø±|Ø§ÙØ§Ø±Ø¯Ù|Ø§ÙØ£Ø±Ø¯Ù|Ø¯Ø¨Ù)/);
   CHAT_CTX.set(String(chatId), { subject: t, model: m ? m[0] : '', market: mk ? mk[1] : '', at: Date.now() });
 }
-// v210: متابعة قصيرة = سطر أو اتنين بيرجعوا على اللي قبله
-const FOLLOW_HEAD = /^(?:طب|طيب|و|وكمان|وبعدين|وبعده|وبعدها|بعده|بعدها|بكره|امتي|ازاي|ليه|كام|بكام|فين|قصدي|لأ|لا|ايوه|تمام|ماشي|يلا|بعدين)(?=\s|$)/;
+// v210: ÙØªØ§Ø¨Ø¹Ø© ÙØµÙØ±Ø© = Ø³Ø·Ø± Ø£Ù Ø§ØªÙÙÙ Ø¨ÙØ±Ø¬Ø¹ÙØ§ Ø¹ÙÙ Ø§ÙÙÙ ÙØ¨ÙÙ
+const FOLLOW_HEAD = /^(?:Ø·Ø¨|Ø·ÙØ¨|Ù|ÙÙÙØ§Ù|ÙØ¨Ø¹Ø¯ÙÙ|ÙØ¨Ø¹Ø¯Ù|ÙØ¨Ø¹Ø¯ÙØ§|Ø¨Ø¹Ø¯Ù|Ø¨Ø¹Ø¯ÙØ§|Ø¨ÙØ±Ù|Ø§ÙØªÙ|Ø§Ø²Ø§Ù|ÙÙÙ|ÙØ§Ù|Ø¨ÙØ§Ù|ÙÙÙ|ÙØµØ¯Ù|ÙØ£|ÙØ§|Ø§ÙÙÙ|ØªÙØ§Ù|ÙØ§Ø´Ù|ÙÙØ§|Ø¨Ø¹Ø¯ÙÙ)(?=\s|$)/;
 function isBareFollowUp(t) {
   const raw = String(t || '').trim();
   const s = norm(raw).replace(/\s+/g, ' ').trim();
@@ -1200,54 +1200,54 @@ function isBareFollowUp(t) {
   const w = s.split(' ').filter(Boolean);
   if (w.length > 5) return false;
   if (FOLLOW_HEAD.test(s)) return true;
-  return /^[وف]\s/.test(raw) && w.length <= 4;
+  return /^[ÙÙ]\s/.test(raw) && w.length <= 4;
 }
 function followMerge(prev, q) {
   const a = String(prev || '').trim();
-  const b = String(q || '').trim().replace(/^(?:(?:طب|طيب|و)\s*)+/, ' ').replace(/\s+/g, ' ').trim();
+  const b = String(q || '').trim().replace(/^(?:(?:Ø·Ø¨|Ø·ÙØ¨|Ù)\s*)+/, ' ').replace(/\s+/g, ' ').trim();
   if (!a) return b;
   if (!b) return a;
-  // v221: «و بكره؟» بعد سؤال عن بكره معناها اليوم اللي بعده، مش نفس اليوم تاني
+  // v221: Â«Ù Ø¨ÙØ±ÙØÂ» Ø¨Ø¹Ø¯ Ø³Ø¤Ø§Ù Ø¹Ù Ø¨ÙØ±Ù ÙØ¹ÙØ§ÙØ§ Ø§ÙÙÙÙ Ø§ÙÙÙ Ø¨Ø¹Ø¯ÙØ ÙØ´ ÙÙØ³ Ø§ÙÙÙÙ ØªØ§ÙÙ
   try {
     const bn = norm(b).replace(/[^\u0600-\u06FFa-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
     const an = norm(a);
-    if (/^(?:بكره|بعده|بعدها|بعدين)$/.test(bn) && /بكره/.test(an) && !/بعد بكره/.test(an)) {
-      const shifted = a.replace(/بكره/, '').replace(/\s+/g, ' ').trim() + ' بعد بكره';
+    if (/^(?:Ø¨ÙØ±Ù|Ø¨Ø¹Ø¯Ù|Ø¨Ø¹Ø¯ÙØ§|Ø¨Ø¹Ø¯ÙÙ)$/.test(bn) && /Ø¨ÙØ±Ù/.test(an) && !/Ø¨Ø¹Ø¯ Ø¨ÙØ±Ù/.test(an)) {
+      const shifted = a.replace(/Ø¨ÙØ±Ù/, '').replace(/\s+/g, ' ').trim() + ' Ø¨Ø¹Ø¯ Ø¨ÙØ±Ù';
       console.log('[follow] day shifted one forward | ' + shifted.slice(0, 60));
       return shifted;
     }
   } catch (e) { console.log('[follow] shift failed: ' + e.message); }
   return (a + ' ' + b).replace(/\s+/g, ' ').trim();
 }
-const VAGUE_RE = /^(?:ابحث|ابحثلي|ابحث لي|دور|دورلي|دور لي|هات|هاتلي|جيب|جيبلي|بكام|بكم|كام|سعر|اسعار|عايز اعرف|قولي|قول|شوف|كمل|وبعدين|يعني|ايه ده|ايه دا|ايه)$/;
+const VAGUE_RE = /^(?:Ø§Ø¨Ø­Ø«|Ø§Ø¨Ø­Ø«ÙÙ|Ø§Ø¨Ø­Ø« ÙÙ|Ø¯ÙØ±|Ø¯ÙØ±ÙÙ|Ø¯ÙØ± ÙÙ|ÙØ§Øª|ÙØ§ØªÙÙ|Ø¬ÙØ¨|Ø¬ÙØ¨ÙÙ|Ø¨ÙØ§Ù|Ø¨ÙÙ|ÙØ§Ù|Ø³Ø¹Ø±|Ø§Ø³Ø¹Ø§Ø±|Ø¹Ø§ÙØ² Ø§Ø¹Ø±Ù|ÙÙÙÙ|ÙÙÙ|Ø´ÙÙ|ÙÙÙ|ÙØ¨Ø¹Ø¯ÙÙ|ÙØ¹ÙÙ|Ø§ÙÙ Ø¯Ù|Ø§ÙÙ Ø¯Ø§|Ø§ÙÙ)$/;
 function isVagueAsk(t) {
   const n = norm(String(t || '')).replace(/[^\u0600-\u06FFa-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!n) return true;
   return VAGUE_RE.test(n);
 }
 function vagueAskReply(t) {
-  return /(بكام|بكم|كام|سعر|اسعار)/.test(norm(String(t || ''))) ? 'بكام إيه؟' : 'أبحث عن إيه؟';
+  return /(Ø¨ÙØ§Ù|Ø¨ÙÙ|ÙØ§Ù|Ø³Ø¹Ø±|Ø§Ø³Ø¹Ø§Ø±)/.test(norm(String(t || ''))) ? 'Ø¨ÙØ§Ù Ø¥ÙÙØ' : 'Ø£Ø¨Ø­Ø« Ø¹Ù Ø¥ÙÙØ';
 }
-const CLARIFY_RE = /^(?:قصدي|لأ|لا |ده |دي |دا |طب |وكمان|وال|وفي |غالي|رخيص|وبكام|وكام|بكام في|وكمان في)/;
+const CLARIFY_RE = /^(?:ÙØµØ¯Ù|ÙØ£|ÙØ§ |Ø¯Ù |Ø¯Ù |Ø¯Ø§ |Ø·Ø¨ |ÙÙÙØ§Ù|ÙØ§Ù|ÙÙÙ |ØºØ§ÙÙ|Ø±Ø®ÙØµ|ÙØ¨ÙØ§Ù|ÙÙØ§Ù|Ø¨ÙØ§Ù ÙÙ|ÙÙÙØ§Ù ÙÙ)/;
 function isClarification(t) {
   const s = norm(String(t || '')).replace(/\s+/g, ' ').trim();
   if (!s) return false;
   if (CLARIFY_RE.test(s)) return true;
   const w = s.split(' ').filter(Boolean);
-  return w.length <= 3 && /\b1[0-9]\b|ماكس|برو|بلس/.test(s);
+  return w.length <= 3 && /\b1[0-9]\b|ÙØ§ÙØ³|Ø¨Ø±Ù|Ø¨ÙØ³/.test(s);
 }
 function applyClarification(prev, clar) {
   let q = String(prev || '').trim();
-  const map = { '٠':'0','١':'1','٢':'2','٣':'3','٤':'4','٥':'5','٦':'6','٧':'7','٨':'8','٩':'9' };
-  const c = String(clar || '').replace(/[٠-٩]/g, (d) => map[d]);
+  const map = { 'Ù ':'0','Ù¡':'1','Ù¢':'2','Ù£':'3','Ù¤':'4','Ù¥':'5','Ù¦':'6','Ù§':'7','Ù¨':'8','Ù©':'9' };
+  const c = String(clar || '').replace(/[Ù -Ù©]/g, (d) => map[d]);
   const nums = c.match(/\b1[0-9]\b/g);
   if (nums && nums.length) {
     const nn = nums[nums.length - 1];
     if (/\b1[0-9]\b/.test(q)) q = q.replace(/\b1[0-9]\b/, nn); else q = q + ' ' + nn;
   }
-  const mk = c.match(/(مصر|السعودية|الامارات|الإمارات|امريكا|أمريكا|الكويت|قطر|الاردن|الأردن|دبي)/);
-  if (mk && q.indexOf(mk[1]) < 0) q = q + ' في ' + mk[1];
-  const mod = c.match(/(ماكس|برو|بلس)/);
+  const mk = c.match(/(ÙØµØ±|Ø§ÙØ³Ø¹ÙØ¯ÙØ©|Ø§ÙØ§ÙØ§Ø±Ø§Øª|Ø§ÙØ¥ÙØ§Ø±Ø§Øª|Ø§ÙØ±ÙÙØ§|Ø£ÙØ±ÙÙØ§|Ø§ÙÙÙÙØª|ÙØ·Ø±|Ø§ÙØ§Ø±Ø¯Ù|Ø§ÙØ£Ø±Ø¯Ù|Ø¯Ø¨Ù)/);
+  if (mk && q.indexOf(mk[1]) < 0) q = q + ' ÙÙ ' + mk[1];
+  const mod = c.match(/(ÙØ§ÙØ³|Ø¨Ø±Ù|Ø¨ÙØ³)/);
   if (mod && q.indexOf(mod[1]) < 0) q = q + ' ' + mod[1];
   return q.replace(/\s+/g, ' ').trim();
 }
@@ -1267,12 +1267,12 @@ async function handleGroupMessage(p, chatId, text, fromMe) {
     const smnG = !dsmG && isSummon(rawG);
     if (dsmG) {
       await setChatSwitch(chatId, false).catch(() => {});
-      await sendInChat(chatId, 'تمام، وقفت هنا. ناديني بـ«يا ليث» لما تحتاجني.');
+      await sendInChat(chatId, 'ØªÙØ§ÙØ ÙÙÙØª ÙÙØ§. ÙØ§Ø¯ÙÙÙ Ø¨ÙÂ«ÙØ§ ÙÙØ«Â» ÙÙØ§ ØªØ­ØªØ§Ø¬ÙÙ.');
       await audit(chatId, rawG.slice(0, 120), 'switch_off', 'dismiss in group').catch(() => {});
       console.log('[switch] off in group ' + chatId);
     } else if (smnG) {
       await setChatSwitch(chatId, true).catch(() => {});
-      await sendInChat(chatId, 'أنا معاك هنا. اسأل وأنا أرد.');
+      await sendInChat(chatId, 'Ø£ÙØ§ ÙØ¹Ø§Ù ÙÙØ§. Ø§Ø³Ø£Ù ÙØ£ÙØ§ Ø£Ø±Ø¯.');
       await audit(chatId, rawG.slice(0, 120), 'switch_on', 'summon in group').catch(() => {});
       console.log('[switch] on in group ' + chatId);
     } else if (await isChatOn(chatId) && rawG.trim()) {
@@ -1313,7 +1313,7 @@ async function handleGroupMessage(p, chatId, text, fromMe) {
 }
 
 
-// ===== صوت: تحويل الرسايل الصوتية لنص، وتوليد رد صوتي =====
+// ===== ØµÙØª: ØªØ­ÙÙÙ Ø§ÙØ±Ø³Ø§ÙÙ Ø§ÙØµÙØªÙØ© ÙÙØµØ ÙØªÙÙÙØ¯ Ø±Ø¯ ØµÙØªÙ =====
 const VOICE_IN = new Set();
 async function fetchVoiceBuffer(p) {
   const cands = [];
@@ -1336,7 +1336,7 @@ async function transcribeBuffer(buf, mime) {
   const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
-    body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'اكتب اللي في التسجيل ده بالحرف، بنفس اللغة واللهجة المصرية، من غير أي تعليق ولا ترجمة. لو مفيش كلام واضح ارجع بسطر فاضي.' }, { inlineData: { mimeType: mime, data: buf.toString('base64') } }] }], generationConfig: { maxOutputTokens: 800, temperature: 0 } }),
+    body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Ø§ÙØªØ¨ Ø§ÙÙÙ ÙÙ Ø§ÙØªØ³Ø¬ÙÙ Ø¯Ù Ø¨Ø§ÙØ­Ø±ÙØ Ø¨ÙÙØ³ Ø§ÙÙØºØ© ÙØ§ÙÙÙØ¬Ø© Ø§ÙÙØµØ±ÙØ©Ø ÙÙ ØºÙØ± Ø£Ù ØªØ¹ÙÙÙ ÙÙØ§ ØªØ±Ø¬ÙØ©. ÙÙ ÙÙÙØ´ ÙÙØ§Ù ÙØ§Ø¶Ø­ Ø§Ø±Ø¬Ø¹ Ø¨Ø³Ø·Ø± ÙØ§Ø¶Ù.' }, { inlineData: { mimeType: mime, data: buf.toString('base64') } }] }], generationConfig: { maxOutputTokens: 800, temperature: 0 } }),
   });
   const j = await r.json().catch(() => ({}));
   const out = cleanModelText(j).trim();
@@ -1352,7 +1352,7 @@ async function transcribeVoice(p) {
 }
 function ttsChunks(text) {
   const clean = String(text || '').replace(/https?:\/\/\S+/g, ' ').replace(/[*_#`>|]/g, ' ').replace(/\s+/g, ' ').trim();
-  const parts = clean.split(/(?<=[.!?؟])\s+/);
+  const parts = clean.split(/(?<=[.!?Ø])\s+/);
   const out = [];
   let cur = '';
   for (const seg of parts) {
@@ -1377,8 +1377,8 @@ async function ttsMp3(text) {
 }
 function voiceScript(text) {
   const t = String(text || '');
-  const body = t.split('\nالمصادر:')[0];
-  const sentences = body.replace(/\s+/g, ' ').split(/(?<=[.!?؟])\s+/).filter((x) => x.trim().length > 12);
+  const body = t.split('\nØ§ÙÙØµØ§Ø¯Ø±:')[0];
+  const sentences = body.replace(/\s+/g, ' ').split(/(?<=[.!?Ø])\s+/).filter((x) => x.trim().length > 12);
   let out = '';
   for (const sn of sentences) { if ((out + ' ' + sn).length > 320) break; out = out ? out + ' ' + sn : sn; }
   return (out || body.slice(0, 300)).trim();
@@ -1399,9 +1399,9 @@ async function voiceNote(chatId, text) {
   }
   return false;
 }
-const SURAHS = ['الفاتحة','البقرة','آل عمران','النساء','المائدة','الأنعام','الأعراف','الأنفال','التوبة','يونس','هود','يوسف','الرعد','ابراهيم','الحجر','النحل','الإسراء','الكهف','مريم','طه','الأنبياء','الحج','المؤمنون','النور','الفرقان','الشعراء','النمل','القصص','العنكبوت','الروم','لقمان','السجدة','الأحزاب','سبإ','فاطر','يس','الصافات','ص','الزمر','غافر','فصلت','الشورى','الزخرف','الدخان','الجاثية','الأحقاف','محمد','الفتح','الحجرات','ق','الذاريات','الطور','النجم','القمر','الرحمن','الواقعة','الحديد','المجادلة','الحشر','الممتحنة','الصف','الجمعة','المنافقون','التغابن','الطلاق','التحريم','الملك','القلم','الحاقة','المعارج','نوح','الجن','المزمل','المدثر','القيامة','الانسان','المرسلات','النبإ','النازعات','عبس','التكوير','الإنفطار','المطففين','الإنشقاق','البروج','الطارق','الأعلى','الغاشية','الفجر','البلد','الشمس','الليل','الضحى','الشرح','التين','العلق','القدر','البينة','الزلزلة','العاديات','القارعة','التكاثر','العصر','الهمزة','الفيل','قريش','الماعون','الكوثر','الكافرون','النصر','المسد','الإخلاص','الفلق','الناس'];
+const SURAHS = ['Ø§ÙÙØ§ØªØ­Ø©','Ø§ÙØ¨ÙØ±Ø©','Ø¢Ù Ø¹ÙØ±Ø§Ù','Ø§ÙÙØ³Ø§Ø¡','Ø§ÙÙØ§Ø¦Ø¯Ø©','Ø§ÙØ£ÙØ¹Ø§Ù','Ø§ÙØ£Ø¹Ø±Ø§Ù','Ø§ÙØ£ÙÙØ§Ù','Ø§ÙØªÙØ¨Ø©','ÙÙÙØ³','ÙÙØ¯','ÙÙØ³Ù','Ø§ÙØ±Ø¹Ø¯','Ø§Ø¨Ø±Ø§ÙÙÙ','Ø§ÙØ­Ø¬Ø±','Ø§ÙÙØ­Ù','Ø§ÙØ¥Ø³Ø±Ø§Ø¡','Ø§ÙÙÙÙ','ÙØ±ÙÙ','Ø·Ù','Ø§ÙØ£ÙØ¨ÙØ§Ø¡','Ø§ÙØ­Ø¬','Ø§ÙÙØ¤ÙÙÙÙ','Ø§ÙÙÙØ±','Ø§ÙÙØ±ÙØ§Ù','Ø§ÙØ´Ø¹Ø±Ø§Ø¡','Ø§ÙÙÙÙ','Ø§ÙÙØµØµ','Ø§ÙØ¹ÙÙØ¨ÙØª','Ø§ÙØ±ÙÙ','ÙÙÙØ§Ù','Ø§ÙØ³Ø¬Ø¯Ø©','Ø§ÙØ£Ø­Ø²Ø§Ø¨','Ø³Ø¨Ø¥','ÙØ§Ø·Ø±','ÙØ³','Ø§ÙØµØ§ÙØ§Øª','Øµ','Ø§ÙØ²ÙØ±','ØºØ§ÙØ±','ÙØµÙØª','Ø§ÙØ´ÙØ±Ù','Ø§ÙØ²Ø®Ø±Ù','Ø§ÙØ¯Ø®Ø§Ù','Ø§ÙØ¬Ø§Ø«ÙØ©','Ø§ÙØ£Ø­ÙØ§Ù','ÙØ­ÙØ¯','Ø§ÙÙØªØ­','Ø§ÙØ­Ø¬Ø±Ø§Øª','Ù','Ø§ÙØ°Ø§Ø±ÙØ§Øª','Ø§ÙØ·ÙØ±','Ø§ÙÙØ¬Ù','Ø§ÙÙÙØ±','Ø§ÙØ±Ø­ÙÙ','Ø§ÙÙØ§ÙØ¹Ø©','Ø§ÙØ­Ø¯ÙØ¯','Ø§ÙÙØ¬Ø§Ø¯ÙØ©','Ø§ÙØ­Ø´Ø±','Ø§ÙÙÙØªØ­ÙØ©','Ø§ÙØµÙ','Ø§ÙØ¬ÙØ¹Ø©','Ø§ÙÙÙØ§ÙÙÙÙ','Ø§ÙØªØºØ§Ø¨Ù','Ø§ÙØ·ÙØ§Ù','Ø§ÙØªØ­Ø±ÙÙ','Ø§ÙÙÙÙ','Ø§ÙÙÙÙ','Ø§ÙØ­Ø§ÙØ©','Ø§ÙÙØ¹Ø§Ø±Ø¬','ÙÙØ­','Ø§ÙØ¬Ù','Ø§ÙÙØ²ÙÙ','Ø§ÙÙØ¯Ø«Ø±','Ø§ÙÙÙØ§ÙØ©','Ø§ÙØ§ÙØ³Ø§Ù','Ø§ÙÙØ±Ø³ÙØ§Øª','Ø§ÙÙØ¨Ø¥','Ø§ÙÙØ§Ø²Ø¹Ø§Øª','Ø¹Ø¨Ø³','Ø§ÙØªÙÙÙØ±','Ø§ÙØ¥ÙÙØ·Ø§Ø±','Ø§ÙÙØ·ÙÙÙÙ','Ø§ÙØ¥ÙØ´ÙØ§Ù','Ø§ÙØ¨Ø±ÙØ¬','Ø§ÙØ·Ø§Ø±Ù','Ø§ÙØ£Ø¹ÙÙ','Ø§ÙØºØ§Ø´ÙØ©','Ø§ÙÙØ¬Ø±','Ø§ÙØ¨ÙØ¯','Ø§ÙØ´ÙØ³','Ø§ÙÙÙÙ','Ø§ÙØ¶Ø­Ù','Ø§ÙØ´Ø±Ø­','Ø§ÙØªÙÙ','Ø§ÙØ¹ÙÙ','Ø§ÙÙØ¯Ø±','Ø§ÙØ¨ÙÙØ©','Ø§ÙØ²ÙØ²ÙØ©','Ø§ÙØ¹Ø§Ø¯ÙØ§Øª','Ø§ÙÙØ§Ø±Ø¹Ø©','Ø§ÙØªÙØ§Ø«Ø±','Ø§ÙØ¹ØµØ±','Ø§ÙÙÙØ²Ø©','Ø§ÙÙÙÙ','ÙØ±ÙØ´','Ø§ÙÙØ§Ø¹ÙÙ','Ø§ÙÙÙØ«Ø±','Ø§ÙÙØ§ÙØ±ÙÙ','Ø§ÙÙØµØ±','Ø§ÙÙØ³Ø¯','Ø§ÙØ¥Ø®ÙØ§Øµ','Ø§ÙÙÙÙ','Ø§ÙÙØ§Ø³'];
 
-// ===== تلاوات (mp3quran.net) =====
+// ===== ØªÙØ§ÙØ§Øª (mp3quran.net) =====
 let RECITERS = null;
 async function recitersList() {
   if (RECITERS) return RECITERS;
@@ -1434,25 +1434,25 @@ function pickReciter(list, t) {
 }
 async function tilawaReply(text, chatId) {
   const n = norm(text);
-  // «شغل» لازم تكون كلمة لوحدها: «الشغل/مشغول/مشغلة» مش طلب تلاوة
-  const hasTilawaCtx = /(تلاوه|تلاوة|سوره|سورة|اقرا|اقرأ|اسمعل|اسمع|قران|قرآن)/.test(n);
-  const barePlay = /^(?:يا )?(?:ممكن |لو سمحت )?(?:شغل|شغلي|شغللي)(?: تلاوه| تلاوة)?$/.test(n.trim());
+  // Â«Ø´ØºÙÂ» ÙØ§Ø²Ù ØªÙÙÙ ÙÙÙØ© ÙÙØ­Ø¯ÙØ§: Â«Ø§ÙØ´ØºÙ/ÙØ´ØºÙÙ/ÙØ´ØºÙØ©Â» ÙØ´ Ø·ÙØ¨ ØªÙØ§ÙØ©
+  const hasTilawaCtx = /(ØªÙØ§ÙÙ|ØªÙØ§ÙØ©|Ø³ÙØ±Ù|Ø³ÙØ±Ø©|Ø§ÙØ±Ø§|Ø§ÙØ±Ø£|Ø§Ø³ÙØ¹Ù|Ø§Ø³ÙØ¹|ÙØ±Ø§Ù|ÙØ±Ø¢Ù)/.test(n);
+  const barePlay = /^(?:ÙØ§ )?(?:ÙÙÙÙ |ÙÙ Ø³ÙØ­Øª )?(?:Ø´ØºÙ|Ø´ØºÙÙ|Ø´ØºÙÙÙ)(?: ØªÙØ§ÙÙ| ØªÙØ§ÙØ©)?$/.test(n.trim());
   if (!hasTilawaCtx && !barePlay) return null;
   const num = surahNumber(text);
-  if (!num) return 'اكتب اسم السورة بالظبط، وأنا أجيبلك التلاوة.';
+  if (!num) return 'Ø§ÙØªØ¨ Ø§Ø³Ù Ø§ÙØ³ÙØ±Ø© Ø¨Ø§ÙØ¸Ø¨Ø·Ø ÙØ£ÙØ§ Ø£Ø¬ÙØ¨ÙÙ Ø§ÙØªÙØ§ÙØ©.';
   const list = await recitersList();
   if (!list.length) return null;
-  const rec = pickReciter(list, text) || list.find((x) => /العفاسي|الحصري|المنشاوي|عبد الباسط|السديس/.test(x.name)) || list[0];
+  const rec = pickReciter(list, text) || list.find((x) => /Ø§ÙØ¹ÙØ§Ø³Ù|Ø§ÙØ­ØµØ±Ù|Ø§ÙÙÙØ´Ø§ÙÙ|Ø¹Ø¨Ø¯ Ø§ÙØ¨Ø§Ø³Ø·|Ø§ÙØ³Ø¯ÙØ³/.test(x.name)) || list[0];
   const url = rec.server + String(num).padStart(3, '0') + '.mp3';
   const head = await publicFetch(url, {method:'HEAD'}).catch(() => null);
-  if (!head || !head.ok) { console.log('[tilawa] audio missing ' + url); return 'مش لاقي تسجيل للسورة دي بصوت ' + rec.name + '. جرّب قارئ تاني.'; }
-  const okSend = chatId ? await sendAudioUrl(chatId, url, SURAHS[num - 1] + ' — ' + rec.name) : false;
+  if (!head || !head.ok) { console.log('[tilawa] audio missing ' + url); return 'ÙØ´ ÙØ§ÙÙ ØªØ³Ø¬ÙÙ ÙÙØ³ÙØ±Ø© Ø¯Ù Ø¨ØµÙØª ' + rec.name + '. Ø¬Ø±ÙØ¨ ÙØ§Ø±Ø¦ ØªØ§ÙÙ.'; }
+  const okSend = chatId ? await sendAudioUrl(chatId, url, SURAHS[num - 1] + ' â ' + rec.name) : false;
   await audit(chatId || 'tilawa', SURAHS[num - 1] + ' | ' + rec.name, 'tilawa', url + (okSend ? ' sent' : ' not sent'));
-  return 'تلاوة سورة ' + SURAHS[num - 1] + ' بصوت ' + rec.name + ' (' + rec.moshaf + ')' + (okSend ? '، باعتها لك فوق.' : '.') + '\n' + url;
+  return 'ØªÙØ§ÙØ© Ø³ÙØ±Ø© ' + SURAHS[num - 1] + ' Ø¨ØµÙØª ' + rec.name + ' (' + rec.moshaf + ')' + (okSend ? 'Ø Ø¨Ø§Ø¹ØªÙØ§ ÙÙ ÙÙÙ.' : '.') + '\n' + url;
 }
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
-// ===== مولّد PDF عربي (python + reportlab) =====
+// ===== ÙÙÙÙØ¯ PDF Ø¹Ø±Ø¨Ù (python + reportlab) =====
 const PDF_DIR = process.env.PDF_DIR || '/tmp/pdfout';
 const PDF_SCRIPT = process.env.PDF_SCRIPT || '/srv/app/pdf.py';
 const PYTHON_BIN = process.env.PYTHON_BIN || 'python3';
@@ -1526,7 +1526,7 @@ async function sendAudioUrl(chatId, url, caption) {
   return out.ok;
 }
 
-// ===== أذكار (حصن المسلم) =====
+// ===== Ø£Ø°ÙØ§Ø± (Ø­ØµÙ Ø§ÙÙØ³ÙÙ) =====
 let HISN = null;
 async function hisnDoors() {
   if (HISN) return HISN;
@@ -1535,22 +1535,22 @@ async function hisnDoors() {
   const raw = (await r.text()).replace(/^\uFEFF/, '');
   let j = {};
   try { j = JSON.parse(raw); } catch (e) { console.log('[adhkar] doors parse failed: ' + e.message); return []; }
-  HISN = (j['العربية'] || []).map((x) => ({ id: x.ID, title: x.TITLE, text: x.TEXT }));
+  HISN = (j['Ø§ÙØ¹Ø±Ø¨ÙØ©'] || []).map((x) => ({ id: x.ID, title: x.TITLE, text: x.TEXT }));
   console.log('[adhkar] doors cached: ' + HISN.length);
   return HISN;
 }
 async function adhkarReply(text) {
   const n = norm(text);
-  if (!/(اذكار|أذكار|ذكر|ورد|دعاء|ادعيه|أدعية|رقيه|رقية)/.test(n)) return null;
+  if (!/(Ø§Ø°ÙØ§Ø±|Ø£Ø°ÙØ§Ø±|Ø°ÙØ±|ÙØ±Ø¯|Ø¯Ø¹Ø§Ø¡|Ø§Ø¯Ø¹ÙÙ|Ø£Ø¯Ø¹ÙØ©|Ø±ÙÙÙ|Ø±ÙÙØ©)/.test(n)) return null;
   const doors = await hisnDoors();
   if (!doors.length) return null;
   let door = null;
-  if (/(صباح)/.test(n)) door = doors.find((d) => /صباح/.test(d.title));
-  else if (/(مساء|مسا)/.test(n)) door = doors.find((d) => /مساء/.test(d.title));
-  else if (/(نوم|انام)/.test(n)) door = doors.find((d) => /النوم/.test(d.title));
-  else if (/(رقيه|رقية|حسد|عين)/.test(n)) door = doors.find((d) => /الرقية|رقية/.test(d.title));
-  else if (/(هم|غم|كرب|ضيق)/.test(n)) door = doors.find((d) => /الهم|الكرب|الغم/.test(d.title));
-  if (!door) door = doors.find((d) => /دعاء/.test(d.title)) || doors[0];
+  if (/(ØµØ¨Ø§Ø­)/.test(n)) door = doors.find((d) => /ØµØ¨Ø§Ø­/.test(d.title));
+  else if (/(ÙØ³Ø§Ø¡|ÙØ³Ø§)/.test(n)) door = doors.find((d) => /ÙØ³Ø§Ø¡/.test(d.title));
+  else if (/(ÙÙÙ|Ø§ÙØ§Ù)/.test(n)) door = doors.find((d) => /Ø§ÙÙÙÙ/.test(d.title));
+  else if (/(Ø±ÙÙÙ|Ø±ÙÙØ©|Ø­Ø³Ø¯|Ø¹ÙÙ)/.test(n)) door = doors.find((d) => /Ø§ÙØ±ÙÙØ©|Ø±ÙÙØ©/.test(d.title));
+  else if (/(ÙÙ|ØºÙ|ÙØ±Ø¨|Ø¶ÙÙ)/.test(n)) door = doors.find((d) => /Ø§ÙÙÙ|Ø§ÙÙØ±Ø¨|Ø§ÙØºÙ/.test(d.title));
+  if (!door) door = doors.find((d) => /Ø¯Ø¹Ø§Ø¡/.test(d.title)) || doors[0];
   const r = await publicFetch(door.text);
   if (!r.ok) { console.log('[adhkar] door http ' + r.status); return null; }
   const rawDoor = (await r.text()).replace(/^\uFEFF/, '');
@@ -1560,29 +1560,29 @@ async function adhkarReply(text) {
   const items = arr.map((x) => ({ text: String(x.ARABIC_TEXT || x.TEXT || '').trim(), count: x.REPEAT || x.COUNT || '', ref: x.REFERENCE || '' })).filter((x) => x.text);
   if (!items.length) return null;
   const top = items.slice(0, 8);
-  const body = top.map((x, i) => (i + 1) + '. ' + x.text.replace(/\s+/g, ' ') + (x.count ? '\n   (التكرار: ' + x.count + ')' : '') + (x.ref ? '\n   [' + x.ref + ']' : '')).join('\n\n');
+  const body = top.map((x, i) => (i + 1) + '. ' + x.text.replace(/\s+/g, ' ') + (x.count ? '\n   (Ø§ÙØªÙØ±Ø§Ø±: ' + x.count + ')' : '') + (x.ref ? '\n   [' + x.ref + ']' : '')).join('\n\n');
   await audit('adhkar', door.title, 'adhkar', items.length + ' items, sent ' + top.length);
-  return door.title + ' (من حصن المسلم):\n\n' + body;
+  return door.title + ' (ÙÙ Ø­ØµÙ Ø§ÙÙØ³ÙÙ):\n\n' + body;
 }
 
-// ===== كتب (أرشيف الإنترنت + هنداوي) =====
+// ===== ÙØªØ¨ (Ø£Ø±Ø´ÙÙ Ø§ÙØ¥ÙØªØ±ÙØª + ÙÙØ¯Ø§ÙÙ) =====
 async function bookReply(text) {
   const n = norm(text);
   let soft = false;
-  if (!/(كتاب|كتب|مكتبه|مكتبة|رواية|روايه|pdf|بي دي اف)/.test(n)) {
-    // نمط «العنوان لـالمؤلف» زي «الأيام لطه حسين» — من غير كلمة كتاب
+  if (!/(ÙØªØ§Ø¨|ÙØªØ¨|ÙÙØªØ¨Ù|ÙÙØªØ¨Ø©|Ø±ÙØ§ÙØ©|Ø±ÙØ§ÙÙ|pdf|Ø¨Ù Ø¯Ù Ø§Ù)/.test(n)) {
+    // ÙÙØ· Â«Ø§ÙØ¹ÙÙØ§Ù ÙÙØ§ÙÙØ¤ÙÙÂ» Ø²Ù Â«Ø§ÙØ£ÙØ§Ù ÙØ·Ù Ø­Ø³ÙÙÂ» â ÙÙ ØºÙØ± ÙÙÙØ© ÙØªØ§Ø¨
     const t = String(text).trim();
     const words = t.split(/\s+/);
-    if (words.length < 2 || words.length > 5 || t.length > 45 || /[?؟!]/.test(t)) return null;
-    if (!words.some((w) => /^ال[\u0621-\u064A]{2,}$/.test(w))) return null;
-    if (!words.some((w) => /^ل[\u0621-\u064A]{2,}$/.test(w))) return null;
+    if (words.length < 2 || words.length > 5 || t.length > 45 || /[?Ø!]/.test(t)) return null;
+    if (!words.some((w) => /^Ø§Ù[\u0621-\u064A]{2,}$/.test(w))) return null;
+    if (!words.some((w) => /^Ù[\u0621-\u064A]{2,}$/.test(w))) return null;
     soft = true;
   }
-  const q = String(text).replace(/(^|\s)(عايز|عاوز|ابعتلي|هات|دورلي|دور لي|كتاب|كتب|مكتبه|مكتبة|رواية|روايه|pdf|بي دي اف|لينك|من فضلك|لو سمحت|يا)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
-  if (q.length < 2) return 'اكتب اسم الكتاب أو المؤلف اللي بتدور عليه.';
+  const q = String(text).replace(/(^|\s)(Ø¹Ø§ÙØ²|Ø¹Ø§ÙØ²|Ø§Ø¨Ø¹ØªÙÙ|ÙØ§Øª|Ø¯ÙØ±ÙÙ|Ø¯ÙØ± ÙÙ|ÙØªØ§Ø¨|ÙØªØ¨|ÙÙØªØ¨Ù|ÙÙØªØ¨Ø©|Ø±ÙØ§ÙØ©|Ø±ÙØ§ÙÙ|pdf|Ø¨Ù Ø¯Ù Ø§Ù|ÙÙÙÙ|ÙÙ ÙØ¶ÙÙ|ÙÙ Ø³ÙØ­Øª|ÙØ§)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+  if (q.length < 2) return 'Ø§ÙØªØ¨ Ø§Ø³Ù Ø§ÙÙØªØ§Ø¨ Ø£Ù Ø§ÙÙØ¤ÙÙ Ø§ÙÙÙ Ø¨ØªØ¯ÙØ± Ø¹ÙÙÙ.';
   const hits = [];
   try {
-    const terms = String(q).split(/\s+/).map((w) => (/^ال/.test(w) ? w : w.replace(/^(ل|ب|ك)(?=[\u0621-\u064A]{2,})/, ''))).filter((w) => w.length > 1);
+    const terms = String(q).split(/\s+/).map((w) => (/^Ø§Ù/.test(w) ? w : w.replace(/^(Ù|Ø¨|Ù)(?=[\u0621-\u064A]{2,})/, ''))).filter((w) => w.length > 1);
     const base = (terms.join(' ') || q);
     const u = 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent('title:(' + base + ') AND mediatype:texts') + '&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&fl%5B%5D=year&fl%5B%5D=language&rows=12&output=json';
     const r = await fetch(u, { headers: { 'User-Agent': 'RaqeemWhatsAppBot/1.0' } });
@@ -1617,10 +1617,10 @@ async function bookReply(text) {
       }
     } else console.log('[books] hindawi http ' + h.status);
   } catch (e) { console.log('[books] hindawi failed: ' + e.message); }
-  if (!hits.length) return soft ? null : 'مش لاقي كتاب بالاسم ده في أرشيف الإنترنت ولا هنداوي. جرّب اسم تاني أو اسم المؤلف.';
-  const lines = hits.slice(0, 5).map((x, i) => (i + 1) + '. ' + (x.title || '(بدون عنوان)') + (x.creator ? ' — ' + x.creator : '') + (x.year ? ' (' + x.year + ')' : '') + '\n   ' + x.url + '\n   ' + x.src);
+  if (!hits.length) return soft ? null : 'ÙØ´ ÙØ§ÙÙ ÙØªØ§Ø¨ Ø¨Ø§ÙØ§Ø³Ù Ø¯Ù ÙÙ Ø£Ø±Ø´ÙÙ Ø§ÙØ¥ÙØªØ±ÙØª ÙÙØ§ ÙÙØ¯Ø§ÙÙ. Ø¬Ø±ÙØ¨ Ø§Ø³Ù ØªØ§ÙÙ Ø£Ù Ø§Ø³Ù Ø§ÙÙØ¤ÙÙ.';
+  const lines = hits.slice(0, 5).map((x, i) => (i + 1) + '. ' + (x.title || '(Ø¨Ø¯ÙÙ Ø¹ÙÙØ§Ù)') + (x.creator ? ' â ' + x.creator : '') + (x.year ? ' (' + x.year + ')' : '') + '\n   ' + x.url + '\n   ' + x.src);
   await audit('books', q.slice(0, 80), 'books', hits.length + ' hits');
-  return 'لقيت ' + hits.length + ' نتيجة لـ«' + q + '»:\n\n' + lines.join('\n') + '\n\nهنداوي بيرفض الطلبات من السيرفر (403)، فأغلب النتايج من أرشيف الإنترنت.';
+  return 'ÙÙÙØª ' + hits.length + ' ÙØªÙØ¬Ø© ÙÙÂ«' + q + 'Â»:\n\n' + lines.join('\n') + '\n\nÙÙØ¯Ø§ÙÙ Ø¨ÙØ±ÙØ¶ Ø§ÙØ·ÙØ¨Ø§Øª ÙÙ Ø§ÙØ³ÙØ±ÙØ± (403)Ø ÙØ£ØºÙØ¨ Ø§ÙÙØªØ§ÙØ¬ ÙÙ Ø£Ø±Ø´ÙÙ Ø§ÙØ¥ÙØªØ±ÙØª.';
 }
 function mediaKind(p) {
   const t = String((p && p.type) || '').toLowerCase();
@@ -1634,26 +1634,26 @@ function mediaKind(p) {
   if (raw === 'document' || mt) return 'document';
   return '';
 }
-// v200: قرار الرد في مكان واحد — كل مسار (شات نفسه أو شات حد تاني) بيمر من هنا
-// كل خطوة متغلفة: لو أي حاجة وقعت، الرد الأصلي بيفضل زي ما هو ومفيش صمت
-// سعر الدولار في أكتر من سوق في رد واحد — نفس مصدر الأسعار اللحظية (open.er-api)
-const MARKET_CUR = [['مصر', 'EGP', 'جنيه'], ['السعوديه', 'SAR', 'ريال'], ['الامارات', 'AED', 'درهم'], ['الكويت', 'KWD', 'دينار'], ['قطر', 'QAR', 'ريال'], ['البحرين', 'BHD', 'دينار'], ['عمان', 'OMR', 'ريال'], ['الاردن', 'JOD', 'دينار'], ['تركيا', 'TRY', 'ليره']];
+// v200: ÙØ±Ø§Ø± Ø§ÙØ±Ø¯ ÙÙ ÙÙØ§Ù ÙØ§Ø­Ø¯ â ÙÙ ÙØ³Ø§Ø± (Ø´Ø§Øª ÙÙØ³Ù Ø£Ù Ø´Ø§Øª Ø­Ø¯ ØªØ§ÙÙ) Ø¨ÙÙØ± ÙÙ ÙÙØ§
+// ÙÙ Ø®Ø·ÙØ© ÙØªØºÙÙØ©: ÙÙ Ø£Ù Ø­Ø§Ø¬Ø© ÙÙØ¹ØªØ Ø§ÙØ±Ø¯ Ø§ÙØ£ØµÙÙ Ø¨ÙÙØ¶Ù Ø²Ù ÙØ§ ÙÙ ÙÙÙÙØ´ ØµÙØª
+// Ø³Ø¹Ø± Ø§ÙØ¯ÙÙØ§Ø± ÙÙ Ø£ÙØªØ± ÙÙ Ø³ÙÙ ÙÙ Ø±Ø¯ ÙØ§Ø­Ø¯ â ÙÙØ³ ÙØµØ¯Ø± Ø§ÙØ£Ø³Ø¹Ø§Ø± Ø§ÙÙØ­Ø¸ÙØ© (open.er-api)
+const MARKET_CUR = [['ÙØµØ±', 'EGP', 'Ø¬ÙÙÙ'], ['Ø§ÙØ³Ø¹ÙØ¯ÙÙ', 'SAR', 'Ø±ÙØ§Ù'], ['Ø§ÙØ§ÙØ§Ø±Ø§Øª', 'AED', 'Ø¯Ø±ÙÙ'], ['Ø§ÙÙÙÙØª', 'KWD', 'Ø¯ÙÙØ§Ø±'], ['ÙØ·Ø±', 'QAR', 'Ø±ÙØ§Ù'], ['Ø§ÙØ¨Ø­Ø±ÙÙ', 'BHD', 'Ø¯ÙÙØ§Ø±'], ['Ø¹ÙØ§Ù', 'OMR', 'Ø±ÙØ§Ù'], ['Ø§ÙØ§Ø±Ø¯Ù', 'JOD', 'Ø¯ÙÙØ§Ø±'], ['ØªØ±ÙÙØ§', 'TRY', 'ÙÙØ±Ù']];
 async function multiMarketPrice(text, cid) {
   const n = norm(text);
-  if (!/(دولار|dollar|usd)/.test(n)) return null;
+  if (!/(Ø¯ÙÙØ§Ø±|dollar|usd)/.test(n)) return null;
   const seen = new Set(); const picks = [];
   for (const m of MARKET_CUR) { if (n.includes(m[0]) && !seen.has(m[1])) { seen.add(m[1]); picks.push(m); } }
-  // v208: سوق متسمّى ومش عندنا — نقولها بدل ما نرد بسعر مصر
-  const OTHER_MKT = /(اليابان|الصين|المانيا|ألمانيا|فرنسا|بريطانيا|امريكا|أمريكا|كندا|الهند|باكستان|روسيا|البرازيل|المغرب|تونس|الجزائر|ليبيا|السودان)/;
-  if (!picks.length && OTHER_MKT.test(n)) { console.log('[price] unknown market asked'); return 'مش عندي سعر السوق ده دلوقتي. عندي مصر والسعودية والإمارات والكويت وقطر والبحرين وعمان والأردن وتركيا. قولي واحد منهم.'; }
+  // v208: Ø³ÙÙ ÙØªØ³ÙÙÙ ÙÙØ´ Ø¹ÙØ¯ÙØ§ â ÙÙÙÙÙØ§ Ø¨Ø¯Ù ÙØ§ ÙØ±Ø¯ Ø¨Ø³Ø¹Ø± ÙØµØ±
+  const OTHER_MKT = /(Ø§ÙÙØ§Ø¨Ø§Ù|Ø§ÙØµÙÙ|Ø§ÙÙØ§ÙÙØ§|Ø£ÙÙØ§ÙÙØ§|ÙØ±ÙØ³Ø§|Ø¨Ø±ÙØ·Ø§ÙÙØ§|Ø§ÙØ±ÙÙØ§|Ø£ÙØ±ÙÙØ§|ÙÙØ¯Ø§|Ø§ÙÙÙØ¯|Ø¨Ø§ÙØ³ØªØ§Ù|Ø±ÙØ³ÙØ§|Ø§ÙØ¨Ø±Ø§Ø²ÙÙ|Ø§ÙÙØºØ±Ø¨|ØªÙÙØ³|Ø§ÙØ¬Ø²Ø§Ø¦Ø±|ÙÙØ¨ÙØ§|Ø§ÙØ³ÙØ¯Ø§Ù)/;
+  if (!picks.length && OTHER_MKT.test(n)) { console.log('[price] unknown market asked'); return 'ÙØ´ Ø¹ÙØ¯Ù Ø³Ø¹Ø± Ø§ÙØ³ÙÙ Ø¯Ù Ø¯ÙÙÙØªÙ. Ø¹ÙØ¯Ù ÙØµØ± ÙØ§ÙØ³Ø¹ÙØ¯ÙØ© ÙØ§ÙØ¥ÙØ§Ø±Ø§Øª ÙØ§ÙÙÙÙØª ÙÙØ·Ø± ÙØ§ÙØ¨Ø­Ø±ÙÙ ÙØ¹ÙØ§Ù ÙØ§ÙØ£Ø±Ø¯Ù ÙØªØ±ÙÙØ§. ÙÙÙÙ ÙØ§Ø­Ø¯ ÙÙÙÙ.'; }
   if (picks.length < 2 && !(picks.length === 1 && picks[0][1] !== 'EGP')) return null;
   const j = await fetchJson('https://open.er-api.com/v6/latest/USD', 9000);
   const rates = j && j.rates;
   if (!rates) { console.log('[price] multi-market api failed'); return null; }
-  const lines = picks.map((m) => 'دولار في ' + m[0] + ': ' + fmtNum(rates[m[1]]) + ' ' + m[2]).filter((x) => x.indexOf('undefined') < 0);
+  const lines = picks.map((m) => 'Ø¯ÙÙØ§Ø± ÙÙ ' + m[0] + ': ' + fmtNum(rates[m[1]]) + ' ' + m[2]).filter((x) => x.indexOf('undefined') < 0);
   if (!lines.length) return null;
   console.log('[price] multi-market ' + picks.map((m) => m[1]).join(','));
-  return 'سعر الدولار دلوقتي (open.er-api):\n' + lines.join('\n');
+  return 'Ø³Ø¹Ø± Ø§ÙØ¯ÙÙØ§Ø± Ø¯ÙÙÙØªÙ (open.er-api):\n' + lines.join('\n');
 }
 async function ownerAnswer(chatId, text) {
   const t = String(text || '').trim();
@@ -1663,17 +1663,17 @@ async function ownerAnswer(chatId, text) {
   try { rem = parseReminder(t); } catch (e) { console.log('[answer] reminder parse failed: ' + e.message); }
   if (rem) {
     try { await ensureReminders(); await pool.query('insert into reminders (chat_id, text, due_at) values ($1,$2,$3)', [chatId, rem.what, new Date(Date.now() + rem.ms)]); } catch (e) { console.log('[answer] reminder save failed: ' + e.message); }
-    await audit(chatId, t.slice(0, 120), 'reminder', 'created «' + rem.what + '» in ' + Math.round(rem.ms / 60000) + ' min (unified)').catch(() => {});
+    await audit(chatId, t.slice(0, 120), 'reminder', 'created Â«' + rem.what + 'Â» in ' + Math.round(rem.ms / 60000) + ' min (unified)').catch(() => {});
     console.log('[answer] reminder created chat=' + chatId + ' in ' + Math.round(rem.ms / 60000) + 'min');
     return reminderAck(rem);
   }
-  // v215: «تحب أدور؟» بعدها «أيوه» — الوعد بيتنفّذ هنا، في نفس المسار اللي بيرد
+  // v215: Â«ØªØ­Ø¨ Ø£Ø¯ÙØ±ØÂ» Ø¨Ø¹Ø¯ÙØ§ Â«Ø£ÙÙÙÂ» â Ø§ÙÙØ¹Ø¯ Ø¨ÙØªÙÙÙØ° ÙÙØ§Ø ÙÙ ÙÙØ³ Ø§ÙÙØ³Ø§Ø± Ø§ÙÙÙ Ø¨ÙØ±Ø¯
   try {
     const ps = await getPendingSearch(chatId);
     const n0 = norm(t);
     const w0 = n0.split(' ').filter(Boolean);
     const yesish0 = SEARCH_YES.includes(n0) || (w0.length > 1 && w0.length <= 3 && w0.every((w) => SEARCH_YES.includes(w) || YES_WORDS.includes(w)));
-    const searchAsk0 = /^(?:(?:ايوه|أيوه|تمام|اكيد|أكيد|يلا|طب|طيب)\s+)?(?:دور|ابحث|بحث|ابحثلي)$/.test(n0);
+    const searchAsk0 = /^(?:(?:Ø§ÙÙÙ|Ø£ÙÙÙ|ØªÙØ§Ù|Ø§ÙÙØ¯|Ø£ÙÙØ¯|ÙÙØ§|Ø·Ø¨|Ø·ÙØ¨)\s+)?(?:Ø¯ÙØ±|Ø§Ø¨Ø­Ø«|Ø¨Ø­Ø«|Ø§Ø¨Ø­Ø«ÙÙ)$/.test(n0);
     if (ps && ps.question) {
       if (yesish0) {
         await clearPendingSearch(chatId);
@@ -1682,23 +1682,23 @@ async function ownerAnswer(chatId, text) {
         let body0 = '';
         try { body0 = await composeDraft(ps.question, true, chatId, { notify: false, approved: true }); } catch (e) { console.log('[offer] search failed: ' + e.message); }
         if (body0 && String(body0).trim()) { try { noteLive(chatId, ps.question); ctxSet(chatId, ps.question); } catch (e) {} return String(body0).slice(0, 2600); }
-        return 'معلش، البحث وقع دلوقتي. جرّب تسألني تاني وأنا أدور.';
+        return 'ÙØ¹ÙØ´Ø Ø§ÙØ¨Ø­Ø« ÙÙØ¹ Ø¯ÙÙÙØªÙ. Ø¬Ø±ÙØ¨ ØªØ³Ø£ÙÙÙ ØªØ§ÙÙ ÙØ£ÙØ§ Ø£Ø¯ÙØ±.';
       }
-      if (NO_WORDS.includes(n0)) { await clearPendingSearch(chatId); console.log('[offer] declined by ' + chatId); return 'تمام، مش هبحث.'; }
-      if (searchAsk0) { await clearPendingSearch(chatId); console.log('[offer] search asked with nothing armed chat=' + chatId); return 'أدور على إيه بالظبط؟ اكتبلي الموضوع وأنا أدور عليه وأجيبلك المصادر.'; }
+      if (NO_WORDS.includes(n0)) { await clearPendingSearch(chatId); console.log('[offer] declined by ' + chatId); return 'ØªÙØ§ÙØ ÙØ´ ÙØ¨Ø­Ø«.'; }
+      if (searchAsk0) { await clearPendingSearch(chatId); console.log('[offer] search asked with nothing armed chat=' + chatId); return 'Ø£Ø¯ÙØ± Ø¹ÙÙ Ø¥ÙÙ Ø¨Ø§ÙØ¸Ø¨Ø·Ø Ø§ÙØªØ¨ÙÙ Ø§ÙÙÙØ¶ÙØ¹ ÙØ£ÙØ§ Ø£Ø¯ÙØ± Ø¹ÙÙÙ ÙØ£Ø¬ÙØ¨ÙÙ Ø§ÙÙØµØ§Ø¯Ø±.'; }
       await clearPendingSearch(chatId);
       console.log('[offer] pending cleared, new message from ' + chatId);
     } else if (searchAsk0) {
       console.log('[offer] search asked with nothing armed chat=' + chatId);
-      return 'أدور على إيه بالظبط؟ اكتبلي الموضوع وأنا أدور عليه وأجيبلك المصادر.';
+      return 'Ø£Ø¯ÙØ± Ø¹ÙÙ Ø¥ÙÙ Ø¨Ø§ÙØ¸Ø¨Ø·Ø Ø§ÙØªØ¨ÙÙ Ø§ÙÙÙØ¶ÙØ¹ ÙØ£ÙØ§ Ø£Ø¯ÙØ± Ø¹ÙÙÙ ÙØ£Ø¬ÙØ¨ÙÙ Ø§ÙÙØµØ§Ø¯Ø±.';
     }
   } catch (e) { console.log('[offer] check failed: ' + e.message); }
-  // v217: نسخة من التبادل السابق قبل ما نسجّل السؤال الجديد — عشان الدمج ميكررش السؤال
+  // v217: ÙØ³Ø®Ø© ÙÙ Ø§ÙØªØ¨Ø§Ø¯Ù Ø§ÙØ³Ø§Ø¨Ù ÙØ¨Ù ÙØ§ ÙØ³Ø¬ÙÙ Ø§ÙØ³Ø¤Ø§Ù Ø§ÙØ¬Ø¯ÙØ¯ â Ø¹Ø´Ø§Ù Ø§ÙØ¯ÙØ¬ ÙÙÙØ±Ø±Ø´ Ø§ÙØ³Ø¤Ø§Ù
   let prevTurn = null;
   try { prevTurn = lastTurn(chatId); } catch (e) {}
   let q = t;
   try { noteUserQ(chatId, t); } catch (e) {}
-  // v212: المتابعة القصيرة بتتحل من آخر رد فعلًا، قبل ما دمج التوضيح ياخدها لموضوع أقدم
+  // v212: Ø§ÙÙØªØ§Ø¨Ø¹Ø© Ø§ÙÙØµÙØ±Ø© Ø¨ØªØªØ­Ù ÙÙ Ø¢Ø®Ø± Ø±Ø¯ ÙØ¹ÙÙØ§Ø ÙØ¨Ù ÙØ§ Ø¯ÙØ¬ Ø§ÙØªÙØ¶ÙØ­ ÙØ§Ø®Ø¯ÙØ§ ÙÙÙØ¶ÙØ¹ Ø£ÙØ¯Ù
   let followCtx = '';
   let followMerged = false;
   try {
@@ -1707,16 +1707,16 @@ async function ownerAnswer(chatId, text) {
     if (lt && isBareFollowUp(t)) {
       if (lt.kind === 'live' && lt.lq) { q = followMerge(lt.lq, t); followMerged = true; console.log('[follow] merged with last live question chat=' + chatId + ' | ' + String(q).slice(0, 60)); }
       if (lt && lt.kind === 'failed') followCtx = '';
-      else followCtx = '\n\nآخر تبادل في الشات ده: سؤاله كان «' + String(lt.q || '').slice(0, 200) + '» وردّك عليه كان «' + String(lt.a || '').slice(0, 400) + '». رسالته الجديدة متابعة قصيرة على الرد ده، مش على موضوع أقدم. جاوب على نفس الموضوع اللي في ردّك الأخير. ولو مش باين هو بيسأل عن إيه بالظبط، اسأله سؤال قصير واحد بس من غير ما تخمّن موضوع تاني.';
+      else followCtx = '\n\nØ¢Ø®Ø± ØªØ¨Ø§Ø¯Ù ÙÙ Ø§ÙØ´Ø§Øª Ø¯Ù: Ø³Ø¤Ø§ÙÙ ÙØ§Ù Â«' + String(lt.q || '').slice(0, 200) + 'Â» ÙØ±Ø¯ÙÙ Ø¹ÙÙÙ ÙØ§Ù Â«' + String(lt.a || '').slice(0, 400) + 'Â». Ø±Ø³Ø§ÙØªÙ Ø§ÙØ¬Ø¯ÙØ¯Ø© ÙØªØ§Ø¨Ø¹Ø© ÙØµÙØ±Ø© Ø¹ÙÙ Ø§ÙØ±Ø¯ Ø¯ÙØ ÙØ´ Ø¹ÙÙ ÙÙØ¶ÙØ¹ Ø£ÙØ¯Ù. Ø¬Ø§ÙØ¨ Ø¹ÙÙ ÙÙØ³ Ø§ÙÙÙØ¶ÙØ¹ Ø§ÙÙÙ ÙÙ Ø±Ø¯ÙÙ Ø§ÙØ£Ø®ÙØ±. ÙÙÙ ÙØ´ Ø¨Ø§ÙÙ ÙÙ Ø¨ÙØ³Ø£Ù Ø¹Ù Ø¥ÙÙ Ø¨Ø§ÙØ¸Ø¨Ø·Ø Ø§Ø³Ø£ÙÙ Ø³Ø¤Ø§Ù ÙØµÙØ± ÙØ§Ø­Ø¯ Ø¨Ø³ ÙÙ ØºÙØ± ÙØ§ ØªØ®ÙÙÙ ÙÙØ¶ÙØ¹ ØªØ§ÙÙ.';
       console.log('[follow] context attached chat=' + chatId + ' kind=' + (lt.kind || 'model'));
     }
   } catch (e) { console.log('[follow] failed: ' + e.message); }
   if (!followMerged) { try { const prev = ctxGet(chatId); if (prev && prev.subject && isClarification(q)) { q = applyClarification(prev.subject, q); console.log('[answer] clarification merged chat=' + chatId); } } catch (e) { console.log('[answer] ctx failed: ' + e.message); } }
-  // طلب كتابة أو رسالة طويلة فيها سؤال مدفون: مش سؤال بيانات حيّة، ومش هنختصر على أول كلمة
+  // Ø·ÙØ¨ ÙØªØ§Ø¨Ø© Ø£Ù Ø±Ø³Ø§ÙØ© Ø·ÙÙÙØ© ÙÙÙØ§ Ø³Ø¤Ø§Ù ÙØ¯ÙÙÙ: ÙØ´ Ø³Ø¤Ø§Ù Ø¨ÙØ§ÙØ§Øª Ø­ÙÙØ©Ø ÙÙØ´ ÙÙØ®ØªØµØ± Ø¹ÙÙ Ø£ÙÙ ÙÙÙØ©
   const nQ = norm(q);
-  const writingAsk = /(اكتب|اكتبلي|اكتب لي|صيغ|صياغه|حرر|حررلي|اعمل لي|اعمللي|جهز لي|جهزلي|الف لي)/.test(nQ);
+  const writingAsk = /(Ø§ÙØªØ¨|Ø§ÙØªØ¨ÙÙ|Ø§ÙØªØ¨ ÙÙ|ØµÙØº|ØµÙØ§ØºÙ|Ø­Ø±Ø±|Ø­Ø±Ø±ÙÙ|Ø§Ø¹ÙÙ ÙÙ|Ø§Ø¹ÙÙÙÙ|Ø¬ÙØ² ÙÙ|Ø¬ÙØ²ÙÙ|Ø§ÙÙ ÙÙ)/.test(nQ);
   const longMsg = String(q).length > 160;
-  // البيانات الحيّة قبل أي بحث: طقس/تاريخ/صلاة/هجري من مصدرها المباشر، مش من الموديل.
+  // Ø§ÙØ¨ÙØ§ÙØ§Øª Ø§ÙØ­ÙÙØ© ÙØ¨Ù Ø£Ù Ø¨Ø­Ø«: Ø·ÙØ³/ØªØ§Ø±ÙØ®/ØµÙØ§Ø©/ÙØ¬Ø±Ù ÙÙ ÙØµØ¯Ø±ÙØ§ Ø§ÙÙØ¨Ø§Ø´Ø±Ø ÙØ´ ÙÙ Ø§ÙÙÙØ¯ÙÙ.
   try {
     if (writingAsk || longMsg) { console.log('[answer] live-data skipped writingAsk=' + writingAsk + ' long=' + longMsg); }
     else {
@@ -1733,14 +1733,14 @@ async function ownerAnswer(chatId, text) {
       }
     }
   } catch (e) { console.log('[answer] live-data failed: ' + e.message); }
-  // سعر/صرف/ذهب/عملة رقمية: نفس واجهة الأسعار اللحظية اللي المسار القديم بيستخدمها، قبل أي بحث
+  // Ø³Ø¹Ø±/ØµØ±Ù/Ø°ÙØ¨/Ø¹ÙÙØ© Ø±ÙÙÙØ©: ÙÙØ³ ÙØ§Ø¬ÙØ© Ø§ÙØ£Ø³Ø¹Ø§Ø± Ø§ÙÙØ­Ø¸ÙØ© Ø§ÙÙÙ Ø§ÙÙØ³Ø§Ø± Ø§ÙÙØ¯ÙÙ Ø¨ÙØ³ØªØ®Ø¯ÙÙØ§Ø ÙØ¨Ù Ø£Ù Ø¨Ø­Ø«
   try {
-    const cmpQ = /(قارن|مقارنة|الفرق بين|أفضل|افضل|أيهما|ايهما|\bvs\b)/.test(nQ);
-    const pastQ = /(امبارح|امس|الاسبوع اللي فات|الشهر اللي فات|السنه اللي فاتت|العام الماضي|كان بكام|كانت بكام|كان بكام)/.test(nQ);
+    const cmpQ = /(ÙØ§Ø±Ù|ÙÙØ§Ø±ÙØ©|Ø§ÙÙØ±Ù Ø¨ÙÙ|Ø£ÙØ¶Ù|Ø§ÙØ¶Ù|Ø£ÙÙÙØ§|Ø§ÙÙÙØ§|\bvs\b)/.test(nQ);
+    const pastQ = /(Ø§ÙØ¨Ø§Ø±Ø­|Ø§ÙØ³|Ø§ÙØ§Ø³Ø¨ÙØ¹ Ø§ÙÙÙ ÙØ§Øª|Ø§ÙØ´ÙØ± Ø§ÙÙÙ ÙØ§Øª|Ø§ÙØ³ÙÙ Ø§ÙÙÙ ÙØ§ØªØª|Ø§ÙØ¹Ø§Ù Ø§ÙÙØ§Ø¶Ù|ÙØ§Ù Ø¨ÙØ§Ù|ÙØ§ÙØª Ø¨ÙØ§Ù|ÙØ§Ù Ø¨ÙØ§Ù)/.test(nQ);
     if (!writingAsk && !cmpQ && looksLikePriceQuestion(q)) {
       if (pastQ) {
         console.log('[answer] historical price asked, no archive source chat=' + chatId);
-        return 'الأسعار اللي عندي لحظية، يعني سعر دلوقتي بس. مش عندي سعر امبارح من نفس المصدر، ومش هخمّن رقم. لو تحب أقولك سعر النهارده قولي.';
+        return 'Ø§ÙØ£Ø³Ø¹Ø§Ø± Ø§ÙÙÙ Ø¹ÙØ¯Ù ÙØ­Ø¸ÙØ©Ø ÙØ¹ÙÙ Ø³Ø¹Ø± Ø¯ÙÙÙØªÙ Ø¨Ø³. ÙØ´ Ø¹ÙØ¯Ù Ø³Ø¹Ø± Ø§ÙØ¨Ø§Ø±Ø­ ÙÙ ÙÙØ³ Ø§ÙÙØµØ¯Ø±Ø ÙÙØ´ ÙØ®ÙÙÙ Ø±ÙÙ. ÙÙ ØªØ­Ø¨ Ø£ÙÙÙÙ Ø³Ø¹Ø± Ø§ÙÙÙØ§Ø±Ø¯Ù ÙÙÙÙ.';
       }
       const mmAns = await multiMarketPrice(q, chatId);
       if (mmAns) { try { noteLive(chatId, q); ctxSet(chatId, q); } catch (e) {} console.log('[answer] multi-market price answered chat=' + chatId); return String(mmAns).slice(0, 2600); }
@@ -1749,18 +1749,18 @@ async function ownerAnswer(chatId, text) {
       console.log('[answer] live price unavailable -> search chat=' + chatId);
     }
   } catch (e) { console.log('[answer] live price failed: ' + e.message); }
-  // v226: «تقرير عن ...» -> بحث عميق وملف PDF في الشات
+  // v226: Â«ØªÙØ±ÙØ± Ø¹Ù ...Â» -> Ø¨Ø­Ø« Ø¹ÙÙÙ ÙÙÙÙ PDF ÙÙ Ø§ÙØ´Ø§Øª
   try {
     if (!writingAsk && isResearchAsk(q)) {
       const rTopic = researchTopic(q) || String(q);
       console.log('[research] report asked chat=' + chatId + ' topic=' + rTopic.slice(0, 60));
       const rr = await researchReport(rTopic, chatId);
-      if (!rr) { try { ctxSet(chatId, q); } catch (e) {} return 'الملف فوق ☝️'; }
+      if (!rr) { try { ctxSet(chatId, q); } catch (e) {} return 'Ø§ÙÙÙÙ ÙÙÙ âï¸'; }
       return String(rr).slice(0, 400);
     }
   } catch (e) { console.log('[research] path failed: ' + e.message); }
   let ans = '';
-  // v212: سؤال أخبار -> مسار الأخبار المخصص (بيستنى المصادر ويرجّعها معاها)
+  // v212: Ø³Ø¤Ø§Ù Ø£Ø®Ø¨Ø§Ø± -> ÙØ³Ø§Ø± Ø§ÙØ£Ø®Ø¨Ø§Ø± Ø§ÙÙØ®ØµØµ (Ø¨ÙØ³ØªÙÙ Ø§ÙÙØµØ§Ø¯Ø± ÙÙØ±Ø¬ÙØ¹ÙØ§ ÙØ¹Ø§ÙØ§)
   try {
     if (!writingAsk && looksLikeNewsQ(q)) {
       const nr = await newsReply(q, chatId);
@@ -1788,30 +1788,30 @@ async function handleMessage(p) {
     if (mk === 'image' && (await getSettings()).feat_ocr === '1') {
       const m=await fetchMediaBuffer(p,MAX_OCR_BYTES);
       if(m) result=await readRasterText(m.buf);
-      if (result) result='نص مقروء من الصورة محليًا (مش وصف للمشهد، وممكن تكون فيه أخطاء):\n'+result;
-      else result='مقدرتش أقرأ نص واضح. جرّب لقطة أوضح بصيغة JPG أو PNG أقل من 4 ميجا.';
+      if (result) result='ÙØµ ÙÙØ±ÙØ¡ ÙÙ Ø§ÙØµÙØ±Ø© ÙØ­ÙÙÙØ§ (ÙØ´ ÙØµÙ ÙÙÙØ´ÙØ¯Ø ÙÙÙÙÙ ØªÙÙÙ ÙÙÙ Ø£Ø®Ø·Ø§Ø¡):\n'+result;
+      else result='ÙÙØ¯Ø±ØªØ´ Ø£ÙØ±Ø£ ÙØµ ÙØ§Ø¶Ø­. Ø¬Ø±ÙØ¨ ÙÙØ·Ø© Ø£ÙØ¶Ø­ Ø¨ØµÙØºØ© JPG Ø£Ù PNG Ø£ÙÙ ÙÙ 4 ÙÙØ¬Ø§.';
     } else if ((mk === 'voice' || mk === 'video') && !GEMINI_KEY) {
-      result='تفريغ الصوت وفهم الفيديو متوقفين مؤقتًا.';
+      result='ØªÙØ±ÙØº Ø§ÙØµÙØª ÙÙÙÙ Ø§ÙÙÙØ¯ÙÙ ÙØªÙÙÙÙÙ ÙØ¤ÙØªÙØ§.';
     } else if (mk === 'voice') {
-      const t=await transcribeVoice(p); if(t) result='نص الفويس:\n'+t;
+      const t=await transcribeVoice(p); if(t) result='ÙØµ Ø§ÙÙÙÙØ³:\n'+t;
     } else if (mk === 'video') {
-      const m=await fetchMediaBuffer(p); const t=m ? await visionOn(m.buf,m.type,'لخّص الفيديو واكتب اللي واضح بس.') : null;
-      if(t) result='ملخص الفيديو:\n'+t;
+      const m=await fetchMediaBuffer(p); const t=m ? await visionOn(m.buf,m.type,'ÙØ®ÙØµ Ø§ÙÙÙØ¯ÙÙ ÙØ§ÙØªØ¨ Ø§ÙÙÙ ÙØ§Ø¶Ø­ Ø¨Ø³.') : null;
+      if(t) result='ÙÙØ®Øµ Ø§ÙÙÙØ¯ÙÙ:\n'+t;
     } else if (mk === 'sticker') {
       const m=await fetchMediaBuffer(p);
       if (m) {
         const r=await saveSticker(m.buf, m.type, { source: 'self-chat' });
-        result = r.added ? '✅ حفظت الاستيكر (' + (r.kind === 'animated' ? 'متحرك' : 'ثابت') + '). عندك في المكتبة ' + (await stickerCount()) + ' استيكر.' : 'الاستيكر ده محفوظ قبل كده، مش هكرره.';
-      } else result='مقدرتش أنزّل الاستيكر ده.';
+        result = r.added ? 'â Ø­ÙØ¸Øª Ø§ÙØ§Ø³ØªÙÙØ± (' + (r.kind === 'animated' ? 'ÙØªØ­Ø±Ù' : 'Ø«Ø§Ø¨Øª') + '). Ø¹ÙØ¯Ù ÙÙ Ø§ÙÙÙØªØ¨Ø© ' + (await stickerCount()) + ' Ø§Ø³ØªÙÙØ±.' : 'Ø§ÙØ§Ø³ØªÙÙØ± Ø¯Ù ÙØ­ÙÙØ¸ ÙØ¨Ù ÙØ¯ÙØ ÙØ´ ÙÙØ±Ø±Ù.';
+      } else result='ÙÙØ¯Ø±ØªØ´ Ø£ÙØ²ÙÙ Ø§ÙØ§Ø³ØªÙÙØ± Ø¯Ù.';
     }
-    if (!result && p.body) result = 'محتوى المرفق: ' + String(p.body).slice(0, 3500);
+    if (!result && p.body) result = 'ÙØ­ØªÙÙ Ø§ÙÙØ±ÙÙ: ' + String(p.body).slice(0, 3500);
     if(result) await send(p.from, result.slice(0,3500));
     return;
   }
   const chatId = p.from, textRaw = (p.body || '').trim(), waId = p.id, fromMe = p.fromMe === true, source = p.source;
   const text = stripCallWord(textRaw);
   if (!chatId || !waId) return;
-  // v210: بنسجّل الوارد في audit_log قبل أي معالجة — عشان أي رسالة ماتردّ عليها (التطبيق وقف) تتلقط أول ما يرجع
+  // v210: Ø¨ÙØ³Ø¬ÙÙ Ø§ÙÙØ§Ø±Ø¯ ÙÙ audit_log ÙØ¨Ù Ø£Ù ÙØ¹Ø§ÙØ¬Ø© â Ø¹Ø´Ø§Ù Ø£Ù Ø±Ø³Ø§ÙØ© ÙØ§ØªØ±Ø¯Ù Ø¹ÙÙÙØ§ (Ø§ÙØªØ·Ø¨ÙÙ ÙÙÙ) ØªØªÙÙØ· Ø£ÙÙ ÙØ§ ÙØ±Ø¬Ø¹
   if (!fromMe && text && !String(chatId).endsWith('@g.us')) await audit(chatId, String(text).slice(0, 3000), 'inbound', 'inbound received').catch(() => {});
   if (!fromMe && blockedChat(chatId)) { console.log('[blocked] inbound from blocklisted number ignored: ' + chatId); return; }
   if (!(await seen(waId))) return;
@@ -1821,7 +1821,7 @@ async function handleMessage(p) {
     if (CS.call_only === '1') {
       const nT = norm(text);
       const words = String(CS.call_words || '').split(/[,\s]+/).filter((w) => w.length > 2).map((w) => norm(w));
-      const called = words.some((w) => nT.includes(w)) || /ميسر/.test(nT);
+      const called = words.some((w) => nT.includes(w)) || /ÙÙØ³Ø±/.test(nT);
       if (!called) { console.log('[call] silent (no call word) chat=' + chatId); return; }
       console.log('[call] called in chat=' + chatId);
     }
@@ -1832,7 +1832,7 @@ async function handleMessage(p) {
   const isSelf = fromMe && OWN_IDS.has(chatId) && plainTextEvent;
 
   if (fromMe && !isSelf && OWN_IDS.has(chatId)) {
-    if (text) await cmdSay(chatId, 'محتوى المرفق: ' + text.slice(0, 3500));
+    if (text) await cmdSay(chatId, 'ÙØ­ØªÙÙ Ø§ÙÙØ±ÙÙ: ' + text.slice(0, 3500));
     return;
   }
   if (fromMe && !isSelf) {
@@ -1846,7 +1846,7 @@ async function handleMessage(p) {
       if (text) await audit(chatId, text, 'from_me', 'his own message in this chat').catch(() => {});
       if (dsm) {
         await setChatSwitch(chatId, false).catch(() => {});
-        await sendInChat(chatId, 'تمام، وقفت هنا. ناديني بـ«ليث» لما تحتاجني.');
+        await sendInChat(chatId, 'ØªÙØ§ÙØ ÙÙÙØª ÙÙØ§. ÙØ§Ø¯ÙÙÙ Ø¨ÙÂ«ÙÙØ«Â» ÙÙØ§ ØªØ­ØªØ§Ø¬ÙÙ.');
         await audit(chatId, text.slice(0, 120), 'switch_off', 'dismiss word with the name').catch(() => {});
         console.log('[switch] off in ' + chatId);
       } else {
@@ -1857,7 +1857,7 @@ async function handleMessage(p) {
         }
         const afterName = String(stripCallWord(text) || '').trim();
         if (smn && !afterName) {
-          await sendInChat(chatId, 'أنا معاك هنا. اسأل وأنا أرد.');
+          await sendInChat(chatId, 'Ø£ÙØ§ ÙØ¹Ø§Ù ÙÙØ§. Ø§Ø³Ø£Ù ÙØ£ÙØ§ Ø£Ø±Ø¯.');
         } else if (await isChatOn(chatId)) {
           try {
             let q0 = afterName;
@@ -1868,8 +1868,8 @@ async function handleMessage(p) {
               const rem0 = parseReminder(q0);
               if (rem0) {
                 try { await ensureReminders(); await pool.query('insert into reminders (chat_id, text, due_at) values ($1,$2,$3)', [chatId, rem0.what, new Date(Date.now() + rem0.ms)]); } catch (e) { console.log('[remind] save failed: ' + e.message); }
-                await sendInChat(chatId, rem0.ack || 'تمام، هفكّرك.');
-                await audit(chatId, q0.slice(0, 120), 'reminder', 'created «' + rem0.what + '» in ' + Math.round(rem0.ms / 60000) + ' min').catch(() => {});
+                await sendInChat(chatId, rem0.ack || 'ØªÙØ§ÙØ ÙÙÙÙØ±Ù.');
+                await audit(chatId, q0.slice(0, 120), 'reminder', 'created Â«' + rem0.what + 'Â» in ' + Math.round(rem0.ms / 60000) + ' min').catch(() => {});
                 console.log('[remind] created from on-chat chat=' + chatId + ' in ' + Math.round(rem0.ms / 60000) + 'min');
                 return;
               }
@@ -1892,7 +1892,7 @@ async function handleMessage(p) {
     if (quietGap > WINDOW_MS && (await getSetting('mode', 'collect')) === 'collect') {
       try {
         const dg = await digest();
-        if (!/^مفيش رسايل جديدة/.test(dg)) await send(selfChatId(), dg);
+        if (!/^ÙÙÙØ´ Ø±Ø³Ø§ÙÙ Ø¬Ø¯ÙØ¯Ø©/.test(dg)) await send(selfChatId(), dg);
         console.log('[collect] digest sent on his return (' + Math.round(quietGap / 60000) + 'm quiet)');
       } catch (e) { console.log('[collect] digest error: ' + e.message); }
     }
@@ -1923,8 +1923,8 @@ async function handleMessage(p) {
     if (mw) {
       const st = await applyMaster(mw === 'on');
       await cmdSay(chatId, mw === 'on'
-        ? '✅ شغلت كل حاجة.\n\n• الرد التلقائي: شغال\n• الغطا للغرباء: شغال بالنص المحفوظ بس\n• الإشعار هنا: قبل أي رد\n• المجموعات: مقفولة لحد ما تفعّل مجموعة بنفسها\n• الإرسال لرقم معين في وقت معين: لسه محتاج موافقتك كل مرة («أيوه»)\n\nتقفلها بـ«وقف».'
-        : '⛔ وقفت كل حاجة.\n\nصفر إرسال لأي حد، مفيش رد تلقائي، ومفيش غطا. شاتك انت شغال عادي. ترجعها بـ«شغل».');
+        ? 'â Ø´ØºÙØª ÙÙ Ø­Ø§Ø¬Ø©.\n\nâ¢ Ø§ÙØ±Ø¯ Ø§ÙØªÙÙØ§Ø¦Ù: Ø´ØºØ§Ù\nâ¢ Ø§ÙØºØ·Ø§ ÙÙØºØ±Ø¨Ø§Ø¡: Ø´ØºØ§Ù Ø¨Ø§ÙÙØµ Ø§ÙÙØ­ÙÙØ¸ Ø¨Ø³\nâ¢ Ø§ÙØ¥Ø´Ø¹Ø§Ø± ÙÙØ§: ÙØ¨Ù Ø£Ù Ø±Ø¯\nâ¢ Ø§ÙÙØ¬ÙÙØ¹Ø§Øª: ÙÙÙÙÙØ© ÙØ­Ø¯ ÙØ§ ØªÙØ¹ÙÙ ÙØ¬ÙÙØ¹Ø© Ø¨ÙÙØ³ÙØ§\nâ¢ Ø§ÙØ¥Ø±Ø³Ø§Ù ÙØ±ÙÙ ÙØ¹ÙÙ ÙÙ ÙÙØª ÙØ¹ÙÙ: ÙØ³Ù ÙØ­ØªØ§Ø¬ ÙÙØ§ÙÙØªÙ ÙÙ ÙØ±Ø© (Â«Ø£ÙÙÙÂ»)\n\nØªÙÙÙÙØ§ Ø¨ÙÂ«ÙÙÙÂ».'
+        : 'â ÙÙÙØª ÙÙ Ø­Ø§Ø¬Ø©.\n\nØµÙØ± Ø¥Ø±Ø³Ø§Ù ÙØ£Ù Ø­Ø¯Ø ÙÙÙØ´ Ø±Ø¯ ØªÙÙØ§Ø¦ÙØ ÙÙÙÙØ´ ØºØ·Ø§. Ø´Ø§ØªÙ Ø§ÙØª Ø´ØºØ§Ù Ø¹Ø§Ø¯Ù. ØªØ±Ø¬Ø¹ÙØ§ Ø¨ÙÂ«Ø´ØºÙÂ».');
       return;
     }
     const rep0 = await returnReport(false);
@@ -1947,50 +1947,50 @@ async function handleMessage(p) {
           const g = cands[idx - 1];
           await pool.query('update wa_groups set opted_in=1, updated_at=now() where group_id=$1', [g.wa_id]);
           await clearPending(chatId);
-          await cmdSay(chatId, 'تمام، هرد في مجموعة «' + g.name + '».');
+          await cmdSay(chatId, 'ØªÙØ§ÙØ ÙØ±Ø¯ ÙÙ ÙØ¬ÙÙØ¹Ø© Â«' + g.name + 'Â».');
           console.log('[group] opted in via choose: ' + g.wa_id);
           return;
         }
-        await cmdSay(chatId, 'اختار رقم من 1 لـ' + cands.length + '.');
+        await cmdSay(chatId, 'Ø§Ø®ØªØ§Ø± Ø±ÙÙ ÙÙ 1 ÙÙ' + cands.length + '.');
         return;
       }
       if (pend.stage !== 'groupchoose' && YES_WORDS.includes(n)) { await cmdSay(chatId, await confirmSend(chatId)); return; }
-      if (pend.stage !== 'groupchoose' && NO_WORDS.includes(n)) { await clearPending(chatId); await cmdSay(chatId, 'لغيت الإرسال.'); return; }
+      if (pend.stage !== 'groupchoose' && NO_WORDS.includes(n)) { await clearPending(chatId); await cmdSay(chatId, 'ÙØºÙØª Ø§ÙØ¥Ø±Ø³Ø§Ù.'); return; }
       if (pend.stage === 'choose' && /^[\d\s]+$/.test(text.trim())) {
         const r = await chooseCandidate(chatId, text);
         if (r) { await cmdSay(chatId, r); return; }
       }
     }
-    // موافقة/رفض على استئذان البحث
+    // ÙÙØ§ÙÙØ©/Ø±ÙØ¶ Ø¹ÙÙ Ø§Ø³ØªØ¦Ø°Ø§Ù Ø§ÙØ¨Ø­Ø«
     {
       const st = await searchTurn(chatId, text, { notify: true });
       if (st.state === 'searched') { await cmdSay(chatId, st.body || CANNOT_ANSWER); return; }
       if (st.state === 'declined') { await cmdSay(chatId, st.body); return; }
     }
-    if (/^(شيل الوقف|الغاء الوقف|إلغاء الوقف|شغل تاني)$/.test(norm(text))) {
+    if (/^(Ø´ÙÙ Ø§ÙÙÙÙ|Ø§ÙØºØ§Ø¡ Ø§ÙÙÙÙ|Ø¥ÙØºØ§Ø¡ Ø§ÙÙÙÙ|Ø´ØºÙ ØªØ§ÙÙ)$/.test(norm(text))) {
       watchdogTripped = null;
       await setSetting('watchdog', '');
       await setSetting('paused', '0');
-      await cmdSay(chatId, 'شلت الوقف. رجعت شغال.');
+      await cmdSay(chatId, 'Ø´ÙØª Ø§ÙÙÙÙ. Ø±Ø¬Ø¹Øª Ø´ØºØ§Ù.');
       return;
     }
-    // وضع فوري: أوامر التفعيل/الإلغاء
+    // ÙØ¶Ø¹ ÙÙØ±Ù: Ø£ÙØ§ÙØ± Ø§ÙØªÙØ¹ÙÙ/Ø§ÙØ¥ÙØºØ§Ø¡
     const nInst = norm(text).trim();
-    const instOn = /^(?:شغل|فعّل|فعل)\s*(?:الآن|الان|حالا|حالاً|بسرعة|فورا|فوراً|دلوقتي)$/.test(nInst);
-    const instOff = /^(?:رجع الانتظار|شغل عادي|الغاء الوضع الفوري|إلغاء الوضع الفوري|وقف الوضع الفوري|شغل بالراحة)$/.test(nInst);
+    const instOn = /^(?:Ø´ØºÙ|ÙØ¹ÙÙ|ÙØ¹Ù)\s*(?:Ø§ÙØ¢Ù|Ø§ÙØ§Ù|Ø­Ø§ÙØ§|Ø­Ø§ÙØ§Ù|Ø¨Ø³Ø±Ø¹Ø©|ÙÙØ±Ø§|ÙÙØ±Ø§Ù|Ø¯ÙÙÙØªÙ)$/.test(nInst);
+    const instOff = /^(?:Ø±Ø¬Ø¹ Ø§ÙØ§ÙØªØ¸Ø§Ø±|Ø´ØºÙ Ø¹Ø§Ø¯Ù|Ø§ÙØºØ§Ø¡ Ø§ÙÙØ¶Ø¹ Ø§ÙÙÙØ±Ù|Ø¥ÙØºØ§Ø¡ Ø§ÙÙØ¶Ø¹ Ø§ÙÙÙØ±Ù|ÙÙÙ Ø§ÙÙØ¶Ø¹ Ø§ÙÙÙØ±Ù|Ø´ØºÙ Ø¨Ø§ÙØ±Ø§Ø­Ø©)$/.test(nInst);
     if (instOn || instOff) {
       const val = instOn ? '1' : '0';
       await setSetting('instant', val);
       await audit(chatId, String(text).slice(0, 80), 'instant_mode', 'instant=' + val).catch(() => {});
-      await cmdSay(chatId, instOn ? 'تمام، الوضع الفوري شغال: أي رسالة بتتنفذ على طول من غير انتظار.' : 'رجعنا للوضع العادي: الغرباء بيستنوا ٨ دقايق، ورسايلك بتتنفذ فوراً.');
+      await cmdSay(chatId, instOn ? 'ØªÙØ§ÙØ Ø§ÙÙØ¶Ø¹ Ø§ÙÙÙØ±Ù Ø´ØºØ§Ù: Ø£Ù Ø±Ø³Ø§ÙØ© Ø¨ØªØªÙÙØ° Ø¹ÙÙ Ø·ÙÙ ÙÙ ØºÙØ± Ø§ÙØªØ¸Ø§Ø±.' : 'Ø±Ø¬Ø¹ÙØ§ ÙÙÙØ¶Ø¹ Ø§ÙØ¹Ø§Ø¯Ù: Ø§ÙØºØ±Ø¨Ø§Ø¡ Ø¨ÙØ³ØªÙÙØ§ Ù¨ Ø¯ÙØ§ÙÙØ ÙØ±Ø³Ø§ÙÙÙ Ø¨ØªØªÙÙØ° ÙÙØ±Ø§Ù.');
       console.log('[instant] mode=' + val);
       return;
     }
-    // v144: أسئلة عن رسايله وناسه بتتجاوب من السجل المحلي — مش بحث
+    // v144: Ø£Ø³Ø¦ÙØ© Ø¹Ù Ø±Ø³Ø§ÙÙÙ ÙÙØ§Ø³Ù Ø¨ØªØªØ¬Ø§ÙØ¨ ÙÙ Ø§ÙØ³Ø¬Ù Ø§ÙÙØ­ÙÙ â ÙØ´ Ø¨Ø­Ø«
     if (isInboxQ(text)) { await cmdSay(chatId, await inboxReply()); return; }
     if ((await getSetting('mode', 'collect')) === 'collect') {
       const nd = norm(text);
-      if (/^(ملخص|الملخص|ملخص الرسايل|ايه اللي فات|إيه اللي فات|مين كتب|اللي فات)$/.test(nd)) {
+      if (/^(ÙÙØ®Øµ|Ø§ÙÙÙØ®Øµ|ÙÙØ®Øµ Ø§ÙØ±Ø³Ø§ÙÙ|Ø§ÙÙ Ø§ÙÙÙ ÙØ§Øª|Ø¥ÙÙ Ø§ÙÙÙ ÙØ§Øª|ÙÙÙ ÙØªØ¨|Ø§ÙÙÙ ÙØ§Øª)$/.test(nd)) {
         await cmdSay(chatId, await digest());
         return;
       }
@@ -2001,13 +2001,13 @@ async function handleMessage(p) {
         await setSetting('group_confirm', '0');
         await setSetting('group_cover_all', '1');
         const n = (await allGroups()).length;
-        await cmdSay(chatId, 'تمام، شغلت الرد في كل المجموعات (' + n + ' مجموعة). لو عايز تقفله: «اقفل المجموعات».');
+        await cmdSay(chatId, 'ØªÙØ§ÙØ Ø´ØºÙØª Ø§ÙØ±Ø¯ ÙÙ ÙÙ Ø§ÙÙØ¬ÙÙØ¹Ø§Øª (' + n + ' ÙØ¬ÙÙØ¹Ø©). ÙÙ Ø¹Ø§ÙØ² ØªÙÙÙÙ: Â«Ø§ÙÙÙ Ø§ÙÙØ¬ÙÙØ¹Ø§ØªÂ».');
         console.log('[group] cover_all on, ' + n + ' groups');
         return;
       }
       if (NO_WORDS.includes(n0)) {
         await setSetting('group_confirm', '0');
-        await cmdSay(chatId, 'تمام، سيبتها زي ما هي. المجموعات مش شغالة.');
+        await cmdSay(chatId, 'ØªÙØ§ÙØ Ø³ÙØ¨ØªÙØ§ Ø²Ù ÙØ§ ÙÙ. Ø§ÙÙØ¬ÙÙØ¹Ø§Øª ÙØ´ Ø´ØºØ§ÙØ©.');
         return;
       }
     }
@@ -2025,21 +2025,21 @@ async function handleMessage(p) {
         const ok = await send(pd.chat_id, pd.draft_text, { approved: true });
         await pool.query("update drafts set status=$2 where id=$1", [pd.id, ok ? 'sent' : 'blocked']);
         if (ok) await pool.query('insert into cover_sent (chat_id, sent_at) values ($1, now()) on conflict (chat_id) do update set sent_at=now()', [pd.chat_id]);
-        await cmdSay(chatId, ok ? 'تمام، بعتّه.' : 'مقدرتش أبعته.');
+        await cmdSay(chatId, ok ? 'ØªÙØ§ÙØ Ø¨Ø¹ØªÙÙ.' : 'ÙÙØ¯Ø±ØªØ´ Ø£Ø¨Ø¹ØªÙ.');
         return;
       }
       if (NO_WORDS.includes(n2)) {
         await pool.query("update drafts set status='rejected' where id=$1", [pd.id]);
-        await cmdSay(chatId, 'تمام، مش هبعته.');
+        await cmdSay(chatId, 'ØªÙØ§ÙØ ÙØ´ ÙØ¨Ø¹ØªÙ.');
         return;
       }
       if (text.trim().length > 2) {
         await pool.query("update drafts set draft_text=$2 where id=$1", [pd.id, text.trim()]);
-        await cmdSay(chatId, 'هبعت النص ده:\n«' + text.trim() + '»\n\nأيوه؟');
+        await cmdSay(chatId, 'ÙØ¨Ø¹Øª Ø§ÙÙØµ Ø¯Ù:\nÂ«' + text.trim() + 'Â»\n\nØ£ÙÙÙØ');
         return;
       }
     }
-    // v213: موافقة على استئذان بحث معلّق — بننفذها هنا قبل أي مسار تاني
+    // v213: ÙÙØ§ÙÙØ© Ø¹ÙÙ Ø§Ø³ØªØ¦Ø°Ø§Ù Ø¨Ø­Ø« ÙØ¹ÙÙÙ â Ø¨ÙÙÙØ°ÙØ§ ÙÙØ§ ÙØ¨Ù Ø£Ù ÙØ³Ø§Ø± ØªØ§ÙÙ
     try {
       const ps0 = await getPendingSearch(chatId);
       if (ps0) {
@@ -2062,7 +2062,7 @@ async function handleMessage(p) {
       return;
     }
     if (cls.intent !== 'chat') {
-      await cmdSay(chatId, 'مش متأكد إنك قصدك أشغّل الرد عنك ولا لأ. لو أيوه اكتب «شغل الخدمة»، ولو قصدك تبطّله اكتب «اقفل الخدمة».');
+      await cmdSay(chatId, 'ÙØ´ ÙØªØ£ÙØ¯ Ø¥ÙÙ ÙØµØ¯Ù Ø£Ø´ØºÙÙ Ø§ÙØ±Ø¯ Ø¹ÙÙ ÙÙØ§ ÙØ£. ÙÙ Ø£ÙÙÙ Ø§ÙØªØ¨ Â«Ø´ØºÙ Ø§ÙØ®Ø¯ÙØ©Â»Ø ÙÙÙ ÙØµØ¯Ù ØªØ¨Ø·ÙÙÙ Ø§ÙØªØ¨ Â«Ø§ÙÙÙ Ø§ÙØ®Ø¯ÙØ©Â».');
       return;
     }
     if (!SELF_CHAT_ONLY) {
@@ -2070,27 +2070,27 @@ async function handleMessage(p) {
       await cmdSay(chatId, reply);
       return;
     }
-    // v199: التذكير من شات نفسه — قبل كده كان بيروح للموديل ومفيش صف بيتسجل
+    // v199: Ø§ÙØªØ°ÙÙØ± ÙÙ Ø´Ø§Øª ÙÙØ³Ù â ÙØ¨Ù ÙØ¯Ù ÙØ§Ù Ø¨ÙØ±ÙØ­ ÙÙÙÙØ¯ÙÙ ÙÙÙÙØ´ ØµÙ Ø¨ÙØªØ³Ø¬Ù
     const remSelf = parseReminder(text);
     if (remSelf) {
       try { await ensureReminders(); await pool.query('insert into reminders (chat_id, text, due_at) values ($1,$2,$3)', [chatId, remSelf.what, new Date(Date.now() + remSelf.ms)]); } catch (e) { console.log('[remind] save failed: ' + e.message); }
       const ackSelf = reminderAck(remSelf);
       await cmdSay(chatId, ackSelf);
-      await audit(chatId, String(text).slice(0, 120), 'reminder', 'created «' + remSelf.what + '» in ' + Math.round(remSelf.ms / 60000) + ' min (self chat)').catch(() => {});
+      await audit(chatId, String(text).slice(0, 120), 'reminder', 'created Â«' + remSelf.what + 'Â» in ' + Math.round(remSelf.ms / 60000) + ' min (self chat)').catch(() => {});
       console.log('[remind] created from self chat ' + chatId + ' in ' + Math.round(remSelf.ms / 60000) + 'min');
       return;
     }
-    // v145: تصنيف المسار قبل أي رد — بياناته أو سياق أو معلومة خارجية سريعة أو بحث بإذن
+    // v145: ØªØµÙÙÙ Ø§ÙÙØ³Ø§Ø± ÙØ¨Ù Ø£Ù Ø±Ø¯ â Ø¨ÙØ§ÙØ§ØªÙ Ø£Ù Ø³ÙØ§Ù Ø£Ù ÙØ¹ÙÙÙØ© Ø®Ø§Ø±Ø¬ÙØ© Ø³Ø±ÙØ¹Ø© Ø£Ù Ø¨Ø­Ø« Ø¨Ø¥Ø°Ù
     const route = await routeQuestion(text);
     console.log('[route] ' + route + ' | ' + String(text).slice(0, 60));
     if (route === 'context') { await cmdSay(chatId, await contextReply(chatId, text)); return; }
-    // v201: كل حاجة مش سياق بتمشي من مكان القرار الواحد — البحث والسعر والتوضيح والجاردات
+    // v201: ÙÙ Ø­Ø§Ø¬Ø© ÙØ´ Ø³ÙØ§Ù Ø¨ØªÙØ´Ù ÙÙ ÙÙØ§Ù Ø§ÙÙØ±Ø§Ø± Ø§ÙÙØ§Ø­Ø¯ â Ø§ÙØ¨Ø­Ø« ÙØ§ÙØ³Ø¹Ø± ÙØ§ÙØªÙØ¶ÙØ­ ÙØ§ÙØ¬Ø§Ø±Ø¯Ø§Øª
     const ansSelf = await ownerAnswer(chatId, text);
     await cmdSay(chatId, ansSelf || EMPTY_FALLBACK, ansSelf ? undefined : { guard: true });
     return;
   }
 
-  // رسالة داخلة من حد تاني (مش هو، مش جروب، مش قناة)
+  // Ø±Ø³Ø§ÙØ© Ø¯Ø§Ø®ÙØ© ÙÙ Ø­Ø¯ ØªØ§ÙÙ (ÙØ´ ÙÙØ ÙØ´ Ø¬Ø±ÙØ¨Ø ÙØ´ ÙÙØ§Ø©)
   if (OWN_IDS.has(chatId)) return;
   if (chatId.endsWith('@broadcast') || chatId.endsWith('@newsletter')) return;
   const kind = String(p.type || '');
@@ -2109,8 +2109,8 @@ async function handleMessage(p) {
           const remC = parseReminder(qC);
           if (remC) {
             try { await ensureReminders(); await pool.query('insert into reminders (chat_id, text, due_at) values ($1,$2,$3)', [chatId, remC.what, new Date(Date.now() + remC.ms)]); } catch (e) { console.log('[remind] save failed: ' + e.message); }
-            await sendInChat(chatId, remC.ack || 'تمام، هفكّرك.');
-            await audit(chatId, qC.slice(0, 120), 'reminder', 'created «' + remC.what + '» in ' + Math.round(remC.ms / 60000) + ' min').catch(() => {});
+            await sendInChat(chatId, remC.ack || 'ØªÙØ§ÙØ ÙÙÙÙØ±Ù.');
+            await audit(chatId, qC.slice(0, 120), 'reminder', 'created Â«' + remC.what + 'Â» in ' + Math.round(remC.ms / 60000) + ' min').catch(() => {});
             console.log('[remind] created from on-chat chat=' + chatId + ' in ' + Math.round(remC.ms / 60000) + 'min');
             return;
           }
@@ -2137,7 +2137,7 @@ async function handleMessage(p) {
   await schedule(chatId, text);
 }
 
-// مفاتيح الإرسال من المسارات الإدارية: مقفولة افتراضيًا. لازم admin_send=1 في الإعدادات.
+// ÙÙØ§ØªÙØ­ Ø§ÙØ¥Ø±Ø³Ø§Ù ÙÙ Ø§ÙÙØ³Ø§Ø±Ø§Øª Ø§ÙØ¥Ø¯Ø§Ø±ÙØ©: ÙÙÙÙÙØ© Ø§ÙØªØ±Ø§Ø¶ÙÙØ§. ÙØ§Ø²Ù admin_send=1 ÙÙ Ø§ÙØ¥Ø¹Ø¯Ø§Ø¯Ø§Øª.
 async function adminSendOn() { try { return (await getSetting('admin_send', '0')) === '1'; } catch (e) { return false; } }
 async function wahaJson(path) {
   const r = await fetch(WAHA + path, { headers: { 'X-Api-Key': WAHA_KEY } });
@@ -2164,24 +2164,24 @@ function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 async function adminPage() {
   const K = ADMIN_TOKEN ? '?k=' + encodeURIComponent(ADMIN_TOKEN) : '';
   const paused = (await getSetting('paused', '0')) === '1';
-  let wa = 'مش معروف';
-  try { const s = await wahaJson('/api/sessions/' + SESSION); wa = (s.body && (s.body.status || s.body.name)) || JSON.stringify(s.body).slice(0, 80); } catch (e) { wa = 'مش راد'; }
+  let wa = 'ÙØ´ ÙØ¹Ø±ÙÙ';
+  try { const s = await wahaJson('/api/sessions/' + SESSION); wa = (s.body && (s.body.status || s.body.name)) || JSON.stringify(s.body).slice(0, 80); } catch (e) { wa = 'ÙØ´ Ø±Ø§Ø¯'; }
   const rs = await rulesList();
   const styleRows = (await pool.query('select id, chat_id, kind, value from style_rules order by id desc limit 40')).rows;
   const conv = (await pool.query('select chat_id, max(created_at) as last, count(*) as n from messages group by chat_id order by last desc limit 15')).rows;
   const recent = (await pool.query('select chat_id, role, content, created_at from messages order by id desc limit 40')).rows;
-  return `<!doctype html><html dir="rtl"><meta charset="utf-8"><title>المساعد</title>
+  return `<!doctype html><html dir="rtl"><meta charset="utf-8"><title>Ø§ÙÙØ³Ø§Ø¹Ø¯</title>
 <body style="font-family:system-ui;max-width:900px;margin:20px auto">
-<h2>المساعد — لوحة بسيطة</h2>
-<p>الحالة: <b>${paused ? 'متوقف مؤقتًا' : 'شغّال'}</b> — واتساب: <b>${esc(wa)}</b></p>
-<p><a href="/qr${K}">صفحة ربط الجهاز (QR)</a></p>
-<form method="post" action="/admin/pause${K}"><button type="submit">${paused ? 'شغّل الردود' : 'وقّف الردود'}</button></form>
-<form method="post" action="/admin/clear-rules${K}" style="margin-top:8px"><button type="submit">امسح كل القواعد</button></form>
-<h3>القواعد (${rs.length})</h3><ul>${rs.map((r) => '<li>' + esc(r) + '</li>').join('') || '<li>مفيش</li>'}</ul>
-<h3>قواعد الأسلوب (${styleRows.length})</h3><ul>${styleRows.map((r) => '<li>' + esc(r.chat_id) + ' — ' + esc(r.kind) + ' = ' + esc(r.value) + ' <a href="/admin/style/del' + K + '&chat=' + encodeURIComponent(r.chat_id) + '&id=' + r.id + '">مسح</a></li>').join('') || '<li>مفيش</li>'}</ul>
-<h3>آخر المحادثات (${conv.length})</h3><ul>${conv.map((c) => '<li>' + esc(c.chat_id) + ' — ' + c.n + ' رسالة — ' + esc(c.last) + '</li>').join('') || '<li>مفيش</li>'}</ul>
-<h3>آخر الرسائل</h3><table border="1" cellpadding="4" style="width:100%;border-collapse:collapse">
-${recent.map((m) => '<tr><td style="white-space:nowrap">' + esc(m.created_at) + '</td><td style="white-space:nowrap">' + esc(m.chat_id) + '</td><td>' + (m.role === 'assistant' ? 'المساعد' : (m.role === 'stale' ? 'قديمة (متخطية)' : 'الشخص')) + '</td><td>' + esc(m.content) + '</td></tr>').join('')}
+<h2>Ø§ÙÙØ³Ø§Ø¹Ø¯ â ÙÙØ­Ø© Ø¨Ø³ÙØ·Ø©</h2>
+<p>Ø§ÙØ­Ø§ÙØ©: <b>${paused ? 'ÙØªÙÙÙ ÙØ¤ÙØªÙØ§' : 'Ø´ØºÙØ§Ù'}</b> â ÙØ§ØªØ³Ø§Ø¨: <b>${esc(wa)}</b></p>
+<p><a href="/qr${K}">ØµÙØ­Ø© Ø±Ø¨Ø· Ø§ÙØ¬ÙØ§Ø² (QR)</a></p>
+<form method="post" action="/admin/pause${K}"><button type="submit">${paused ? 'Ø´ØºÙÙ Ø§ÙØ±Ø¯ÙØ¯' : 'ÙÙÙÙ Ø§ÙØ±Ø¯ÙØ¯'}</button></form>
+<form method="post" action="/admin/clear-rules${K}" style="margin-top:8px"><button type="submit">Ø§ÙØ³Ø­ ÙÙ Ø§ÙÙÙØ§Ø¹Ø¯</button></form>
+<h3>Ø§ÙÙÙØ§Ø¹Ø¯ (${rs.length})</h3><ul>${rs.map((r) => '<li>' + esc(r) + '</li>').join('') || '<li>ÙÙÙØ´</li>'}</ul>
+<h3>ÙÙØ§Ø¹Ø¯ Ø§ÙØ£Ø³ÙÙØ¨ (${styleRows.length})</h3><ul>${styleRows.map((r) => '<li>' + esc(r.chat_id) + ' â ' + esc(r.kind) + ' = ' + esc(r.value) + ' <a href="/admin/style/del' + K + '&chat=' + encodeURIComponent(r.chat_id) + '&id=' + r.id + '">ÙØ³Ø­</a></li>').join('') || '<li>ÙÙÙØ´</li>'}</ul>
+<h3>Ø¢Ø®Ø± Ø§ÙÙØ­Ø§Ø¯Ø«Ø§Øª (${conv.length})</h3><ul>${conv.map((c) => '<li>' + esc(c.chat_id) + ' â ' + c.n + ' Ø±Ø³Ø§ÙØ© â ' + esc(c.last) + '</li>').join('') || '<li>ÙÙÙØ´</li>'}</ul>
+<h3>Ø¢Ø®Ø± Ø§ÙØ±Ø³Ø§Ø¦Ù</h3><table border="1" cellpadding="4" style="width:100%;border-collapse:collapse">
+${recent.map((m) => '<tr><td style="white-space:nowrap">' + esc(m.created_at) + '</td><td style="white-space:nowrap">' + esc(m.chat_id) + '</td><td>' + (m.role === 'assistant' ? 'Ø§ÙÙØ³Ø§Ø¹Ø¯' : (m.role === 'stale' ? 'ÙØ¯ÙÙØ© (ÙØªØ®Ø·ÙØ©)' : 'Ø§ÙØ´Ø®Øµ')) + '</td><td>' + esc(m.content) + '</td></tr>').join('')}
 </table></body></html>`;
 }
 
@@ -2214,7 +2214,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/qr') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      return res.end('<!doctype html><html dir="rtl"><meta charset="utf-8"><meta http-equiv="refresh" content="5"><body style="font-family:system-ui;text-align:center"><h3>امسح الكود من واتساب</h3><p>الإعدادات ← الأجهزة المرتبطة ← ربط جهاز</p><img src="/qr.png' + K + '&t=' + Date.now() + '" style="width:320px;height:320px"></body></html>');
+      return res.end('<!doctype html><html dir="rtl"><meta charset="utf-8"><meta http-equiv="refresh" content="5"><body style="font-family:system-ui;text-align:center"><h3>Ø§ÙØ³Ø­ Ø§ÙÙÙØ¯ ÙÙ ÙØ§ØªØ³Ø§Ø¨</h3><p>Ø§ÙØ¥Ø¹Ø¯Ø§Ø¯Ø§Øª â Ø§ÙØ£Ø¬ÙØ²Ø© Ø§ÙÙØ±ØªØ¨Ø·Ø© â Ø±Ø¨Ø· Ø¬ÙØ§Ø²</p><img src="/qr.png' + K + '&t=' + Date.now() + '" style="width:320px;height:320px"></body></html>');
     }
     if (req.method === 'GET' && url.pathname === '/status') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
@@ -2254,9 +2254,9 @@ const server = http.createServer(async (req, res) => {
       if (url.searchParams.get('demo') === '1') {
         const now = Date.now();
         const demoRows = [
-          { chat_id: '201012345678@c.us', chat_name: 'أحمد', incoming: 'ممكن نتقابل بكرة الساعة 6؟', at: new Date(now - 8 * 60000).toISOString() },
-          { chat_id: '201012345678@c.us', chat_name: 'أحمد', incoming: 'وفاضل معايا 2000 جنيه من الحساب', at: new Date(now - 5 * 60000).toISOString() },
-          { chat_id: '201098765432@c.us', chat_name: '', incoming: 'انت فين يا محمد', at: new Date(now - 2 * 60000).toISOString() },
+          { chat_id: '201012345678@c.us', chat_name: 'Ø£Ø­ÙØ¯', incoming: 'ÙÙÙÙ ÙØªÙØ§Ø¨Ù Ø¨ÙØ±Ø© Ø§ÙØ³Ø§Ø¹Ø© 6Ø', at: new Date(now - 8 * 60000).toISOString() },
+          { chat_id: '201012345678@c.us', chat_name: 'Ø£Ø­ÙØ¯', incoming: 'ÙÙØ§Ø¶Ù ÙØ¹Ø§ÙØ§ 2000 Ø¬ÙÙÙ ÙÙ Ø§ÙØ­Ø³Ø§Ø¨', at: new Date(now - 5 * 60000).toISOString() },
+          { chat_id: '201098765432@c.us', chat_name: '', incoming: 'Ø§ÙØª ÙÙÙ ÙØ§ ÙØ­ÙØ¯', at: new Date(now - 2 * 60000).toISOString() },
         ];
         const demoBody = await reportBody(demoRows, '');
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -2318,12 +2318,12 @@ const server = http.createServer(async (req, res) => {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       await ensurePeopleTable();
       if (url.searchParams.get('demo') === '1') {
-        await notePerson('201012345678@c.us', 'أحمد من الشغل');
-        await notePerson('201098765432@c.us', 'نور');
-        await notePerson('201012345678@c.us', 'أحمد شريف');
+        await notePerson('201012345678@c.us', 'Ø£Ø­ÙØ¯ ÙÙ Ø§ÙØ´ØºÙ');
+        await notePerson('201098765432@c.us', 'ÙÙØ±');
+        await notePerson('201012345678@c.us', 'Ø£Ø­ÙØ¯ Ø´Ø±ÙÙ');
         const demoRows = (await pool.query("select wa_id, push_name, first_seen, last_seen, msg_count, name_log from people where wa_id in ('201012345678@c.us','201098765432@c.us') order by wa_id")).rows;
         const lines = [];
-        for (const r of demoRows) lines.push((await personLine(r.wa_id, '')).line + ' | سجل الاسم: ' + String(r.name_log || ''));
+        for (const r of demoRows) lines.push((await personLine(r.wa_id, '')).line + ' | Ø³Ø¬Ù Ø§ÙØ§Ø³Ù: ' + String(r.name_log || ''));
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         return res.end(JSON.stringify({ demo: true, rows: demoRows, lines: lines }));
       }
@@ -2354,7 +2354,7 @@ const server = http.createServer(async (req, res) => {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       if (req.method === 'POST') {
         if (url.searchParams.get('clear') === '1') { watchdogTripped = null; noticeDelivered = true; await setSetting('watchdog', ''); await setSetting('paused', '0'); }
-        if (url.searchParams.get('test') === '1') await trip('اختبار وقف أمان (تجربة مقصودة)');
+        if (url.searchParams.get('test') === '1') await trip('Ø§Ø®ØªØ¨Ø§Ø± ÙÙÙ Ø£ÙØ§Ù (ØªØ¬Ø±Ø¨Ø© ÙÙØµÙØ¯Ø©)');
       }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ tripped: watchdogTripped, paused: await getSetting('paused', '0'), stored: await getSetting('watchdog', '') }));
@@ -2516,7 +2516,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/admin/session-store') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
-      // تشغيل مخزن الجلسة: بيحفظ الشاتات وجهات الاتصال. إعادة تشغيل بس، الدخول في Postgres.
+      // ØªØ´ØºÙÙ ÙØ®Ø²Ù Ø§ÙØ¬ÙØ³Ø©: Ø¨ÙØ­ÙØ¸ Ø§ÙØ´Ø§ØªØ§Øª ÙØ¬ÙØ§Øª Ø§ÙØ§ØªØµØ§Ù. Ø¥Ø¹Ø§Ø¯Ø© ØªØ´ØºÙÙ Ø¨Ø³Ø Ø§ÙØ¯Ø®ÙÙ ÙÙ Postgres.
       if (req.method === 'POST') {
         const body = JSON.stringify({ name: SESSION, config: { noweb: { store: { enabled: true, fullSync: true } } } });
         const put = await fetch(WAHA + '/api/sessions/' + SESSION, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY }, body });
@@ -2558,7 +2558,7 @@ const server = http.createServer(async (req, res) => {
       const out = [];
       for (const m of list) {
         try {
-          const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'قول تمام' }] }], generationConfig: { maxOutputTokens: 5 } }), signal: AbortSignal.timeout(9000) });
+          const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'ÙÙÙ ØªÙØ§Ù' }] }], generationConfig: { maxOutputTokens: 5 } }), signal: AbortSignal.timeout(9000) });
           const t = await r.text();
           out.push({ model: m, status: r.status, ok: r.ok, note: r.ok ? 'ok' : t.slice(0, 140) });
         } catch (e) { out.push({ model: m, status: 0, ok: false, note: e.message }); }
@@ -2582,7 +2582,7 @@ const server = http.createServer(async (req, res) => {
         st = r.status; wb = (await r.text()).slice(0, 200);
       } catch (e) { wb = String(e.message).slice(0, 200); }
       const good = st >= 200 && st < 300;
-      await audit(chat, text, good ? 'manual_override' : 'manual_override_failed', 'MANUAL OVERRIDE via /admin/say (owner bearer, bypasses chat switch) — ' + why + (good ? '' : ' — sendText ' + st + ' ' + wb)).catch(() => {});
+      await audit(chat, text, good ? 'manual_override' : 'manual_override_failed', 'MANUAL OVERRIDE via /admin/say (owner bearer, bypasses chat switch) â ' + why + (good ? '' : ' â sendText ' + st + ' ' + wb)).catch(() => {});
       console.log('[override] ' + (good ? 'sent' : 'failed ' + st) + ' to ' + chat + ' | ' + text.slice(0, 60).replace(/\n/g, ' | '));
       res.writeHead(good ? 200 : 502, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ ok: good, chat: chat, status: st, chars: text.length, wa: wb.slice(0, 160) }));
@@ -2622,7 +2622,7 @@ const server = http.createServer(async (req, res) => {
       const oc = String(url.searchParams.get('chat') || 'admin-onchat');
       const oq = String(url.searchParams.get('q') || '');
       const t0 = Date.now();
-      const ans = await askGemini(oc, oq, 'auto', 'إنت ليث، مساعد محمد الآلي، في شات بين محمد وصاحبه. رد قصير جدًا بالمصري. ممنوع أي بيانات شخصية.');
+      const ans = await askGemini(oc, oq, 'auto', 'Ø¥ÙØª ÙÙØ«Ø ÙØ³Ø§Ø¹Ø¯ ÙØ­ÙØ¯ Ø§ÙØ¢ÙÙØ ÙÙ Ø´Ø§Øª Ø¨ÙÙ ÙØ­ÙØ¯ ÙØµØ§Ø­Ø¨Ù. Ø±Ø¯ ÙØµÙØ± Ø¬Ø¯ÙØ§ Ø¨Ø§ÙÙØµØ±Ù. ÙÙÙÙØ¹ Ø£Ù Ø¨ÙØ§ÙØ§Øª Ø´Ø®ØµÙØ©.');
       const ms = Date.now() - t0;
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ chat: oc, q: oq, ms: ms, answer: ans }));
@@ -2644,7 +2644,7 @@ const server = http.createServer(async (req, res) => {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const doTest = String(url.searchParams.get('test') || '') === '1';
       let sample = null;
-      if (doTest && GROQ_KEY) { try { sample = await askGroq('قول تمام', 'رد بكلمة واحدة'); } catch (e) { sample = 'ERR ' + e.message; } }
+      if (doTest && GROQ_KEY) { try { sample = await askGroq('ÙÙÙ ØªÙØ§Ù', 'Ø±Ø¯ Ø¨ÙÙÙØ© ÙØ§Ø­Ø¯Ø©'); } catch (e) { sample = 'ERR ' + e.message; } }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ configured: !!GROQ_KEY, model: GROQ_MODEL, sample: sample }));
     }
@@ -2658,7 +2658,7 @@ const server = http.createServer(async (req, res) => {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const r = await wahaJson('/api/' + SESSION + '/chats?limit=2000');
       const arr = Array.isArray(r.body) ? r.body : [];
-      const hits = arr.filter((c) => /meta\s*ai|metai|ميتا/i.test(String((c && (c.name || c.id)) || ''))).map((c) => ({ id: c.id, name: c.name || '' }));
+      const hits = arr.filter((c) => /meta\s*ai|metai|ÙÙØªØ§/i.test(String((c && (c.name || c.id)) || ''))).map((c) => ({ id: c.id, name: c.name || '' }));
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ status: r.status, total: arr.length, meta: hits }));
     }
@@ -2673,7 +2673,7 @@ const server = http.createServer(async (req, res) => {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const q0 = String(url.searchParams.get('q') || '');
       const chat = String(url.searchParams.get('chat') || selfChatId());
-      // نفس قرار /admin/decide بالحرف: توضيح أو سؤال مبهم بيتحسب قبل أي رد
+      // ÙÙØ³ ÙØ±Ø§Ø± /admin/decide Ø¨Ø§ÙØ­Ø±Ù: ØªÙØ¶ÙØ­ Ø£Ù Ø³Ø¤Ø§Ù ÙØ¨ÙÙ Ø¨ÙØªØ­Ø³Ø¨ ÙØ¨Ù Ø£Ù Ø±Ø¯
       const cPrev = ctxGet(chat);
       const vague = isVagueAsk(q0);
       let q = q0;
@@ -2719,7 +2719,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/admin/compose') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
-      // اختبار التأليف من الحقائق بس. مفيش أي إرسال هنا.
+      // Ø§Ø®ØªØ¨Ø§Ø± Ø§ÙØªØ£ÙÙÙ ÙÙ Ø§ÙØ­ÙØ§Ø¦Ù Ø¨Ø³. ÙÙÙØ´ Ø£Ù Ø¥Ø±Ø³Ø§Ù ÙÙØ§.
       const text = String(url.searchParams.get('text') || '');
       const draft = await composeDraft(text, true, 'admin-compose');
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -2735,12 +2735,12 @@ const server = http.createServer(async (req, res) => {
         const body = st.body || CANNOT_ANSWER;
         const okSend = await send(chat, body);
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(JSON.stringify({ incoming: text, approved: true, state: st.state, question: st.question || '', sent_to: chat, final: body, has_sources: String(body).indexOf('المصادر:') >= 0, sent: okSend }));
+        return res.end(JSON.stringify({ incoming: text, approved: true, state: st.state, question: st.question || '', sent_to: chat, final: body, has_sources: String(body).indexOf('Ø§ÙÙØµØ§Ø¯Ø±:') >= 0, sent: okSend }));
       }
       const body = await composeDraft(text, true, chat, { notify: false });
       const okSend = await send(chat, body);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify({ incoming: text, approved: false, final: body, is_ask: body === SEARCH_ASK, has_sources: String(body).indexOf('المصادر:') >= 0, sent_to: chat, sent: okSend }));
+      return res.end(JSON.stringify({ incoming: text, approved: false, final: body, is_ask: body === SEARCH_ASK, has_sources: String(body).indexOf('Ø§ÙÙØµØ§Ø¯Ø±:') >= 0, sent_to: chat, sent: okSend }));
     }
     if (url.pathname === '/admin/prodprice') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
@@ -2751,7 +2751,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/admin/gate') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
-      // اختبار بوابة البحث على شات وهمي: نفس مسار الرد على الناس، من غير أي إرسال
+      // Ø§Ø®ØªØ¨Ø§Ø± Ø¨ÙØ§Ø¨Ø© Ø§ÙØ¨Ø­Ø« Ø¹ÙÙ Ø´Ø§Øª ÙÙÙÙ: ÙÙØ³ ÙØ³Ø§Ø± Ø§ÙØ±Ø¯ Ø¹ÙÙ Ø§ÙÙØ§Ø³Ø ÙÙ ØºÙØ± Ø£Ù Ø¥Ø±Ø³Ø§Ù
       const chat = String(url.searchParams.get('chat') || 'gate-test@c.us');
       const text = String(url.searchParams.get('text') || '');
       const approve = url.searchParams.get('approve') === '1';
@@ -2770,16 +2770,16 @@ const server = http.createServer(async (req, res) => {
         let body;
         try { body = await composeDraft(text, true, chat, { notify: false, nolive: nolive }); }
         catch (e) { console.log('[gate] compose threw: ' + e.message); body = MODEL_DOWN; }
-        out = { state: 'compose', final: body || MODEL_DOWN, is_ask: body === SEARCH_ASK, price_fallback: String(body).indexOf('مفيش سعر لحظي') >= 0 };
+        out = { state: 'compose', final: body || MODEL_DOWN, is_ask: body === SEARCH_ASK, price_fallback: String(body).indexOf('ÙÙÙØ´ Ø³Ø¹Ø± ÙØ­Ø¸Ù') >= 0 };
       }
       out.chat = chat; out.incoming = text; out.approved = approve;
-      out.has_sources = String(out.final).indexOf('المصادر:') >= 0;
+      out.has_sources = String(out.final).indexOf('Ø§ÙÙØµØ§Ø¯Ø±:') >= 0;
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify(out));
     }
     if (url.pathname === '/admin/tilawa') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
-      const text = String(url.searchParams.get('text') || 'شغل لي تلاوة سورة يس بصوت المنشاوي');
+      const text = String(url.searchParams.get('text') || 'Ø´ØºÙ ÙÙ ØªÙØ§ÙØ© Ø³ÙØ±Ø© ÙØ³ Ø¨ØµÙØª Ø§ÙÙÙØ´Ø§ÙÙ');
       const sendTo = url.searchParams.get('send') === '1' ? selfChatId() : null;
       const out = await tilawaReply(text, sendTo);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -2787,14 +2787,14 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/admin/adhkar') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
-      const text = String(url.searchParams.get('text') || 'أذكار الصباح');
+      const text = String(url.searchParams.get('text') || 'Ø£Ø°ÙØ§Ø± Ø§ÙØµØ¨Ø§Ø­');
       const out = await adhkarReply(text);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ incoming: text, reply: out }));
     }
     if (url.pathname === '/admin/book') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
-      const text = String(url.searchParams.get('text') || 'كتاب الأيام لطه حسين');
+      const text = String(url.searchParams.get('text') || 'ÙØªØ§Ø¨ Ø§ÙØ£ÙØ§Ù ÙØ·Ù Ø­Ø³ÙÙ');
       const out = await bookReply(text);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ incoming: text, reply: out }));
@@ -2831,7 +2831,7 @@ const server = http.createServer(async (req, res) => {
           headers:{Authorization:'Bearer ' + token.access_token}, signal:AbortSignal.timeout(10000)});
         if (!info.ok) { res.writeHead(401); return res.end('Google sign-in failed.'); }
         if (!isPanelOwner(await info.json())) {
-          res.writeHead(403, {'Content-Type':'text/plain; charset=utf-8'}); return res.end('الحساب ده مش مسموح.');
+          res.writeHead(403, {'Content-Type':'text/plain; charset=utf-8'}); return res.end('Ø§ÙØ­Ø³Ø§Ø¨ Ø¯Ù ÙØ´ ÙØ³ÙÙØ­.');
         }
         const tok = crypto.randomBytes(32).toString('hex');
         await setSetting('panel_token', tok);
@@ -2996,12 +2996,12 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/admin/imagine') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       res.writeHead(503, {'Content-Type':'application/json; charset=utf-8'});
-      return res.end(JSON.stringify({ok:false, text:'توليد الصور متوقف مؤقتًا.'}));
+      return res.end(JSON.stringify({ok:false, text:'ØªÙÙÙØ¯ Ø§ÙØµÙØ± ÙØªÙÙÙ ÙØ¤ÙØªÙØ§.'}));
     }
     if (url.pathname === '/admin/remind') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       if (!(await adminSendOn())) { res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ error: 'admin sending is off; set admin_send=1 in settings' })); }
-      const t = String(url.searchParams.get('text') || 'فكرني بعد 5 دقايق أشرب ميه');
+      const t = String(url.searchParams.get('text') || 'ÙÙØ±ÙÙ Ø¨Ø¹Ø¯ 5 Ø¯ÙØ§ÙÙ Ø£Ø´Ø±Ø¨ ÙÙÙ');
       const p2 = parseReminder(t);
       let saved = false;
       if (p2) { await ensureReminders(); const due = new Date(Date.now() + p2.ms); await pool.query('insert into reminders (chat_id, text, due_at) values ($1,$2,$3)', [selfChatId(), p2.what, due]); saved = true; }
@@ -3023,7 +3023,7 @@ const server = http.createServer(async (req, res) => {
       if (!row) { res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ deleted: false, error: 'not found' })); }
       if (!OWN_IDS.has(String(row.chat_id))) { res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ deleted: false, error: 'chat not allowed', chat_id: row.chat_id })); }
       const del = await pool.query('delete from reminders where id=$1', [rid]);
-      await audit(String(row.chat_id), 'reminder#' + rid, 'rem_delete', 'deleted reminder «' + String(row.text || '').slice(0, 80) + '» due ' + row.due_at).catch(() => {});
+      await audit(String(row.chat_id), 'reminder#' + rid, 'rem_delete', 'deleted reminder Â«' + String(row.text || '').slice(0, 80) + 'Â» due ' + row.due_at).catch(() => {});
       console.log('[remdelete] deleted reminder id=' + rid + ' chat=' + row.chat_id);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ deleted: del.rowCount === 1, row: row }));
@@ -3038,15 +3038,15 @@ const server = http.createServer(async (req, res) => {
       const pt = await prayerTimes(city, method);
       const test = String(url.searchParams.get('test') || '');
       let sent = false;
-      if (test && pt) { const line = prayerLine(s.prayer_phrases, 'محمد', test) + ' — ' + (pt.timings.Asr || '').slice(0, 5) + ' في ' + city; sent = await send(selfChatId(), line).catch(() => false); }
+      if (test && pt) { const line = prayerLine(s.prayer_phrases, 'ÙØ­ÙØ¯', test) + ' â ' + (pt.timings.Asr || '').slice(0, 5) + ' ÙÙ ' + city; sent = await send(selfChatId(), line).catch(() => false); }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify({ city, method, timings: pt ? pt.timings : null, sample: prayerLine(s.prayer_phrases, 'محمد', 'العصر'), sent }));
+      return res.end(JSON.stringify({ city, method, timings: pt ? pt.timings : null, sample: prayerLine(s.prayer_phrases, 'ÙØ­ÙØ¯', 'Ø§ÙØ¹ØµØ±'), sent }));
     }
     if (url.pathname === '/admin/sendtext') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const chat = String(url.searchParams.get('chat') || selfChatId());
       if (!OWN_IDS.has(chat)) { res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ error: 'own chats only for this test endpoint' })); }
-      const t = String(url.searchParams.get('text') || 'اختبار');
+      const t = String(url.searchParams.get('text') || 'Ø§Ø®ØªØ¨Ø§Ø±');
       const sent = await send(chat, t).catch((e) => 'ERR ' + e.message);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ chat, sent }));
@@ -3054,7 +3054,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/admin/reacttest') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const chat = String(url.searchParams.get('chat') || selfChatId());
-      const emoji = String(url.searchParams.get('emoji') || '👍');
+      const emoji = String(url.searchParams.get('emoji') || 'ð');
       const out = { chat: chat, emoji: emoji, attempts: [] };
       let msgId = '';
       try {
@@ -3116,7 +3116,7 @@ const server = http.createServer(async (req, res) => {
 
     if (url.pathname === '/admin/voice') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
-      const text = String(url.searchParams.get('text') || 'أهلاً بيك، أنا ليث مساعد محمد الشخصي.');
+      const text = String(url.searchParams.get('text') || 'Ø£ÙÙØ§Ù Ø¨ÙÙØ Ø£ÙØ§ ÙÙØ« ÙØ³Ø§Ø¹Ø¯ ÙØ­ÙØ¯ Ø§ÙØ´Ø®ØµÙ.');
       const sendTo = url.searchParams.get('send') === '1' ? selfChatId() : null;
       let sent = false;
       if (sendTo) sent = await voiceNote(sendTo, text);
@@ -3125,14 +3125,14 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/admin/tts') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
-      const text = String(url.searchParams.get('text') || 'أهلاً بيك، أنا ليث مساعد محمد الشخصي.');
+      const text = String(url.searchParams.get('text') || 'Ø£ÙÙØ§Ù Ø¨ÙÙØ Ø£ÙØ§ ÙÙØ« ÙØ³Ø§Ø¹Ø¯ ÙØ­ÙØ¯ Ø§ÙØ´Ø®ØµÙ.');
       const mp3 = await ttsMp3(text);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ script: voiceScript(text), bytes: mp3 ? mp3.length : 0, b64: mp3 ? mp3.toString('base64') : null }));
     }
     if (url.pathname === '/admin/stt') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
-      const text = String(url.searchParams.get('text') || 'أنا عايز أعرف أسعار الذهب النهاردة');
+      const text = String(url.searchParams.get('text') || 'Ø£ÙØ§ Ø¹Ø§ÙØ² Ø£Ø¹Ø±Ù Ø£Ø³Ø¹Ø§Ø± Ø§ÙØ°ÙØ¨ Ø§ÙÙÙØ§Ø±Ø¯Ø©');
       const mp3 = await ttsMp3(text);
       if (!mp3) { res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ error: 'tts failed' })); }
       const tr = await transcribeBuffer(mp3, 'audio/mpeg');
@@ -3142,7 +3142,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/admin/gemini') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       if (!GEMINI_KEY) { res.writeHead(503, {'Content-Type':'application/json'}); return res.end(JSON.stringify({status:'disabled'})); }
-      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'قول تمام' }] }], generationConfig: { maxOutputTokens: 10 } }) });
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'ÙÙÙ ØªÙØ§Ù' }] }], generationConfig: { maxOutputTokens: 10 } }) });
       const t = await r.text();
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ model: MODEL, status: r.status, body: t.slice(0, 700) }));
@@ -3242,7 +3242,7 @@ const server = http.createServer(async (req, res) => {
       res.end('{"ok":true}');
       const p = body.payload || {};
       console.log('[hook] event=' + (body.event || '?') + ' from=' + (p.from || '?') + ' fromMe=' + (p.fromMe === true) + ' source=' + (p.source || '-') + ' type=' + (p.type || '-'));
-      // إشارات وجود حقيقية: قراءة رسالة أو presence/typing منه = هو موجود دلوقتي
+      // Ø¥Ø´Ø§Ø±Ø§Øª ÙØ¬ÙØ¯ Ø­ÙÙÙÙØ©: ÙØ±Ø§Ø¡Ø© Ø±Ø³Ø§ÙØ© Ø£Ù presence/typing ÙÙÙ = ÙÙ ÙÙØ¬ÙØ¯ Ø¯ÙÙÙØªÙ
       if (String(body.event || '') === 'message.ack') {
         const ack = Number(p.ack || 0);
         if (ack >= 3) { activityAt = Date.now(); console.log('[presence] read receipt ack=' + ack + ' chat=' + (p.from || p.to || '?') + ' -> he is present'); }
@@ -3276,7 +3276,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-// v210: أي رسالة دخلت قبل ما الخدمة تقع ومحدش ردّ عليها، بنرد عليها مرة واحدة لما ترجع
+// v210: Ø£Ù Ø±Ø³Ø§ÙØ© Ø¯Ø®ÙØª ÙØ¨Ù ÙØ§ Ø§ÙØ®Ø¯ÙØ© ØªÙØ¹ ÙÙØ­Ø¯Ø´ Ø±Ø¯Ù Ø¹ÙÙÙØ§Ø Ø¨ÙØ±Ø¯ Ø¹ÙÙÙØ§ ÙØ±Ø© ÙØ§Ø­Ø¯Ø© ÙÙØ§ ØªØ±Ø¬Ø¹
 let BOOT_SWEEP_DONE = false;
 async function bootSweep() {
   if (BOOT_SWEEP_DONE) return;
@@ -3295,7 +3295,7 @@ async function bootSweep() {
         await handleMessage({ from: chat, id: 'sweep-' + row.id + '-' + Date.now(), type: 'chat', body: String(row.text), fromMe: false, source: 'sweep', timestamp: Math.floor(Date.now() / 1000) });
         const after = await pool.query("select 1 from audit_log where chat_id=$1 and id>$2 and kind in ('sent','sim') limit 1", [chat, row.id]);
         if (!after.rows.length && (own || (await isChatOn(chat)))) {
-          await sendInChat(chat, 'معلش، رسالتك دي وصلت وقت ما كنت واقف. ابعتلي تاني لو لسه محتاجها.').catch(() => {});
+          await sendInChat(chat, 'ÙØ¹ÙØ´Ø Ø±Ø³Ø§ÙØªÙ Ø¯Ù ÙØµÙØª ÙÙØª ÙØ§ ÙÙØª ÙØ§ÙÙ. Ø§Ø¨Ø¹ØªÙÙ ØªØ§ÙÙ ÙÙ ÙØ³Ù ÙØ­ØªØ§Ø¬ÙØ§.').catch(() => {});
           console.log('[boot] sweep: short line sent chat=' + chat);
         } else { console.log('[boot] sweep: answered chat=' + chat); }
       } catch (e) { console.log('[boot] sweep reply failed chat=' + chat + ': ' + e.message); }
@@ -3319,8 +3319,8 @@ init()
     setInterval(() => { watchdogCheck().catch((e) => console.error('[watchdog]', e.message)); }, 30000);
     getSetting('watchdog', '').then((w) => { if (w) { watchdogTripped = w; console.log('[watchdog] still tripped from before: ' + w); } }).catch(() => {});
     getSetting('watchdog_notice_at', '').then((v) => { if (v) { noticeDelivered = true; console.log('[watchdog] notice already delivered at ' + v + ', will not resend'); } }).catch(() => {});
-    // Render بيوقف الخدمة بعد 15 دقيقة من غير ترافيك داخل، وكرون GitHub مش مضمون.
-    // بنضرب healthz بنفسنا كل 10 دقايق عشان الخدمة تفضل صاحية (750 ساعة في الشهر = خدمة واحدة شغالة).
+    // Render Ø¨ÙÙÙÙ Ø§ÙØ®Ø¯ÙØ© Ø¨Ø¹Ø¯ 15 Ø¯ÙÙÙØ© ÙÙ ØºÙØ± ØªØ±Ø§ÙÙÙ Ø¯Ø§Ø®ÙØ ÙÙØ±ÙÙ GitHub ÙØ´ ÙØ¶ÙÙÙ.
+    // Ø¨ÙØ¶Ø±Ø¨ healthz Ø¨ÙÙØ³ÙØ§ ÙÙ 10 Ø¯ÙØ§ÙÙ Ø¹Ø´Ø§Ù Ø§ÙØ®Ø¯ÙØ© ØªÙØ¶Ù ØµØ§Ø­ÙØ© (750 Ø³Ø§Ø¹Ø© ÙÙ Ø§ÙØ´ÙØ± = Ø®Ø¯ÙØ© ÙØ§Ø­Ø¯Ø© Ø´ØºØ§ÙØ©).
     const SELF_URL = process.env.SELF_URL || 'https://raqeem-wa.onrender.com/healthz';
     setInterval(async () => {
       try {
@@ -3571,7 +3571,7 @@ function buildPDF(opts) {
   }
   // page numbers (drawn into each page's own stream)
   for (let i = 0; i < pages.length; i++) {
-    const label = 'صفحة ' + (i + 1) + ' من ' + pages.length;
+    const label = 'ØµÙØ­Ø© ' + (i + 1) + ' ÙÙ ' + pages.length;
     const vis = visual(label);
     const w = widthOf(vis, 8.5);
     const x = (PAGE_W - w) / 2;
@@ -3609,8 +3609,8 @@ function buildPDF(opts) {
   return Buffer.from(out, 'latin1');
 }
 
-// ===== v226: تقرير بحث عميق -> PDF عربي =====
-// المحرك فوق ده بيبني ملف PDF عربي (حروف موصولة، من اليمين، خط مضمّن).
+// ===== v226: ØªÙØ±ÙØ± Ø¨Ø­Ø« Ø¹ÙÙÙ -> PDF Ø¹Ø±Ø¨Ù =====
+// Ø§ÙÙØ­Ø±Ù ÙÙÙ Ø¯Ù Ø¨ÙØ¨ÙÙ ÙÙÙ PDF Ø¹Ø±Ø¨Ù (Ø­Ø±ÙÙ ÙÙØµÙÙØ©Ø ÙÙ Ø§ÙÙÙÙÙØ Ø®Ø· ÙØ¶ÙÙÙ).
 const LAST_PDF = { name: '', buf: null, at: 0 };
 const PDF_FONT_URL = 'https://fonts.gstatic.com/s/amiri/v30/J7aRnpd8CGxBHqUp.ttf';
 let PDF_FONT_BUF = null;
@@ -3623,20 +3623,20 @@ async function pdfFontBuffer() {
   return PDF_FONT_BUF;
 }
 
-const RESEARCH_TRIGGER = /(?:^|\s)(?:تقرير|بحث\s+عميق|ابحث\s+بعمق|دراسه|دراسة)(?:\s|$)/;
+const RESEARCH_TRIGGER = /(?:^|\s)(?:ØªÙØ±ÙØ±|Ø¨Ø­Ø«\s+Ø¹ÙÙÙ|Ø§Ø¨Ø­Ø«\s+Ø¨Ø¹ÙÙ|Ø¯Ø±Ø§Ø³Ù|Ø¯Ø±Ø§Ø³Ø©)(?:\s|$)/;
 function isResearchAsk(t) {
   const n = norm(String(t || ''));
   if (!n) return false;
-  if (/(?:تقرير|بحث عميق|ابحث بعمق|دراسه|دراسة)\s*(?:عن|حول|في|على)/.test(n)) return true;
-  return /pdf/.test(n) && /(?:تقرير|بحث|دراسه|دراسة)/.test(n);
+  if (/(?:ØªÙØ±ÙØ±|Ø¨Ø­Ø« Ø¹ÙÙÙ|Ø§Ø¨Ø­Ø« Ø¨Ø¹ÙÙ|Ø¯Ø±Ø§Ø³Ù|Ø¯Ø±Ø§Ø³Ø©)\s*(?:Ø¹Ù|Ø­ÙÙ|ÙÙ|Ø¹ÙÙ)/.test(n)) return true;
+  return /pdf/.test(n) && /(?:ØªÙØ±ÙØ±|Ø¨Ø­Ø«|Ø¯Ø±Ø§Ø³Ù|Ø¯Ø±Ø§Ø³Ø©)/.test(n);
 }
 function researchTopic(t) {
   return String(t || '')
-    .replace(/^(?:يا\s+)?(?:ليث\s*)?/i, '')
-    .replace(/^(?:اعمل|اعمللي|اعمل\s+لي|ابني|ابنيلي|جهز|جهزلي|اكتب|اكتبلي|عايز|محتاج|ممكن)\s*/i, '')
-    .replace(/^(?:تقرير|بحث\s+عميق|بحث|دراسه|دراسة)\s*/i, '')
-    .replace(/^(?:عن|حول|في|على)\s*/, '')
-    .replace(/\s*(?:وابعتهولي|وابعته|في\s+pdf|pdf|كملف|على\s+الواتس)\s*$/i, '')
+    .replace(/^(?:ÙØ§\s+)?(?:ÙÙØ«\s*)?/i, '')
+    .replace(/^(?:Ø§Ø¹ÙÙ|Ø§Ø¹ÙÙÙÙ|Ø§Ø¹ÙÙ\s+ÙÙ|Ø§Ø¨ÙÙ|Ø§Ø¨ÙÙÙÙ|Ø¬ÙØ²|Ø¬ÙØ²ÙÙ|Ø§ÙØªØ¨|Ø§ÙØªØ¨ÙÙ|Ø¹Ø§ÙØ²|ÙØ­ØªØ§Ø¬|ÙÙÙÙ)\s*/i, '')
+    .replace(/^(?:ØªÙØ±ÙØ±|Ø¨Ø­Ø«\s+Ø¹ÙÙÙ|Ø¨Ø­Ø«|Ø¯Ø±Ø§Ø³Ù|Ø¯Ø±Ø§Ø³Ø©)\s*/i, '')
+    .replace(/^(?:Ø¹Ù|Ø­ÙÙ|ÙÙ|Ø¹ÙÙ)\s*/, '')
+    .replace(/\s*(?:ÙØ§Ø¨Ø¹ØªÙÙÙÙ|ÙØ§Ø¨Ø¹ØªÙ|ÙÙ\s+pdf|pdf|ÙÙÙÙ|Ø¹ÙÙ\s+Ø§ÙÙØ§ØªØ³)\s*$/i, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -3649,7 +3649,7 @@ function credRank(u) {
   let s = 0;
   if (/(^|\.)(gov|gov\.eg|gov\.uk)$/.test(h)) s += 5;
   if (/(^|\.)(edu|ac\.[a-z]{2})$/.test(h)) s += 4;
-  if (/(imf|worldbank|world-bank|bis\.org|oecd|unctad|capmas|cbе|centralbank|elstat)/i.test(h)) s += 4;
+  if (/(imf|worldbank|world-bank|bis\.org|oecd|unctad|capmas|cbÐµ|centralbank|elstat)/i.test(h)) s += 4;
   if (/(reuters|ft\.com|bloomberg|economist|wsj|apnews)/i.test(h)) s += 3;
   if (/(ahram|masrawy|enterprise|dailynewsegypt|zawya|asharq|alarabiya)/i.test(h)) s += 2;
   if (/(medium\.com|blogspot|wordpress\.com|quora|reddit|facebook|tiktok|youtube)/i.test(h)) s -= 3;
@@ -3669,10 +3669,10 @@ function uniqSources(list) {
 }
 
 function splitSentences(text) {
-  return String(text || '').split(/(?<=[.!?؟])\s+|\n+/).map((x) => x.trim()).filter(Boolean);
+  return String(text || '').split(/(?<=[.!?Ø])\s+|\n+/).map((x) => x.trim()).filter(Boolean);
 }
 
-// كل رقم في التقرير لازم يكون في نص مصدر من المصادر اللي جنبه
+// ÙÙ Ø±ÙÙ ÙÙ Ø§ÙØªÙØ±ÙØ± ÙØ§Ø²Ù ÙÙÙÙ ÙÙ ÙØµ ÙØµØ¯Ø± ÙÙ Ø§ÙÙØµØ§Ø¯Ø± Ø§ÙÙÙ Ø¬ÙØ¨Ù
 function figureCheck(text, sources) {
   const nums = (String(text).match(/\d[\d.,]*/g) || []).map((x) => x.replace(/[.,]$/, ''));
   if (!nums.length) return { ok: true, missing: [] };
@@ -3688,8 +3688,8 @@ function figureCheck(text, sources) {
 }
 
 async function researchQueries(topic) {
-  const sys = 'إنت باحث. هات أسئلة فرعية واستعلامات بحث. رد بـ JSON بس بالشكل: {"sub":["..."],"queries":["..."]} من غير أي كلام تاني.';
-  const ask = 'الموضوع: ' + topic + '\nاكتب 6 أسئلة فرعية و24 استعلام بحث متنوع يغطوا الموضوع من زوايا مختلفة. لازم يكون فيهم: (1) استعلامات عربي عن أرقام رسمية، (2) استعلامات إنجليزي لنفس الموضوع، (3) استعلامات فيها site:capmas.gov.eg أو site:cbe.org.eg أو site:gov.eg، (4) site:imf.org و site:worldbank.org و site:reuters.com، (5) استعلامات عن القطاعات والأثر على التشغيل والأسعار، (6) استعلامات عن أرقام 2024 و2025 و2026.\nرد بـ JSON بس: {"sub":["..."],"queries":["..."]}';
+  const sys = 'Ø¥ÙØª Ø¨Ø§Ø­Ø«. ÙØ§Øª Ø£Ø³Ø¦ÙØ© ÙØ±Ø¹ÙØ© ÙØ§Ø³ØªØ¹ÙØ§ÙØ§Øª Ø¨Ø­Ø«. Ø±Ø¯ Ø¨Ù JSON Ø¨Ø³ Ø¨Ø§ÙØ´ÙÙ: {"sub":["..."],"queries":["..."]} ÙÙ ØºÙØ± Ø£Ù ÙÙØ§Ù ØªØ§ÙÙ.';
+  const ask = 'Ø§ÙÙÙØ¶ÙØ¹: ' + topic + '\nØ§ÙØªØ¨ 6 Ø£Ø³Ø¦ÙØ© ÙØ±Ø¹ÙØ© Ù24 Ø§Ø³ØªØ¹ÙØ§Ù Ø¨Ø­Ø« ÙØªÙÙØ¹ ÙØºØ·ÙØ§ Ø§ÙÙÙØ¶ÙØ¹ ÙÙ Ø²ÙØ§ÙØ§ ÙØ®ØªÙÙØ©. ÙØ§Ø²Ù ÙÙÙÙ ÙÙÙÙ: (1) Ø§Ø³ØªØ¹ÙØ§ÙØ§Øª Ø¹Ø±Ø¨Ù Ø¹Ù Ø£Ø±ÙØ§Ù Ø±Ø³ÙÙØ©Ø (2) Ø§Ø³ØªØ¹ÙØ§ÙØ§Øª Ø¥ÙØ¬ÙÙØ²Ù ÙÙÙØ³ Ø§ÙÙÙØ¶ÙØ¹Ø (3) Ø§Ø³ØªØ¹ÙØ§ÙØ§Øª ÙÙÙØ§ site:capmas.gov.eg Ø£Ù site:cbe.org.eg Ø£Ù site:gov.egØ (4) site:imf.org Ù site:worldbank.org Ù site:reuters.comØ (5) Ø§Ø³ØªØ¹ÙØ§ÙØ§Øª Ø¹Ù Ø§ÙÙØ·Ø§Ø¹Ø§Øª ÙØ§ÙØ£Ø«Ø± Ø¹ÙÙ Ø§ÙØªØ´ØºÙÙ ÙØ§ÙØ£Ø³Ø¹Ø§Ø±Ø (6) Ø§Ø³ØªØ¹ÙØ§ÙØ§Øª Ø¹Ù Ø£Ø±ÙØ§Ù 2024 Ù2025 Ù2026.\nØ±Ø¯ Ø¨Ù JSON Ø¨Ø³: {"sub":["..."],"queries":["..."]}';
   let out = '';
   try { out = await askGemini('research', ask, 'auto', sys); } catch (e) { console.log('[research] plan failed: ' + e.message); }
   let plan = null;
@@ -3701,7 +3701,7 @@ async function researchQueries(topic) {
   const sub = (plan && Array.isArray(plan.sub) ? plan.sub : []).map((x) => String(x).trim()).filter(Boolean).slice(0, 6);
   if (queries.length >= 4) return { queries: queries, sub: sub };
   const y = new Date().getFullYear();
-  const fallback = [topic + ' ' + y, topic + ' تقرير', topic + ' أرقام رسمية', topic + ' ' + (y - 1), topic + ' impact study', topic + ' statistics', topic + ' analysis'];
+  const fallback = [topic + ' ' + y, topic + ' ØªÙØ±ÙØ±', topic + ' Ø£Ø±ÙØ§Ù Ø±Ø³ÙÙØ©', topic + ' ' + (y - 1), topic + ' impact study', topic + ' statistics', topic + ' analysis'];
   return { queries: fallback, sub: sub };
 }
 
@@ -3731,16 +3731,16 @@ async function gatherMany(queries) {
 }
 
 async function writeReport(topic, sub, sources) {
-  const lines = sources.map((s, i) => '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 120) + ' — ' + s.url + '\n' + String(s.text || '').slice(0, 1400)).join('\n\n');
+  const lines = sources.map((s, i) => '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 120) + ' â ' + s.url + '\n' + String(s.text || '').slice(0, 1400)).join('\n\n');
   const sys = [
-    'إنت باحث مصري بيكتب تقرير عربي منظم من المصادر اللي تحت بس.',
-    'ممنوع أي رقم مش موجود في المصادر. كل رقم جنبه رقم مصدره بالشكل [3]. ممنوع تستشهد بويكيبيديا.',
-    'لو حاجة مش متأكد منها، اكتب إنها تقدير وسيبها من غير رقم أو شيلها.',
-    'ممنوع تكتب «المصدر» جوه النص، وممنوع جداول ماركداون، وممنوع **.',
-    'رد بـ JSON بس بالشكل: {"title":"...","summary":["جملة","جملة"],"sections":[{"h":"عنوان","p":["فقرة","فقرة"],"b":["نقطة","نقطة"]}],"sources_used":[1,2,3]}',
+    'Ø¥ÙØª Ø¨Ø§Ø­Ø« ÙØµØ±Ù Ø¨ÙÙØªØ¨ ØªÙØ±ÙØ± Ø¹Ø±Ø¨Ù ÙÙØ¸Ù ÙÙ Ø§ÙÙØµØ§Ø¯Ø± Ø§ÙÙÙ ØªØ­Øª Ø¨Ø³.',
+    'ÙÙÙÙØ¹ Ø£Ù Ø±ÙÙ ÙØ´ ÙÙØ¬ÙØ¯ ÙÙ Ø§ÙÙØµØ§Ø¯Ø±. ÙÙ Ø±ÙÙ Ø¬ÙØ¨Ù Ø±ÙÙ ÙØµØ¯Ø±Ù Ø¨Ø§ÙØ´ÙÙ [3]. ÙÙÙÙØ¹ ØªØ³ØªØ´ÙØ¯ Ø¨ÙÙÙÙØ¨ÙØ¯ÙØ§.',
+    'ÙÙ Ø­Ø§Ø¬Ø© ÙØ´ ÙØªØ£ÙØ¯ ÙÙÙØ§Ø Ø§ÙØªØ¨ Ø¥ÙÙØ§ ØªÙØ¯ÙØ± ÙØ³ÙØ¨ÙØ§ ÙÙ ØºÙØ± Ø±ÙÙ Ø£Ù Ø´ÙÙÙØ§.',
+    'ÙÙÙÙØ¹ ØªÙØªØ¨ Â«Ø§ÙÙØµØ¯Ø±Â» Ø¬ÙÙ Ø§ÙÙØµØ ÙÙÙÙÙØ¹ Ø¬Ø¯Ø§ÙÙ ÙØ§Ø±ÙØ¯Ø§ÙÙØ ÙÙÙÙÙØ¹ **.',
+    'Ø±Ø¯ Ø¨Ù JSON Ø¨Ø³ Ø¨Ø§ÙØ´ÙÙ: {"title":"...","summary":["Ø¬ÙÙØ©","Ø¬ÙÙØ©"],"sections":[{"h":"Ø¹ÙÙØ§Ù","p":["ÙÙØ±Ø©","ÙÙØ±Ø©"],"b":["ÙÙØ·Ø©","ÙÙØ·Ø©"]}],"sources_used":[1,2,3]}',
   ].join(' ');
-  const ask = 'الموضوع: ' + topic + '\n' + (sub && sub.length ? 'الأسئلة الفرعية: ' + sub.join(' | ') + '\n' : '') +
-    'اكتب: عنوان، ملخص تنفيذي في 5 جمل، و7 إلى 9 أقسام (كل قسم عنوان + 3 إلى 5 فقرات + نقاط لو يفيد)، بإجمالي مش أقل من 1200 كلمة. غطّي: الأرقام الرسمية، الأثر على التمويل والتشغيل والأسعار، القطاعات الأكثر تأثرًا، المقارنة الدولية، التوقعات، وما ينقص من البيانات.\n\nالمصادر:\n' + lines;
+  const ask = 'Ø§ÙÙÙØ¶ÙØ¹: ' + topic + '\n' + (sub && sub.length ? 'Ø§ÙØ£Ø³Ø¦ÙØ© Ø§ÙÙØ±Ø¹ÙØ©: ' + sub.join(' | ') + '\n' : '') +
+    'Ø§ÙØªØ¨: Ø¹ÙÙØ§ÙØ ÙÙØ®Øµ ØªÙÙÙØ°Ù ÙÙ 5 Ø¬ÙÙØ Ù7 Ø¥ÙÙ 9 Ø£ÙØ³Ø§Ù (ÙÙ ÙØ³Ù Ø¹ÙÙØ§Ù + 3 Ø¥ÙÙ 5 ÙÙØ±Ø§Øª + ÙÙØ§Ø· ÙÙ ÙÙÙØ¯)Ø Ø¨Ø¥Ø¬ÙØ§ÙÙ ÙØ´ Ø£ÙÙ ÙÙ 1200 ÙÙÙØ©. ØºØ·ÙÙ: Ø§ÙØ£Ø±ÙØ§Ù Ø§ÙØ±Ø³ÙÙØ©Ø Ø§ÙØ£Ø«Ø± Ø¹ÙÙ Ø§ÙØªÙÙÙÙ ÙØ§ÙØªØ´ØºÙÙ ÙØ§ÙØ£Ø³Ø¹Ø§Ø±Ø Ø§ÙÙØ·Ø§Ø¹Ø§Øª Ø§ÙØ£ÙØ«Ø± ØªØ£Ø«Ø±ÙØ§Ø Ø§ÙÙÙØ§Ø±ÙØ© Ø§ÙØ¯ÙÙÙØ©Ø Ø§ÙØªÙÙØ¹Ø§ØªØ ÙÙØ§ ÙÙÙØµ ÙÙ Ø§ÙØ¨ÙØ§ÙØ§Øª.\n\nØ§ÙÙØµØ§Ø¯Ø±:\n' + lines;
   let out = '';
   try { out = await askGemini('research', ask, 'auto', sys); } catch (e) { console.log('[research] write failed: ' + e.message); }
   let doc = null;
@@ -3759,12 +3759,12 @@ async function writeReport(topic, sub, sources) {
   return doc;
 }
 
-// v227: لو الموديل رجّع JSON مكسور، بنطلب التقرير نص عادي بأقسام «## » وبنقسّمه
+// v227: ÙÙ Ø§ÙÙÙØ¯ÙÙ Ø±Ø¬ÙØ¹ JSON ÙÙØ³ÙØ±Ø Ø¨ÙØ·ÙØ¨ Ø§ÙØªÙØ±ÙØ± ÙØµ Ø¹Ø§Ø¯Ù Ø¨Ø£ÙØ³Ø§Ù Â«## Â» ÙØ¨ÙÙØ³ÙÙÙ
 async function writeReportPlain(topic, sub, sources) {
-  const lines = sources.map((s, i) => '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 120) + ' — ' + s.url + '\n' + String(s.text || '').slice(0, 1200)).join('\n\n');
-  const sys = 'إنت باحث مصري. اكتب تقرير عربي منظم من المصادر اللي تحت بس. ممنوع أي رقم مش موجود في المصادر، وكل رقم جنبه [رقم المصدر]. ممنوع ** وممنوع جداول ماركداون.';
-  const ask = 'الموضوع: ' + topic + '\n' + (sub && sub.length ? 'الأسئلة الفرعية: ' + sub.join(' | ') + '\n' : '') +
-    'اكتب التقرير كده بالظبط:\nالسطر الأول: العنوان\nثم «## الملخص التنفيذي» ثم 5 جمل كل واحدة في سطر.\nثم 7 إلى 9 أقسام، كل قسم يبدأ بسطر «## عنوان القسم» وبعده 3 إلى 5 فقرات، وكل فقرة سطر منفصل، والإجمالي مش أقل من 1200 كلمة. غطّي الأرقام الرسمية، الأثر على التمويل والتشغيل، القطاعات، المقارنة الدولية، والتوقعات.\n\nالمصادر:\n' + lines;
+  const lines = sources.map((s, i) => '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 120) + ' â ' + s.url + '\n' + String(s.text || '').slice(0, 1200)).join('\n\n');
+  const sys = 'Ø¥ÙØª Ø¨Ø§Ø­Ø« ÙØµØ±Ù. Ø§ÙØªØ¨ ØªÙØ±ÙØ± Ø¹Ø±Ø¨Ù ÙÙØ¸Ù ÙÙ Ø§ÙÙØµØ§Ø¯Ø± Ø§ÙÙÙ ØªØ­Øª Ø¨Ø³. ÙÙÙÙØ¹ Ø£Ù Ø±ÙÙ ÙØ´ ÙÙØ¬ÙØ¯ ÙÙ Ø§ÙÙØµØ§Ø¯Ø±Ø ÙÙÙ Ø±ÙÙ Ø¬ÙØ¨Ù [Ø±ÙÙ Ø§ÙÙØµØ¯Ø±]. ÙÙÙÙØ¹ ** ÙÙÙÙÙØ¹ Ø¬Ø¯Ø§ÙÙ ÙØ§Ø±ÙØ¯Ø§ÙÙ.';
+  const ask = 'Ø§ÙÙÙØ¶ÙØ¹: ' + topic + '\n' + (sub && sub.length ? 'Ø§ÙØ£Ø³Ø¦ÙØ© Ø§ÙÙØ±Ø¹ÙØ©: ' + sub.join(' | ') + '\n' : '') +
+    'Ø§ÙØªØ¨ Ø§ÙØªÙØ±ÙØ± ÙØ¯Ù Ø¨Ø§ÙØ¸Ø¨Ø·:\nØ§ÙØ³Ø·Ø± Ø§ÙØ£ÙÙ: Ø§ÙØ¹ÙÙØ§Ù\nØ«Ù Â«## Ø§ÙÙÙØ®Øµ Ø§ÙØªÙÙÙØ°ÙÂ» Ø«Ù 5 Ø¬ÙÙ ÙÙ ÙØ§Ø­Ø¯Ø© ÙÙ Ø³Ø·Ø±.\nØ«Ù 7 Ø¥ÙÙ 9 Ø£ÙØ³Ø§ÙØ ÙÙ ÙØ³Ù ÙØ¨Ø¯Ø£ Ø¨Ø³Ø·Ø± Â«## Ø¹ÙÙØ§Ù Ø§ÙÙØ³ÙÂ» ÙØ¨Ø¹Ø¯Ù 3 Ø¥ÙÙ 5 ÙÙØ±Ø§ØªØ ÙÙÙ ÙÙØ±Ø© Ø³Ø·Ø± ÙÙÙØµÙØ ÙØ§ÙØ¥Ø¬ÙØ§ÙÙ ÙØ´ Ø£ÙÙ ÙÙ 1200 ÙÙÙØ©. ØºØ·ÙÙ Ø§ÙØ£Ø±ÙØ§Ù Ø§ÙØ±Ø³ÙÙØ©Ø Ø§ÙØ£Ø«Ø± Ø¹ÙÙ Ø§ÙØªÙÙÙÙ ÙØ§ÙØªØ´ØºÙÙØ Ø§ÙÙØ·Ø§Ø¹Ø§ØªØ Ø§ÙÙÙØ§Ø±ÙØ© Ø§ÙØ¯ÙÙÙØ©Ø ÙØ§ÙØªÙÙØ¹Ø§Øª.\n\nØ§ÙÙØµØ§Ø¯Ø±:\n' + lines;
   let txt = '';
   try { txt = await askGemini('research', ask, 'auto', sys); } catch (e) { console.log('[research] plain write failed: ' + e.message); }
   if (!txt && GROQ_KEY) { try { txt = await askGroq(ask, sys); } catch (e) { console.log('[research] plain groq failed: ' + e.message); } }
@@ -3777,14 +3777,14 @@ async function writeReportPlain(topic, sub, sources) {
     if (!ln) continue;
     if (ln.startsWith('##')) {
       const h = ln.replace(/^#+\s*/, '').trim();
-      if (/الملخص/.test(h)) { cur = { h: 'الملخص التنفيذي', p: [], b: [] }; out.sections.push(cur); }
+      if (/Ø§ÙÙÙØ®Øµ/.test(h)) { cur = { h: 'Ø§ÙÙÙØ®Øµ Ø§ÙØªÙÙÙØ°Ù', p: [], b: [] }; out.sections.push(cur); }
       else { cur = { h: h, p: [], b: [] }; out.sections.push(cur); }
       continue;
     }
     if (first && !cur) { out.title = ln; first = false; continue; }
     first = false;
-    if (!cur) { cur = { h: 'نظرة عامة', p: [], b: [] }; out.sections.push(cur); }
-    if (/^[-•*]\s+/.test(ln)) cur.b.push(ln.replace(/^[-•*]\s+/, ''));
+    if (!cur) { cur = { h: 'ÙØ¸Ø±Ø© Ø¹Ø§ÙØ©', p: [], b: [] }; out.sections.push(cur); }
+    if (/^[-â¢*]\s+/.test(ln)) cur.b.push(ln.replace(/^[-â¢*]\s+/, ''));
     else cur.p.push(ln);
   }
   if (!out.title) out.title = topic;
@@ -3794,19 +3794,19 @@ async function writeReportPlain(topic, sub, sources) {
 
 async function researchReport(topic, cid, opts) {
   const dry = !!(opts && opts.dry);
-  if (!dry) try { await send(cid, 'تمام، بجهز تقرير عن «' + String(topic).slice(0, 80) + '» — بجمع المصادر وأكتبه، هستغرق شوية وهتلاقي الملف هنا.', { fast: true }); }
-  catch (e) { console.log('[research] ack failed: ' + e.message); try { await new Promise((r) => setTimeout(r, 1500)); await send(cid, 'تمام، بجهز التقرير — هستغرق شوية والملف هيوصلك هنا.', { fast: true }); } catch (e2) { console.log('[research] ack retry failed: ' + e2.message); } }
+  if (!dry) try { await send(cid, 'ØªÙØ§ÙØ Ø¨Ø¬ÙØ² ØªÙØ±ÙØ± Ø¹Ù Â«' + String(topic).slice(0, 80) + 'Â» â Ø¨Ø¬ÙØ¹ Ø§ÙÙØµØ§Ø¯Ø± ÙØ£ÙØªØ¨ÙØ ÙØ³ØªØºØ±Ù Ø´ÙÙØ© ÙÙØªÙØ§ÙÙ Ø§ÙÙÙÙ ÙÙØ§.', { fast: true }); }
+  catch (e) { console.log('[research] ack failed: ' + e.message); try { await new Promise((r) => setTimeout(r, 1500)); await send(cid, 'ØªÙØ§ÙØ Ø¨Ø¬ÙØ² Ø§ÙØªÙØ±ÙØ± â ÙØ³ØªØºØ±Ù Ø´ÙÙØ© ÙØ§ÙÙÙÙ ÙÙÙØµÙÙ ÙÙØ§.', { fast: true }); } catch (e2) { console.log('[research] ack retry failed: ' + e2.message); } }
   const plan = await researchQueries(topic);
-  console.log('[research] topic «' + topic.slice(0, 60) + '» queries=' + plan.queries.length);
+  console.log('[research] topic Â«' + topic.slice(0, 60) + 'Â» queries=' + plan.queries.length);
   let sources = await gatherDeep(topic);
   sources = await fetchPages(sources);
   console.log('[research] usable sources=' + sources.length);
-  if (sources.length < 4) return 'مش لاقي مصادر كفاية للموضوع ده دلوقتي. جرّب تصيغه أوسع شوية وأنا أعيد.';
+  if (sources.length < 4) return 'ÙØ´ ÙØ§ÙÙ ÙØµØ§Ø¯Ø± ÙÙØ§ÙØ© ÙÙÙÙØ¶ÙØ¹ Ø¯Ù Ø¯ÙÙÙØªÙ. Ø¬Ø±ÙØ¨ ØªØµÙØºÙ Ø£ÙØ³Ø¹ Ø´ÙÙØ© ÙØ£ÙØ§ Ø£Ø¹ÙØ¯.';
   const top = sources.slice(0, 40);
   let doc = await writeReport(topic, plan.sub, top);
   if (!doc || !doc.sections || !doc.sections.length) { console.log('[research] json writer failed, plain fallback'); doc = await writeReportPlain(topic, plan.sub, top); }
-  if (!doc || !doc.sections || !doc.sections.length) return 'جمعت المصادر بس مش قادر أكتب التقرير دلوقتي، جرّب تاني بعد شوية.';
-  // تحقق: كل رقم لازم يكون في مصدر مذكور
+  if (!doc || !doc.sections || !doc.sections.length) return 'Ø¬ÙØ¹Øª Ø§ÙÙØµØ§Ø¯Ø± Ø¨Ø³ ÙØ´ ÙØ§Ø¯Ø± Ø£ÙØªØ¨ Ø§ÙØªÙØ±ÙØ± Ø¯ÙÙÙØªÙØ Ø¬Ø±ÙØ¨ ØªØ§ÙÙ Ø¨Ø¹Ø¯ Ø´ÙÙØ©.';
+  // ØªØ­ÙÙ: ÙÙ Ø±ÙÙ ÙØ§Ø²Ù ÙÙÙÙ ÙÙ ÙØµØ¯Ø± ÙØ°ÙÙØ±
   const dropped = [];
   const check = (txt) => {
     const f = figureCheck(txt, top);
@@ -3824,17 +3824,17 @@ async function researchReport(topic, cid, opts) {
     blocks.push({ type: type, text: String(text) });
   };
   blocks.push({ type: 'title', text: String(doc.title || topic) });
-  blocks.push({ type: 'h2', text: 'الملخص التنفيذي' });
+  blocks.push({ type: 'h2', text: 'Ø§ÙÙÙØ®Øµ Ø§ÙØªÙÙÙØ°Ù' });
   for (const s of (doc.summary || [])) { const t = check(s); if (t) pushOnce('p', t); }
   for (const sec of (doc.sections || [])) {
     pushOnce('h2', String(sec.h || ''));
     for (const p of (sec.p || [])) { const t = check(p); if (t) pushOnce('p', t); }
     for (const b of (sec.b || [])) { const t = check(b); if (t) pushOnce('li', t); }
   }
-  blocks.push({ type: 'h2', text: 'المصادر' });
+  blocks.push({ type: 'h2', text: 'Ø§ÙÙØµØ§Ø¯Ø±' });
   top.forEach((s, i) => {
     let shown = String(s.url); try { shown = decodeURIComponent(shown); } catch (e) {}
-    blocks.push({ type: 'src', text: '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 110) + ' — ' + shown });
+    blocks.push({ type: 'src', text: '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 110) + ' â ' + shown });
   });
   if (dropped.length) console.log('[research] dropped figures with no source: ' + dropped.slice(0, 6).join(' | '));
   const words = blocks.filter((b) => b.type === 'p' || b.type === 'li').reduce((n, b) => n + String(b.text).split(/\s+/).length, 0);
@@ -3853,7 +3853,7 @@ async function researchReport(topic, cid, opts) {
   console.log('[research] hosts=' + hostCounts.size + ' biggest share=' + Math.round(share * 100) + '%');
   if (words < 700 || top.length < 10 || dupRatio > 0.15 || share > 0.34) {
     console.log('[research] gate failed, nothing sent');
-    return 'جمعت ' + top.length + ' مصدر وكتبت ' + words + ' كلمة، وده مش كفاية لتقرير محترم، فمش هبعت ملف ناقص. هجرب تاني بعد شوية.';
+    return 'Ø¬ÙØ¹Øª ' + top.length + ' ÙØµØ¯Ø± ÙÙØªØ¨Øª ' + words + ' ÙÙÙØ©Ø ÙØ¯Ù ÙØ´ ÙÙØ§ÙØ© ÙØªÙØ±ÙØ± ÙØ­ØªØ±ÙØ ÙÙØ´ ÙØ¨Ø¹Øª ÙÙÙ ÙØ§ÙØµ. ÙØ¬Ø±Ø¨ ØªØ§ÙÙ Ø¨Ø¹Ø¯ Ø´ÙÙØ©.';
   }
   let pdf = null;
   const fontBuf = await pdfFontBuffer();
@@ -3862,17 +3862,17 @@ async function researchReport(topic, cid, opts) {
     console.log('[research] pdfkit failed, falling back to the built-in engine: ' + e.message);
     try { pdf = buildPDF({ fontBytes: fontBuf, doc: blocks }); } catch (e2) { console.log('[research] fallback engine failed: ' + e2.message); }
   }
-  if (!pdf) return 'مش قادر أطلع الملف دلوقتي، جرّب تاني بعد شوية.';
-  const fname = 'تقرير-' + String(topic).replace(/[^\u0600-\u06FFa-zA-Z0-9 ]+/g, '').trim().slice(0, 30).replace(/\s+/g, '-') + '.pdf';
-  const cap = String(doc.title || topic).slice(0, 120) + '\n' + top.length + ' مصدر — ' + new Date().toLocaleDateString('ar-EG');
+  if (!pdf) return 'ÙØ´ ÙØ§Ø¯Ø± Ø£Ø·ÙØ¹ Ø§ÙÙÙÙ Ø¯ÙÙÙØªÙØ Ø¬Ø±ÙØ¨ ØªØ§ÙÙ Ø¨Ø¹Ø¯ Ø´ÙÙØ©.';
+  const fname = 'ØªÙØ±ÙØ±-' + String(topic).replace(/[^\u0600-\u06FFa-zA-Z0-9 ]+/g, '').trim().slice(0, 30).replace(/\s+/g, '-') + '.pdf';
+  const cap = String(doc.title || topic).slice(0, 120) + '\n' + top.length + ' ÙØµØ¯Ø± â ' + new Date().toLocaleDateString('ar-EG');
   try { LAST_PDF.name = fname; LAST_PDF.buf = pdf; LAST_PDF.at = Date.now(); if (!dry) await sendFileBytes(cid, pdf, fname, 'application/pdf', cap); }
-  catch (e) { console.log('[research] send failed: ' + e.message); return 'جهزت الملف بس مش قادر أبعته دلوقتي، جرّب تاني.'; }
+  catch (e) { console.log('[research] send failed: ' + e.message); return 'Ø¬ÙØ²Øª Ø§ÙÙÙÙ Ø¨Ø³ ÙØ´ ÙØ§Ø¯Ø± Ø£Ø¨Ø¹ØªÙ Ø¯ÙÙÙØªÙØ Ø¬Ø±ÙØ¨ ØªØ§ÙÙ.'; }
   await audit(cid, String(topic).slice(0, 150), 'research_pdf', 'sources=' + top.length + ' pages=~' + Math.max(1, Math.round(pdf.length / 40000)));
   console.log('[research] pdf sent ' + pdf.length + ' bytes sources=' + top.length);
   return '';
 }
 
-// ===== v233: طباعة PDF عربي بـpdfkit + bidi-js (تشكيل fontkit، ترتيب bidi-js) =====
+// ===== v233: Ø·Ø¨Ø§Ø¹Ø© PDF Ø¹Ø±Ø¨Ù Ø¨Ùpdfkit + bidi-js (ØªØ´ÙÙÙ fontkitØ ØªØ±ØªÙØ¨ bidi-js) =====
 function pdfkitEngine() {
   const PDFDocument = require('pdfkit');
   const bidi = require('bidi-js')();
@@ -3952,7 +3952,7 @@ function pdfkitEngine() {
     for (let i = 0; i < range.count; i++) {
       doc.switchToPage(range.start + i);
       doc.font('ar').fontSize(8).fillColor('#666');
-      const label = 'صفحة ' + (i + 1) + ' من ' + range.count;
+      const label = 'ØµÙØ­Ø© ' + (i + 1) + ' ÙÙ ' + range.count;
       const w = doc.widthOfString(label);
       doc.text(label, M + (CW - w) / 2, PAGE_H - M - 8, { lineBreak: false });
       doc.fillColor('#000');
@@ -3968,7 +3968,7 @@ function pdfkitEngine() {
   };
 }
 
-// ===== v235: طباعة PDF عربي — كلمة كلمة بترتيب بصري، والتشكيل من fontkit =====
+// ===== v235: Ø·Ø¨Ø§Ø¹Ø© PDF Ø¹Ø±Ø¨Ù â ÙÙÙØ© ÙÙÙØ© Ø¨ØªØ±ØªÙØ¨ Ø¨ØµØ±ÙØ ÙØ§ÙØªØ´ÙÙÙ ÙÙ fontkit =====
 function pdfTokensEngine() {
   const PDFDocument = require('pdfkit');
   const PAGE_W = 595.28, PAGE_H = 841.89, M = 48, CW = PAGE_W - 2 * M, SPACE = 3.2;
@@ -3982,7 +3982,7 @@ function pdfTokensEngine() {
       const raw = String(line).trim().split(/\s+/).filter(Boolean);
       const out = [];
       for (const w of raw) {
-        if (out.length && /^[،.:؛؟!]$/.test(w)) { out[out.length - 1] += w; continue; }
+        if (out.length && /^[Ø.:ØØ!]$/.test(w)) { out[out.length - 1] += w; continue; }
         out.push(w);
       }
       return out;
@@ -4034,7 +4034,7 @@ function pdfTokensEngine() {
     for (let i = 0; i < range.count; i++) {
       doc.switchToPage(range.start + i);
       doc.font('ar').fontSize(8).fillColor('#666');
-      const label = 'صفحة ' + (i + 1) + ' من ' + range.count;
+      const label = 'ØµÙØ­Ø© ' + (i + 1) + ' ÙÙ ' + range.count;
       const w = doc.widthOfString(label);
       doc.text(label, M + (CW - w) / 2, PAGE_H - M - 8, { lineBreak: false });
       doc.fillColor('#000');
@@ -4050,7 +4050,7 @@ function pdfTokensEngine() {
   };
 }
 
-// ===== v236: بحث على مواقع محددة + فتح الصفحات + ترتيب بالمصداقية =====
+// ===== v236: Ø¨Ø­Ø« Ø¹ÙÙ ÙÙØ§ÙØ¹ ÙØ­Ø¯Ø¯Ø© + ÙØªØ­ Ø§ÙØµÙØ­Ø§Øª + ØªØ±ØªÙØ¨ Ø¨Ø§ÙÙØµØ¯Ø§ÙÙØ© =====
 const RESEARCH_TARGETS = [
   { tier: 5, domains: ['cbe.org.eg', 'capmas.gov.eg', 'gov.eg', 'mof.gov.eg'] },
   { tier: 4, domains: ['imf.org', 'worldbank.org', 'oecd.org', 'bis.org', 'unctad.org'] },
@@ -4065,7 +4065,7 @@ async function gatherDeep(topic) {
   const jobs = [];
   for (const g of RESEARCH_TARGETS) {
     jobs.push({ q: topic + ' ' + y, d: g.domains, tier: g.tier });
-    jobs.push({ q: topic + ' تقرير أرقام إحصاء', d: g.domains, tier: g.tier });
+    jobs.push({ q: topic + ' ØªÙØ±ÙØ± Ø£Ø±ÙØ§Ù Ø¥Ø­ØµØ§Ø¡', d: g.domains, tier: g.tier });
     jobs.push({ q: topic + ' report statistics analysis', d: g.domains, tier: g.tier });
   }
   jobs.push({ q: topic + ' ' + y, d: null, tier: 2 });
@@ -4130,7 +4130,7 @@ async function fetchPages(list) {
   return out;
 }
 
-// ===== v237: بحث مجاني بديل لما Tavily يقفل (Google News RSS + GDELT) =====
+// ===== v237: Ø¨Ø­Ø« ÙØ¬Ø§ÙÙ Ø¨Ø¯ÙÙ ÙÙØ§ Tavily ÙÙÙÙ (Google News RSS + GDELT) =====
 async function gnewsSearch(q) {
   try {
     const xml = await fetchText('https://news.google.com/rss/search?q=' + encodeURIComponent(q) + '&hl=ar&gl=EG&ceid=EG:ar', 12000);
@@ -4156,7 +4156,7 @@ async function gdeltSearch(q) {
 
 async function freeDiscover(topic) {
   const y = new Date().getFullYear();
-  const qs = [topic + ' ' + y, topic + ' تقرير', topic + ' Egypt economy', topic + ' أرقام رسمية'];
+  const qs = [topic + ' ' + y, topic + ' ØªÙØ±ÙØ±', topic + ' Egypt economy', topic + ' Ø£Ø±ÙØ§Ù Ø±Ø³ÙÙØ©'];
   const out = [];
   for (const q of qs) {
     const got = await gnewsSearch(q);
@@ -4172,7 +4172,7 @@ async function freeDiscover(topic) {
   return out;
 }
 
-// ===== v238: قراءة الصفحات عبر r.jina.ai (مجاني، بيحوّل أي صفحة لنص) + صفحات رسمية ثابتة =====
+// ===== v238: ÙØ±Ø§Ø¡Ø© Ø§ÙØµÙØ­Ø§Øª Ø¹Ø¨Ø± r.jina.ai (ÙØ¬Ø§ÙÙØ Ø¨ÙØ­ÙÙÙ Ø£Ù ØµÙØ­Ø© ÙÙØµ) + ØµÙØ­Ø§Øª Ø±Ø³ÙÙØ© Ø«Ø§Ø¨ØªØ© =====
 async function readerText(url) {
   try {
     const txt = await fetchText('https://r.jina.ai/' + url, 20000);
@@ -4190,7 +4190,7 @@ const OFFICIAL_SEEDS = [
   { url: 'https://www.worldbank.org/en/country/egypt', tier: 4 },
 ];
 
-// ===== v239: بحث مجاني حقيقي — Bing News RSS بمصادر مباشرة + خلاصات صحافة =====
+// ===== v239: Ø¨Ø­Ø« ÙØ¬Ø§ÙÙ Ø­ÙÙÙÙ â Bing News RSS Ø¨ÙØµØ§Ø¯Ø± ÙØ¨Ø§Ø´Ø±Ø© + Ø®ÙØ§ØµØ§Øª ØµØ­Ø§ÙØ© =====
 console.log('[app] build: v239-freesearch');
 const V239_FEEDS = [
   { url: 'https://enterpriseam.com/feed/', tier: 4 },
@@ -4199,7 +4199,7 @@ const V239_FEEDS = [
   { url: 'https://egyptindependent.com/feed/', tier: 3 },
   { url: 'https://www.youm7.com/rss/SectionRss?SectionID=297', tier: 2 }
 ];
-const V239_STOP = ['في','من','على','عن','إلى','الى','مع','هو','هي','ما','لا','أن','ان','إن','او','أو','ثم','بعد','قبل','بين','حتى','كل','بعض','أثر','اثر','رفع','خفض','2024','2025','2026','2027'];
+const V239_STOP = ['ÙÙ','ÙÙ','Ø¹ÙÙ','Ø¹Ù','Ø¥ÙÙ','Ø§ÙÙ','ÙØ¹','ÙÙ','ÙÙ','ÙØ§','ÙØ§','Ø£Ù','Ø§Ù','Ø¥Ù','Ø§Ù','Ø£Ù','Ø«Ù','Ø¨Ø¹Ø¯','ÙØ¨Ù','Ø¨ÙÙ','Ø­ØªÙ','ÙÙ','Ø¨Ø¹Ø¶','Ø£Ø«Ø±','Ø§Ø«Ø±','Ø±ÙØ¹','Ø®ÙØ¶','2024','2025','2026','2027'];
 function v239Dec(s) { try { return decodeURIComponent(s); } catch (e) { return s; } }
 function v239Keys(topic) {
   const out = [];
@@ -4230,7 +4230,7 @@ async function v239Bing(q, mkt) {
     const xml = await fetchText('https://www.bing.com/news/search?q=' + encodeURIComponent(q) + '&format=RSS&count=30&mkt=' + mkt, 12000);
     if (!xml) { console.log('[v239] bing empty'); return []; }
     const items = v239Items(xml, 20);
-    console.log('[v239] bing «' + String(q).slice(0, 40) + '» items=' + items.length);
+    console.log('[v239] bing Â«' + String(q).slice(0, 40) + 'Â» items=' + items.length);
     return items;
   } catch (e) { console.log('[v239] bing failed: ' + e.message); return []; }
 }
@@ -4263,7 +4263,7 @@ freeDiscover = async function (topic) {
     seen.add(u);
     out.push(Object.assign({}, s, { url: u, tier: tier }));
   };
-  const qs = [t, t + ' ' + y, t + ' ' + (y - 1), t + ' تقرير', t + ' تحليل', t + ' أرقام رسمية'];
+  const qs = [t, t + ' ' + y, t + ' ' + (y - 1), t + ' ØªÙØ±ÙØ±', t + ' ØªØ­ÙÙÙ', t + ' Ø£Ø±ÙØ§Ù Ø±Ø³ÙÙØ©'];
   for (const q of qs) {
     for (const s of await v239Bing(q, 'ar-EG')) push(s, 3);
     await new Promise((r) => setTimeout(r, 700));
@@ -4304,9 +4304,9 @@ fetchPages = async function (list) {
   return out;
 };
 
-// ===== v240: كتابة التقرير على أقسام — مخطط صغير، كل قسم بمصادره، والملخص من الأقسام =====
+// ===== v240: ÙØªØ§Ø¨Ø© Ø§ÙØªÙØ±ÙØ± Ø¹ÙÙ Ø£ÙØ³Ø§Ù â ÙØ®Ø·Ø· ØµØºÙØ±Ø ÙÙ ÙØ³Ù Ø¨ÙØµØ§Ø¯Ø±ÙØ ÙØ§ÙÙÙØ®Øµ ÙÙ Ø§ÙØ£ÙØ³Ø§Ù =====
 console.log('[app] build: v240-sections');
-const V240_PLAN_DEFAULT = ['الإطار العام والسياق', 'الأرقام الرسمية والمؤشرات', 'الأثر على التمويل والتشغيل', 'القطاعات والفئات الأكثر تأثراً', 'المقارنة الإقليمية والدولية', 'التوقعات والمخاطر'];
+const V240_PLAN_DEFAULT = ['Ø§ÙØ¥Ø·Ø§Ø± Ø§ÙØ¹Ø§Ù ÙØ§ÙØ³ÙØ§Ù', 'Ø§ÙØ£Ø±ÙØ§Ù Ø§ÙØ±Ø³ÙÙØ© ÙØ§ÙÙØ¤Ø´Ø±Ø§Øª', 'Ø§ÙØ£Ø«Ø± Ø¹ÙÙ Ø§ÙØªÙÙÙÙ ÙØ§ÙØªØ´ØºÙÙ', 'Ø§ÙÙØ·Ø§Ø¹Ø§Øª ÙØ§ÙÙØ¦Ø§Øª Ø§ÙØ£ÙØ«Ø± ØªØ£Ø«Ø±Ø§Ù', 'Ø§ÙÙÙØ§Ø±ÙØ© Ø§ÙØ¥ÙÙÙÙÙØ© ÙØ§ÙØ¯ÙÙÙØ©', 'Ø§ÙØªÙÙØ¹Ø§Øª ÙØ§ÙÙØ®Ø§Ø·Ø±'];
 function v240Keys(t) {
   const out = [];
   for (const w of String(t || '').toLowerCase().split(/[^\u0600-\u06FFa-zA-Z0-9]+/)) {
@@ -4329,9 +4329,9 @@ function v240Pick(sources, keys, n) {
   return out;
 }
 function v240Prompt(topic, head, picks, minWords) {
-  const lines = picks.map((s, i) => '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 110) + ' — ' + s.url + '\n' + String(s.text || '').slice(0, 700)).join('\n\n');
-  return 'الموضوع: ' + topic + '\nالقسم المطلوب: ' + head + '\n' +
-    'اكتب ' + minWords + ' كلمة على الأقل في 3 إلى 5 فقرات، كل فقرة سطر منفصل، من المصادر اللي تحت بس. كل رقم جنبه [رقم المصدر]. ممنوع ** وممنوع عناوين فرعية وممنوع جداول. اللي مش مدعوم بمصدر متكتبهوش، ولو المصادر مش كفاية اكتب أقصر.\n\nالمصادر:\n' + lines;
+  const lines = picks.map((s, i) => '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 110) + ' â ' + s.url + '\n' + String(s.text || '').slice(0, 700)).join('\n\n');
+  return 'Ø§ÙÙÙØ¶ÙØ¹: ' + topic + '\nØ§ÙÙØ³Ù Ø§ÙÙØ·ÙÙØ¨: ' + head + '\n' +
+    'Ø§ÙØªØ¨ ' + minWords + ' ÙÙÙØ© Ø¹ÙÙ Ø§ÙØ£ÙÙ ÙÙ 3 Ø¥ÙÙ 5 ÙÙØ±Ø§ØªØ ÙÙ ÙÙØ±Ø© Ø³Ø·Ø± ÙÙÙØµÙØ ÙÙ Ø§ÙÙØµØ§Ø¯Ø± Ø§ÙÙÙ ØªØ­Øª Ø¨Ø³. ÙÙ Ø±ÙÙ Ø¬ÙØ¨Ù [Ø±ÙÙ Ø§ÙÙØµØ¯Ø±]. ÙÙÙÙØ¹ ** ÙÙÙÙÙØ¹ Ø¹ÙØ§ÙÙÙ ÙØ±Ø¹ÙØ© ÙÙÙÙÙØ¹ Ø¬Ø¯Ø§ÙÙ. Ø§ÙÙÙ ÙØ´ ÙØ¯Ø¹ÙÙ Ø¨ÙØµØ¯Ø± ÙØªÙØªØ¨ÙÙØ´Ø ÙÙÙ Ø§ÙÙØµØ§Ø¯Ø± ÙØ´ ÙÙØ§ÙØ© Ø§ÙØªØ¨ Ø£ÙØµØ±.\n\nØ§ÙÙØµØ§Ø¯Ø±:\n' + lines;
 }
 async function v240Ask(prompt, sys) {
   let t = '';
@@ -4344,12 +4344,12 @@ async function v240Ask(prompt, sys) {
   return String(t || '').replace(/\*\*/g, '').trim();
 }
 writeReport = async function (topic, sub, sources) {
-  const sys = 'إنت باحث مصري. بتكتب من المصادر اللي تحت بس. ممنوع أي رقم مش موجود في المصادر، وكل رقم جنبه [رقم المصدر]. ممنوع ** وممنوع جداول ماركداون وممنوع أي كلام عن نفسك.';
+  const sys = 'Ø¥ÙØª Ø¨Ø§Ø­Ø« ÙØµØ±Ù. Ø¨ØªÙØªØ¨ ÙÙ Ø§ÙÙØµØ§Ø¯Ø± Ø§ÙÙÙ ØªØ­Øª Ø¨Ø³. ÙÙÙÙØ¹ Ø£Ù Ø±ÙÙ ÙØ´ ÙÙØ¬ÙØ¯ ÙÙ Ø§ÙÙØµØ§Ø¯Ø±Ø ÙÙÙ Ø±ÙÙ Ø¬ÙØ¨Ù [Ø±ÙÙ Ø§ÙÙØµØ¯Ø±]. ÙÙÙÙØ¹ ** ÙÙÙÙÙØ¹ Ø¬Ø¯Ø§ÙÙ ÙØ§Ø±ÙØ¯Ø§ÙÙ ÙÙÙÙÙØ¹ Ø£Ù ÙÙØ§Ù Ø¹Ù ÙÙØ³Ù.';
   const tkeys = v240Keys(topic);
   let heads = V240_PLAN_DEFAULT.slice(0, 6);
   try {
-    const planTxt = await v240Ask('الموضوع: ' + topic + '\nاكتب 5 عناوين أقسام عربية قصيرة (٣-٦ كلمات) لتقرير عن الموضوع ده، كل عنوان في سطر، من غير ترقيم ومن غير أي كلام تاني.', 'إنت محرر تقارير عربي. ردك عناوين بس، سطر لكل عنوان.');
-    const lines = String(planTxt || '').split('\n').map((x) => x.replace(/^[-•*\d.\s]+/, '').replace(/^#+\s*/, '').trim()).filter((x) => x.length >= 6 && x.length <= 60);
+    const planTxt = await v240Ask('Ø§ÙÙÙØ¶ÙØ¹: ' + topic + '\nØ§ÙØªØ¨ 5 Ø¹ÙØ§ÙÙÙ Ø£ÙØ³Ø§Ù Ø¹Ø±Ø¨ÙØ© ÙØµÙØ±Ø© (Ù£-Ù¦ ÙÙÙØ§Øª) ÙØªÙØ±ÙØ± Ø¹Ù Ø§ÙÙÙØ¶ÙØ¹ Ø¯ÙØ ÙÙ Ø¹ÙÙØ§Ù ÙÙ Ø³Ø·Ø±Ø ÙÙ ØºÙØ± ØªØ±ÙÙÙ ÙÙÙ ØºÙØ± Ø£Ù ÙÙØ§Ù ØªØ§ÙÙ.', 'Ø¥ÙØª ÙØ­Ø±Ø± ØªÙØ§Ø±ÙØ± Ø¹Ø±Ø¨Ù. Ø±Ø¯Ù Ø¹ÙØ§ÙÙÙ Ø¨Ø³Ø Ø³Ø·Ø± ÙÙÙ Ø¹ÙÙØ§Ù.');
+    const lines = String(planTxt || '').split('\n').map((x) => x.replace(/^[-â¢*\d.\s]+/, '').replace(/^#+\s*/, '').trim()).filter((x) => x.length >= 6 && x.length <= 60);
     if (lines.length >= 4) { heads = lines.slice(0, 6); console.log('[v240] plan sections=' + heads.length); }
   } catch (e) { console.log('[v240] plan failed: ' + String(e.message).slice(0, 60)); }
   const writeOne = async (head, idx) => {
@@ -4361,7 +4361,7 @@ writeReport = async function (topic, sub, sources) {
       console.log('[v240] retry section with 2 sources: ' + String(head).slice(0, 28));
       txt = await v240Ask(v240Prompt(topic, head, picks.slice(0, 2), 130), sys);
     }
-    const paras = String(txt || '').split('\n').map((x) => x.replace(/^#+\s*/, '').replace(/^[-•*]\s+/, '').trim()).filter((x) => x.length > 60 && !/^\[?\d+\]?\s*$/.test(x));
+    const paras = String(txt || '').split('\n').map((x) => x.replace(/^#+\s*/, '').replace(/^[-â¢*]\s+/, '').trim()).filter((x) => x.length > 60 && !/^\[?\d+\]?\s*$/.test(x));
     return { h: head, p: paras.slice(0, 6), b: [] };
   };
   const out = [];
@@ -4374,10 +4374,71 @@ writeReport = async function (topic, sub, sources) {
   const doc = { title: String(topic).slice(0, 120), summary: [], sections: out.filter((x) => x.p.length) };
   if (!doc.sections.length) { console.log('[v240] nothing written'); return null; }
   const joined = doc.sections.map((s) => s.h + ': ' + s.p.join(' ').slice(0, 300)).join('\n');
-  const sumTxt = await v240Ask('الموضوع: ' + topic + '\nاكتب خمس جمل كملخص تنفيذي، كل جملة في سطر، من غير أي رقم جديد. استخدم الأرقام اللي في النص ده بس وكل رقم جنبه [رقم المصدر] زي ما هو:\n' + joined, sys);
-  let sum = String(sumTxt || '').split('\n').map((x) => x.replace(/^[-•*]\s*/, '').replace(/^#+\s*/, '').trim()).filter((x) => x.length > 40).slice(0, 5);
+  const sumTxt = await v240Ask('Ø§ÙÙÙØ¶ÙØ¹: ' + topic + '\nØ§ÙØªØ¨ Ø®ÙØ³ Ø¬ÙÙ ÙÙÙØ®Øµ ØªÙÙÙØ°ÙØ ÙÙ Ø¬ÙÙØ© ÙÙ Ø³Ø·Ø±Ø ÙÙ ØºÙØ± Ø£Ù Ø±ÙÙ Ø¬Ø¯ÙØ¯. Ø§Ø³ØªØ®Ø¯Ù Ø§ÙØ£Ø±ÙØ§Ù Ø§ÙÙÙ ÙÙ Ø§ÙÙØµ Ø¯Ù Ø¨Ø³ ÙÙÙ Ø±ÙÙ Ø¬ÙØ¨Ù [Ø±ÙÙ Ø§ÙÙØµØ¯Ø±] Ø²Ù ÙØ§ ÙÙ:\n' + joined, sys);
+  let sum = String(sumTxt || '').split('\n').map((x) => x.replace(/^[-â¢*]\s*/, '').replace(/^#+\s*/, '').trim()).filter((x) => x.length > 40).slice(0, 5);
   if (!sum.length) sum = doc.sections[0].p.slice(0, 2);
   doc.summary = sum;
   console.log('[v240] doc sections=' + doc.sections.length + ' summary=' + doc.summary.length);
+  return doc;
+};
+
+// ===== v241: كاتب الأقسام بيستخدم groq بنبرة محرر (مش بيرسونا الشات القصيرة) + حشو أمين من المصادر لو القسم طلع قصير =====
+console.log('[app] build: v241-writer');
+const V241_SYS = 'إنت محرر تقارير اقتصادية عربي. بتكتب نص طويل مفصّل من المصادر اللي تحت بس، بنبرة محرر جاد. ممنوع الاختصار وممنوع جملة أو اتنين: كل قسم لازم يطلع ٣-٥ فقرات كاملة. ممنوع أي رقم مش موجود في المصادر، وكل رقم جنبه [رقم المصدر]. ممنوع ** وممنوع جداول وممنوع عناوين فرعية.';
+async function v241Ask(prompt) {
+  let t = '';
+  for (let i = 0; i < 2; i++) {
+    try { t = await askGroq(prompt, V241_SYS); } catch (e) { console.log('[v241] groq failed: ' + String(e.message).slice(0, 70)); }
+    if (t && t.length > 500) return String(t).replace(/\*\*/g, '').trim();
+    await new Promise((r) => setTimeout(r, 4500));
+  }
+  try { t = await askGemini('research', prompt, 'auto', V241_SYS); } catch (e) { console.log('[v241] gemini failed: ' + String(e.message).slice(0, 70)); }
+  return String(t || '').replace(/\*\*/g, '').trim();
+}
+function v241Prompt(topic, head, picks, minWords) {
+  const lines = picks.map((s, i) => '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 110) + ' — ' + s.url + '\n' + String(s.text || '').slice(0, 600)).join('\n\n');
+  return 'الموضوع: ' + topic + '\nالقسم المطلوب: ' + head + '\n' +
+    'اكتب ' + minWords + ' كلمة على الأقل في 3 إلى 5 فقرات، كل فقرة سطر منفصل ومفصّلة (مين، كام، ليه، وإيه الأثر). كل رقم جنبه [رقم المصدر]. اللي مش مدعوم بمصدر متكتبهوش.\n\nالمصادر:\n' + lines;
+}
+writeReport = async function (topic, sub, sources) {
+  const tkeys = v240Keys(topic);
+  let heads = V240_PLAN_DEFAULT.slice(0, 6);
+  try {
+    const planTxt = await v241Ask('الموضوع: ' + topic + '\nاكتب 5 عناوين أقسام عربية قصيرة (٣-٦ كلمات) لتقرير عن الموضوع ده، كل عنوان في سطر، من غير ترقيم ومن غير أي كلام تاني.');
+    const lines = String(planTxt || '').split('\n').map((x) => x.replace(/^[-•*\d.\s]+/, '').replace(/^#+\s*/, '').trim()).filter((x) => x.length >= 6 && x.length <= 60);
+    if (lines.length >= 4) { heads = lines.slice(0, 6); console.log('[v241] plan sections=' + heads.length); }
+  } catch (e) { console.log('[v241] plan failed: ' + String(e.message).slice(0, 60)); }
+  const writeOne = async (head, idx) => {
+    const keys = v240Keys(head).concat(tkeys).slice(0, 12);
+    let picks = v240Pick(sources, keys, 3).filter(Boolean);
+    if (!picks.length) picks = sources.slice(idx % Math.max(1, sources.length), (idx % Math.max(1, sources.length)) + 3);
+    let txt = await v241Ask(v241Prompt(topic, head, picks, 220));
+    let paras = String(txt || '').split('\n').map((x) => x.replace(/^#+\s*/, '').replace(/^[-•*]\s+/, '').trim()).filter((x) => x.length > 60 && !/^\[?\d+\]?\s*$/.test(x));
+    let wc = paras.join(' ').split(/\s+/).filter(Boolean).length;
+    if (wc < 120 && picks.length) {
+      const fill = picks.slice(0, 2).map((s) => {
+        const body = String(s.text || '').slice(250, 1100).trim();
+        return body.length > 150 ? 'من ' + String(s.title || '').slice(0, 80) + ' — ' + body : '';
+      }).filter(Boolean);
+      for (const f of fill) paras.push(f);
+      console.log('[v241] filled section from sources: ' + String(head).slice(0, 24) + ' was=' + wc);
+    }
+    return { h: head, p: paras.slice(0, 7), b: [] };
+  };
+  const out = [];
+  for (let i = 0; i < heads.length; i += 2) {
+    const pair = heads.slice(i, i + 2);
+    const res = await Promise.all(pair.map((h, k) => writeOne(h, i + k).catch(() => ({ h: h, p: [], b: [] }))));
+    for (const r of res) out.push(r);
+    console.log('[v241] sections with text=' + out.filter((x) => x.p.length).length + '/' + heads.length);
+  }
+  const doc = { title: String(topic).slice(0, 120), summary: [], sections: out.filter((x) => x.p.length) };
+  if (!doc.sections.length) { console.log('[v241] nothing written'); return null; }
+  const joined = doc.sections.map((s) => s.h + ': ' + s.p.join(' ').slice(0, 300)).join('\n');
+  const sumTxt = await v241Ask('الموضوع: ' + topic + '\nاكتب خمس جمل كملخص تنفيذي، كل جملة في سطر، من غير أي رقم جديد. استخدم الأرقام اللي في النص ده بس وكل رقم جنبه [رقم المصدر] زي ما هو:\n' + joined);
+  let sum = String(sumTxt || '').split('\n').map((x) => x.replace(/^[-•*]\s*/, '').replace(/^#+\s*/, '').trim()).filter((x) => x.length > 40).slice(0, 5);
+  if (!sum.length) sum = doc.sections[0].p.slice(0, 2);
+  doc.summary = sum;
+  console.log('[v241] doc sections=' + doc.sections.length + ' summary=' + doc.summary.length + ' words=' + doc.sections.reduce((n, s) => n + s.p.join(' ').split(/\s+/).length, 0));
   return doc;
 };
