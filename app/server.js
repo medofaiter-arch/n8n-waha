@@ -195,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v201-quickfix';
+const BUILD = 'v204-capfix';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -448,7 +448,10 @@ function fastCapOk() {
   FAST_SENDS.push(now);
   return true;
 }
-async function rateOk() {
+async function rateOk(chatId) {
+  // شات محمد نفسه مستثنى من سقف الساعة/اليوم: أي رسالة منه لازم تاخد رد.
+  // سقف الـ240 رسالة في الساعة (fastCapOk) بيفضل شغال عليه، فالحماية من الحلقات لسه موجودة.
+  if (chatId && OWN_IDS.has(String(chatId))) return true;
   const s = await getSettings();
   const hour = Number(s.rate_hour || 0), day = Number(s.rate_day || 0);
   if (!hour && !day) return true;
@@ -1275,7 +1278,7 @@ async function send(chatId, text, opts) {
   const conversational = !!(opts && (opts.fast === true || opts.conversational === true));
   const guardSend = isGuardMsg || !!(opts && opts.guard === true);
   if (guardSend) console.log('[rate] cap bypassed for guard message chat=' + chatId);
-  if (!guardSend && !conversational && !(await rateOk())) { await recordOutbox(chatId, text, true, 'rate cap'); await audit(chatId, text, 'blocked', 'rate cap'); return false; }
+  if (!guardSend && !conversational && !(await rateOk(chatId))) { await recordOutbox(chatId, text, true, 'rate cap'); await audit(chatId, text, 'blocked', 'rate cap'); return false; }
   if (!guardSend && conversational && !fastCapOk()) { await recordOutbox(chatId, text, true, 'runaway cap'); await audit(chatId, text, 'blocked', 'runaway cap: 240 conversational sends in one hour'); return false; }
   text = await emojiFix(chatId, text);
   if (S2.prefix_on === '1' && S2.prefix_text && !String(text).startsWith(S2.prefix_text)) text = S2.prefix_text + '\n' + text;
