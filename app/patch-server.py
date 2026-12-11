@@ -131,6 +131,12 @@ rep('ومتقولش أبدًا إنك محمد.',
     'ومتقولش أبدًا إنك محمد. ومتذكرش اسم أي شركة أو مزوّد أو موديل ذكاء اصطناعي (Google, Gemini, Groq, OpenAI, GPT, ChatGPT, Claude, Llama) في أي رد.',
     'prompt: no provider names')
 
+
+# ١٠) تحية بدل السطر الجاف لما v324 يستبدل تعريف الهوية
+rep('''        t = V324_SHORT;''',
+    '''        t = (q && typeof V335_GREET !== 'undefined' && V335_GREET.test(norm(q))) ? V335_GREET_REPLY : V324_SHORT;''',
+    'v324: greeting reply instead of canned line')
+
 # ٦) endpoint تشخيص الموديلات
 PROBE = """
 // ===== probe: /admin/model-probe =====
