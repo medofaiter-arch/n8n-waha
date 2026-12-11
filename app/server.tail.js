@@ -156,7 +156,7 @@ async function todayReply(text, cid) {
   const d = j && j.data;
   const h = d && d.hijri, g = d && d.gregorian;
   const now = cairoStamp(Date.now());
-  if (!h || !g) { console.log('[today] aladhan gToH failed'); return 'مش لاقي تاريخ موثوق دلوقتي، جرّب تاني بعد شوية.'; }
+  if (!h || !g) { console.log('[today] aladhan gToH failed'); try { noteFail(cid); } catch (e) {} return 'مش لاقي تاريخ موثوق دلوقتي، جرّب تاني بعد شوية.'; }
   const weekday = new Intl.DateTimeFormat('ar-EG', { timeZone: 'Africa/Cairo', weekday: 'long' }).format(new Date());
   const gMonthAr = new Intl.DateTimeFormat('ar-EG', { timeZone: 'Africa/Cairo', month: 'long' }).format(new Date());
   await audit(cid, String(text).slice(0, 200), 'today', 'aladhan gToH ' + dmy);
@@ -168,7 +168,7 @@ async function prayerReply(text, cid) {
   if (!c.en) { console.log('[prayer] unknown place «' + c.ar + '»'); return 'مش عندي مواعيد صلاة لـ«' + c.ar + '». عندي مدن مصر: القاهرة، الإسكندرية، المنصورة، أسوان، الجيزة وغيرها. قولي اسم مدينة مصرية وأنا أجيبها.'; }
   const j = await fetchJson('https://api.aladhan.com/v1/timingsByCity?city=' + encodeURIComponent(c.en) + '&country=Egypt&method=5', 10000);
   const t = j && j.data && j.data.timings;
-  if (!t) { console.log('[prayer] aladhan failed for ' + c.en); return 'مش لاقي بيانات الصلاة دلوقتي، جرّب تاني بعد شوية.'; }
+  if (!t) { console.log('[prayer] aladhan failed for ' + c.en); try { noteFail(cid); } catch (e) {} return 'مش لاقي بيانات الصلاة دلوقتي، جرّب تاني بعد شوية.'; }
   const pick = (k) => String(t[k] || '').split(' ')[0];
   const h = j.data.date && j.data.date.hijri;
   const now = cairoStamp(Date.now());
@@ -188,7 +188,7 @@ async function hijriReply(text, cid) {
   const dmy = String(d.getUTCDate()).padStart(2, '0') + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + d.getUTCFullYear();
   const j = await fetchJson('https://api.aladhan.com/v1/gToH?date=' + dmy, 10000);
   const h = j && j.data && j.data.hijri;
-  if (!h) { console.log('[hijri] aladhan gToH failed'); return 'مش لاقي التاريخ الهجري دلوقتي، جرّب تاني بعد شوية.'; }
+  if (!h) { console.log('[hijri] aladhan gToH failed'); try { noteFail(cid); } catch (e) {} return 'مش لاقي التاريخ الهجري دلوقتي، جرّب تاني بعد شوية.'; }
   const now = cairoStamp(Date.now());
   let out = 'التاريخ الهجري النهارده: ' + h.day + ' ' + stripTashkeel(h.month && h.month.ar) + ' ' + h.year + ' هـ.';
   const wantRamadan = /رمضان/.test(n);
@@ -213,6 +213,48 @@ async function hijriReply(text, cid) {
   await audit(cid, String(text).slice(0, 200), 'hijri', 'aladhan gToH');
   return out + '\nالمصدر: Aladhan (api.aladhan.com) — قراءة ' + now + ' بتوقيت القاهرة.';
 }
+const WEATHER_CACHE = new Map();
+const WEATHER_TTL_MS = 30 * 60 * 1000;
+function weatherFromWttr(w) {
+  try {
+    const c = w && w.current_condition && w.current_condition[0];
+    const days = w && w.weather;
+    if (!c || !days || !days.length) return null;
+    const day = { time: [], temperature_2m_max: [], temperature_2m_min: [], precipitation_probability_max: [] };
+    for (const d of days.slice(0, 4)) {
+      day.time.push(String(d.date || ''));
+      day.temperature_2m_max.push(Number(d.maxtempC));
+      day.temperature_2m_min.push(Number(d.mintempC));
+      const probs = (d.hourly || []).map((h) => Number(h.chanceofrain)).filter((n) => isFinite(n));
+      day.precipitation_probability_max.push(probs.length ? Math.max.apply(null, probs) : null);
+    }
+    const cur = { temperature_2m: Number(c.temp_C), apparent_temperature: Number(c.FeelsLikeC), wind_speed_10m: Number(c.windspeedKmph), precipitation_probability: (day.precipitation_probability_max[0] == null ? null : day.precipitation_probability_max[0]) };
+    if (!isFinite(cur.temperature_2m)) return null;
+    return { cur: cur, day: day };
+  } catch (e) { return null; }
+}
+async function weatherData(latlon) {
+  const key = latlon[0] + ',' + latlon[1];
+  const hit = WEATHER_CACHE.get(key);
+  if (hit && Date.now() - hit.at < WEATHER_TTL_MS) { console.log('[weather] cache hit ' + key); return { cur: hit.cur, day: hit.day, label: hit.label, readAt: hit.at, stale: false }; }
+  const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + latlon[0] + '&longitude=' + latlon[1] + '&current=temperature_2m,apparent_temperature,precipitation_probability,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Africa%2FCairo&forecast_days=4';
+  const j = await fetchJson(url, 10000);
+  if (j && j.current && j.daily) {
+    WEATHER_CACHE.set(key, { at: Date.now(), cur: j.current, day: j.daily, label: 'Open-Meteo (api.open-meteo.com)' });
+    return { cur: j.current, day: j.daily, label: 'Open-Meteo (api.open-meteo.com)', readAt: Date.now(), stale: false };
+  }
+  console.log('[weather] open-meteo failed');
+  const w = await fetchJson('https://wttr.in/' + latlon[0] + ',' + latlon[1] + '?format=j1', 12000);
+  const wd = weatherFromWttr(w);
+  if (wd) {
+    WEATHER_CACHE.set(key, { at: Date.now(), cur: wd.cur, day: wd.day, label: 'wttr.in' });
+    console.log('[weather] answered from the wttr.in fallback');
+    return { cur: wd.cur, day: wd.day, label: 'wttr.in', readAt: Date.now(), stale: false };
+  }
+  console.log('[weather] wttr.in fallback failed too');
+  if (hit) { console.log('[weather] serving the last good reading ' + key); return { cur: hit.cur, day: hit.day, label: hit.label, readAt: hit.at, stale: true }; }
+  return null;
+}
 async function weatherReply(text, cid) {
   const c = cityFrom(text);
   let latlon = c.en ? CITY_COORDS[c.en] : null;
@@ -224,10 +266,9 @@ async function weatherReply(text, cid) {
   // v208: مكان متسمّى ومش لاقيينه — نقولها، مش نرد بطقس المنصورة
   if (!latlon && c.named) { console.log('[weather] unknown place «' + c.ar + '»'); return 'مش لاقي طقس لـ«' + c.ar + '». جرّب اسم مدينة تانية أو اكتبها بالإنجليزي.'; }
   if (!latlon) latlon = CITY_COORDS.Mansoura;
-  const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + latlon[0] + '&longitude=' + latlon[1] + '&current=temperature_2m,apparent_temperature,precipitation_probability,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Africa%2FCairo&forecast_days=4';
-  const j = await fetchJson(url, 10000);
-  const cur = j && j.current, day = j && j.daily;
-  if (!cur || !day) { console.log('[weather] open-meteo failed'); return 'مش لاقي بيانات الطقس دلوقتي، جرّب تاني بعد شوية.'; }
+  const wx = await weatherData(latlon);
+  const cur = wx && wx.cur, day = wx && wx.day;
+  if (!cur || !day) { console.log('[weather] every weather source failed'); try { noteFail(cid); } catch (e) {} return 'مش لاقي بيانات الطقس دلوقتي، جرّب تاني بعد شوية.'; }
   const now = cairoStamp(Date.now());
   const threeDay = /(٣|3|تلات|ثلاث|توقعات|بكره|بكرة|الاسبوع)/.test(norm(text));
   let out = 'الطقس في ' + cityAr(c) + ' دلوقتي: ' + Math.round(cur.temperature_2m) + '° (محسوسة ' + Math.round(cur.apparent_temperature) + '°).\nالنهارده من ' + Math.round(day.temperature_2m_min[0]) + '° لـ ' + Math.round(day.temperature_2m_max[0]) + '°، احتمال المطر ' + (day.precipitation_probability_max[0] == null ? '—' : day.precipitation_probability_max[0] + '%') + '، الرياح ' + Math.round(cur.wind_speed_10m) + ' كم/س.';
@@ -236,8 +277,8 @@ async function weatherReply(text, cid) {
     for (let i = 1; i <= 3; i++) { const dt = String(day.time[i] || '').split('-'); out += '\n' + (dt.length === 3 ? (dt[2] + '/' + dt[1]) : day.time[i]) + ': ' + Math.round(day.temperature_2m_min[i]) + '° – ' + Math.round(day.temperature_2m_max[i]) + '°، مطر ' + (day.precipitation_probability_max[i] == null ? '—' : day.precipitation_probability_max[i] + '%'); }
   }
   try { noteLive(cid, String(text)); } catch (e) {}
-  await audit(cid, String(text).slice(0, 200), 'weather', 'open-meteo ' + c.en);
-  return out + '\nالمصدر: Open-Meteo (api.open-meteo.com) — قراءة ' + now + ' بتوقيت القاهرة.';
+  await audit(cid, String(text).slice(0, 200), 'weather', wx.label + ' ' + c.en);
+  return out + '\nالمصدر: ' + wx.label + ' — قراءة ' + cairoStamp(wx.readAt) + ' بتوقيت القاهرة.' + (wx.stale ? ' (دي آخر قراءة ناجحة، المصدر مش رادّ دلوقتي)' : '');
 }
 
 // ===== أسعار منتجات من متاجر مصرية =====
@@ -1563,6 +1604,32 @@ async function ownerAnswer(chatId, text) {
     console.log('[answer] reminder created chat=' + chatId + ' in ' + Math.round(rem.ms / 60000) + 'min');
     return reminderAck(rem);
   }
+  // v215: «تحب أدور؟» بعدها «أيوه» — الوعد بيتنفّذ هنا، في نفس المسار اللي بيرد
+  try {
+    const ps = await getPendingSearch(chatId);
+    const n0 = norm(t);
+    const w0 = n0.split(' ').filter(Boolean);
+    const yesish0 = SEARCH_YES.includes(n0) || (w0.length > 1 && w0.length <= 3 && w0.every((w) => SEARCH_YES.includes(w) || YES_WORDS.includes(w)));
+    const searchAsk0 = /^(?:(?:ايوه|أيوه|تمام|اكيد|أكيد|يلا|طب|طيب)\s+)?(?:دور|ابحث|بحث|ابحثلي)$/.test(n0);
+    if (ps && ps.question) {
+      if (yesish0) {
+        await clearPendingSearch(chatId);
+        console.log('[offer] approved, searching: ' + String(ps.question).slice(0, 60));
+        await audit(chatId, String(t).slice(0, 120), 'search_yes', 'search offer approved -> ' + String(ps.question).slice(0, 80)).catch(() => {});
+        let body0 = '';
+        try { body0 = await composeDraft(ps.question, true, chatId, { notify: false, approved: true }); } catch (e) { console.log('[offer] search failed: ' + e.message); }
+        if (body0 && String(body0).trim()) { try { noteLive(chatId, ps.question); ctxSet(chatId, ps.question); } catch (e) {} return String(body0).slice(0, 2600); }
+        return 'معلش، البحث وقع دلوقتي. جرّب تسألني تاني وأنا أدور.';
+      }
+      if (NO_WORDS.includes(n0)) { await clearPendingSearch(chatId); console.log('[offer] declined by ' + chatId); return 'تمام، مش هبحث.'; }
+      if (searchAsk0) { await clearPendingSearch(chatId); console.log('[offer] search asked with nothing armed chat=' + chatId); return 'أدور على إيه بالظبط؟ اكتبلي الموضوع وأنا أدور عليه وأجيبلك المصادر.'; }
+      await clearPendingSearch(chatId);
+      console.log('[offer] pending cleared, new message from ' + chatId);
+    } else if (searchAsk0) {
+      console.log('[offer] search asked with nothing armed chat=' + chatId);
+      return 'أدور على إيه بالظبط؟ اكتبلي الموضوع وأنا أدور عليه وأجيبلك المصادر.';
+    }
+  } catch (e) { console.log('[offer] check failed: ' + e.message); }
   let q = t;
   try { noteUserQ(chatId, t); } catch (e) {}
   // v212: المتابعة القصيرة بتتحل من آخر رد فعلًا، قبل ما دمج التوضيح ياخدها لموضوع أقدم
@@ -1570,9 +1637,11 @@ async function ownerAnswer(chatId, text) {
   let followMerged = false;
   try {
     const lt = lastTurn(chatId);
+    if (lt && lt.kind === 'failed' && isBareFollowUp(t)) { console.log('[follow] last live fetch failed, not continuing it chat=' + chatId); return FOLLOW_FAIL_LINE; }
     if (lt && isBareFollowUp(t)) {
       if (lt.kind === 'live' && lt.lq) { q = followMerge(lt.lq, t); followMerged = true; console.log('[follow] merged with last live question chat=' + chatId + ' | ' + String(q).slice(0, 60)); }
-      followCtx = '\n\nآخر تبادل في الشات ده: سؤاله كان «' + String(lt.q || '').slice(0, 200) + '» وردّك عليه كان «' + String(lt.a || '').slice(0, 400) + '». رسالته الجديدة متابعة قصيرة على الرد ده، مش على موضوع أقدم. جاوب على نفس الموضوع اللي في ردّك الأخير. ولو مش باين هو بيسأل عن إيه بالظبط، اسأله سؤال قصير واحد بس من غير ما تخمّن موضوع تاني.';
+      if (lt && lt.kind === 'failed') followCtx = '';
+      else followCtx = '\n\nآخر تبادل في الشات ده: سؤاله كان «' + String(lt.q || '').slice(0, 200) + '» وردّك عليه كان «' + String(lt.a || '').slice(0, 400) + '». رسالته الجديدة متابعة قصيرة على الرد ده، مش على موضوع أقدم. جاوب على نفس الموضوع اللي في ردّك الأخير. ولو مش باين هو بيسأل عن إيه بالظبط، اسأله سؤال قصير واحد بس من غير ما تخمّن موضوع تاني.';
       console.log('[follow] context attached chat=' + chatId + ' kind=' + (lt.kind || 'model'));
     }
   } catch (e) { console.log('[follow] failed: ' + e.message); }
@@ -1591,7 +1660,11 @@ async function ownerAnswer(chatId, text) {
       else if (looksLikePrayerQ(q)) live = await prayerReply(q, chatId);
       else if (looksLikeHijriQ(q)) live = await hijriReply(q, chatId);
       else if (looksLikeWeatherQ(q)) live = await weatherReply(q, chatId);
-      if (live) { try { noteLive(chatId, q); ctxSet(chatId, q); } catch (e) {} console.log('[answer] live-data answered chat=' + chatId); return String(live).slice(0, 2600); }
+      if (live) {
+        if (isLiveFail(live)) { try { noteFail(chatId); } catch (e) {} console.log('[answer] live-data failed upstream, not a subject chat=' + chatId); }
+        else { try { noteLive(chatId, q); ctxSet(chatId, q); } catch (e) {} }
+        console.log('[answer] live-data answered chat=' + chatId); return String(live).slice(0, 2600);
+      }
     }
   } catch (e) { console.log('[answer] live-data failed: ' + e.message); }
   // سعر/صرف/ذهب/عملة رقمية: نفس واجهة الأسعار اللحظية اللي المسار القديم بيستخدمها، قبل أي بحث
