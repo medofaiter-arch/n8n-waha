@@ -906,7 +906,11 @@ async function onChatSearchAnswer(chatId, q) {
   let ans = '';
   try { ans = await askGemini(chatId, 'السؤال: ' + q + '\n\nالمصادر:\n' + ctx, 'auto', prompt); } catch (e) { console.log('[onchat-search] model failed: ' + e.message); }
   ans = String(ans || '').trim();
-  if (!ans) return '';
+  if (!ans) {
+    const sn = (function () { try { return cleanSnippet(srcs[0].text || ''); } catch (e) { return ''; } })();
+    ans = sn ? ('أقرب حاجة لقيتها: ' + sn) : 'لقيت مصادر على الموضوع ده، شوف اللينكات تحت.';
+    console.log('[onchat-search] model empty, answered from the first source');
+  }
   try { ans = stripRefs(ans); } catch (e) {}
   try { ans = await presendPass(chatId, q, ans, async () => ans); } catch (e) { console.log('[onchat-search] presend skipped: ' + e.message); }
   await audit(chatId, String(q).slice(0, 120), 'search_reply', 'web search in an on-chat, ' + srcs.length + ' sources').catch(() => {});
@@ -918,7 +922,7 @@ function isBareNudge(t) {
   n = n.replace(/[^\u0600-\u06FFa-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!n) return false;
   n = n.replace(/^(يا|هيا|ي|ه)\s+/, '');
-  n = n.replace(/^(ليثه|ليث)\b/, '').trim();
+  n = n.replace(/^(ليثه|ليث)\s*/, '').trim();
   return n.length <= 2;
 }
 const HOOK_SEEN = new Map();
