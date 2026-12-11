@@ -112,7 +112,7 @@ function cityFrom(text) {
 }
 function looksLikePrayerQ(t) { const n = norm(t); const names = /(الفجر|الظهر|العصر|المغرب|العشاء)/.test(n); const intent = /(صلاه|مواعيد|مواقيت|وقت|امتي|امتي|اذان)/.test(n); return ((intent && names) || /(مواعيد الصلاه|مواقيت الصلاه|وقت الصلاه|الاذان)/.test(n)) && !/(صلاه.*(كم ركعه|ازاي))/.test(n); }
 function looksLikeHijriQ(t) { const n = norm(t); return /(هجري|هجريه|التاريخ الهجري|رمضان|عيد الفطر|عيد الاضحي|العيد|الشهر الهجري)/.test(n); }
-function looksLikeTodayQ(t) { const n = norm(t); return /(النهارده كام|كام النهارده|انهارده كام|تاريخ اليوم|يوم ايه|ايه اليوم|اليوم ايه|احنا في شهر|شهر ايه|الشهر كام|كام التاريخ|تاريخ النهارده)/.test(n); }
+function looksLikeTodayQ(t) { const n = norm(t); return /(النهارده كام|كام النهارده|انهارده كام|تاريخ اليوم|يوم ايه|ايه اليوم|اليوم ايه|احنا في شهر|شهر ايه|الشهر كام|كام التاريخ|تاريخ النهارده|تاريخ بكره|تاريخ بكره|بكره كام|كام بكره|تاريخ امبارح|امبارح كام|كام امبارح|بعد بكره كام|تاريخ بعد بكره)/.test(n); }
 const DATE_MONTHS = [['يناير',1],['فبراير',2],['مارس',3],['ابريل',4],['إبريل',4],['مايو',5],['يونيو',6],['يوليو',7],['اغسطس',8],['أغسطس',8],['سبتمبر',9],['اكتوبر',10],['أكتوبر',10],['نوفمبر',11],['ديسمبر',12]];
 // v208: تاريخ مكتوب صريح — بنحسبه، مش بنرد بتاريخ النهارده
 function explicitDateIn(t) {
@@ -149,19 +149,23 @@ function priceishQ(t) {
 }
 async function todayReply(text, cid) {
   // تاريخ القاهرة النهارده من نفس مصدر الهجري
-  const nowParts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date());
-  const [dd, mm, yy] = nowParts.split('/');
-  const dmy = dd + '-' + mm + '-' + yy;
+  // v219: «بكره» مش النهارده — بنجيب اليوم اللي اتسأل عنه
+  const nQ = norm(text);
+  const dayOff = /(بعد\s*بكره|بعد\s*غد)/.test(nQ) ? 2 : /(بكره|غدا)/.test(nQ) ? 1 : /(امبارح|امس)/.test(nQ) ? -1 : 0;
+  const dayLabel = dayOff === 1 ? 'بكره' : dayOff === 2 ? 'بعد بكره' : dayOff === -1 ? 'امبارح' : 'النهارده';
+  const cairoMs = Date.now() + 2 * 3600 * 1000 + dayOff * 86400000;
+  const cdm = new Date(cairoMs);
+  const dmy = String(cdm.getUTCDate()).padStart(2, '0') + '-' + String(cdm.getUTCMonth() + 1).padStart(2, '0') + '-' + cdm.getUTCFullYear();
   const j = await fetchJson('https://api.aladhan.com/v1/gToH?date=' + dmy, 10000);
   const d = j && j.data;
   const h = d && d.hijri, g = d && d.gregorian;
   const now = cairoStamp(Date.now());
   if (!h || !g) { console.log('[today] aladhan gToH failed'); try { noteFail(cid); } catch (e) {} return 'مش لاقي تاريخ موثوق دلوقتي، جرّب تاني بعد شوية.'; }
-  const weekday = new Intl.DateTimeFormat('ar-EG', { timeZone: 'Africa/Cairo', weekday: 'long' }).format(new Date());
-  const gMonthAr = new Intl.DateTimeFormat('ar-EG', { timeZone: 'Africa/Cairo', month: 'long' }).format(new Date());
+  const weekday = new Intl.DateTimeFormat('ar-EG', { timeZone: 'UTC', weekday: 'long' }).format(cdm);
+  const gMonthAr = new Intl.DateTimeFormat('ar-EG', { timeZone: 'UTC', month: 'long' }).format(cdm);
   try { noteSourced(cid, 'today'); } catch (e) {}
   await audit(cid, String(text).slice(0, 200), 'today', 'aladhan gToH ' + dmy);
-  return 'النهارده ' + weekday + ' ' + Number(g.day) + ' ' + gMonthAr + ' ' + g.year + ' (' + dmy + ').\nبالهجري: ' + h.day + ' ' + stripTashkeel(h.month && h.month.ar) + ' ' + h.year + ' هـ.\nالمصدر: Aladhan (api.aladhan.com) — قراءة ' + now + ' بتوقيت القاهرة.';
+  return dayLabel + ' ' + weekday + ' ' + Number(g.day) + ' ' + gMonthAr + ' ' + g.year + ' (' + dmy + ').\nبالهجري: ' + h.day + ' ' + stripTashkeel(h.month && h.month.ar) + ' ' + h.year + ' هـ.\nالمصدر: Aladhan (api.aladhan.com) — قراءة ' + now + ' بتوقيت القاهرة.';
 }
 function looksLikeWeatherQ(t) { const n = norm(t); return /(طقس|الجو|حراره|درجه الحراره|مطر|امطار|رياح|weather)/.test(n); }
 async function prayerReply(text, cid) {
