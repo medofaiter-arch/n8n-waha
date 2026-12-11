@@ -2907,6 +2907,13 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end(panelHtml(st, nums, logs));
     }
+    if (url.pathname === '/admin/lastpdf') {
+      if (!LAST_PDF.buf) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('no pdf yet'); return; }
+      res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Disposition': 'attachment; filename="report.pdf"', 'Content-Length': String(LAST_PDF.buf.length) });
+      res.end(LAST_PDF.buf);
+      console.log('[pdf] served last pdf ' + LAST_PDF.buf.length + ' bytes');
+      return;
+    }
     if (url.pathname === '/admin/settings' && req.method === 'POST') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       let body = '';
@@ -3594,6 +3601,7 @@ function buildPDF(opts) {
 
 // ===== v226: تقرير بحث عميق -> PDF عربي =====
 // المحرك فوق ده بيبني ملف PDF عربي (حروف موصولة، من اليمين، خط مضمّن).
+const LAST_PDF = { name: '', buf: null, at: 0 };
 const PDF_FONT_URL = 'https://fonts.gstatic.com/s/amiri/v30/J7aRnpd8CGxBHqUp.ttf';
 let PDF_FONT_BUF = null;
 async function pdfFontBuffer() {
@@ -3801,7 +3809,7 @@ async function researchReport(topic, cid) {
   catch (e) { console.log('[research] pdf failed: ' + e.message); return 'مش قادر أطلع الملف دلوقتي، جرّب تاني بعد شوية.'; }
   const fname = 'تقرير-' + String(topic).replace(/[^\u0600-\u06FFa-zA-Z0-9 ]+/g, '').trim().slice(0, 30).replace(/\s+/g, '-') + '.pdf';
   const cap = String(doc.title || topic).slice(0, 120) + '\n' + top.length + ' مصدر — ' + new Date().toLocaleDateString('ar-EG');
-  try { await sendFileBytes(cid, pdf, fname, 'application/pdf', cap); }
+  try { LAST_PDF.name = fname; LAST_PDF.buf = pdf; LAST_PDF.at = Date.now(); await sendFileBytes(cid, pdf, fname, 'application/pdf', cap); }
   catch (e) { console.log('[research] send failed: ' + e.message); return 'جهزت الملف بس مش قادر أبعته دلوقتي، جرّب تاني.'; }
   await audit(cid, String(topic).slice(0, 150), 'research_pdf', 'sources=' + top.length + ' pages=~' + Math.max(1, Math.round(pdf.length / 40000)));
   console.log('[research] pdf sent ' + pdf.length + ' bytes sources=' + top.length);
