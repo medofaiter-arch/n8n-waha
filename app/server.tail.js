@@ -7746,3 +7746,48 @@ v301Report = async function () {
   return '📋 *تقرير آخر ١٢ ساعة* — ' + out.length + ' محادثة\n\n' + out.join('\n\n');
 };
 console.log('[v304] report cleaned: no repeats, 3 lines per chat, group names');
+// ===== v305: تعريف ليث الكامل + عدد المصادر + سعر من غير مصدر = مش متأكد =====
+console.log('[app] build: v305-identity');
+const v305Build = 'v305-identity';
+const v305IdBase = onChatReply;
+onChatReply = async function (chatId, q, group, extraCtx) {
+  const n = norm(String(q || ''));
+  const idQ = /(انت مين|إنت مين|مين انت|مين إنت|اسمك ايه|اسمك إيه|انت ليث|إنت ليث|ازيك يا ليث|إزيك يا ليث|بتعمل ايه|بتعمل إيه|صاحبك مين|بتشتغل لمين)/;
+  if (idQ.test(n)) {
+    console.log('[v305] identity answered from code');
+    return 'أنا ليث، المساعد الآلي بتاع محمد، وبشتغل من الرقم ده. محمد صاحبي ومالك الرقم، وبشتغل ليه: بجمع وبعرض وبساعد في الكلام العادي، وبيدافع عنه — مش بتكلم عنه بالسوء ومش بدّي حد معلومات عنه. أي حاجة فيها التزام أو فلوس أو موعد أو رأي باسمه، بسيبها له يقررها بنفسه.';
+  }
+  return v305IdBase(chatId, q, group, extraCtx);
+};
+const v305SearchBase = onChatSearchAnswer;
+onChatSearchAnswer = async function (chatId, q) {
+  const res = await v305SearchBase(chatId, q);
+  try {
+    const s = String(res || '');
+    const hosts = new Set();
+    const re = /https?:\/\/([^\/\s)»"']+)/g;
+    let m;
+    while ((m = re.exec(s)) !== null) {
+      const h = m[1].toLowerCase().replace(/^www\./, '');
+      if (h.indexOf('bing.com') >= 0 || h.indexOf('google.') >= 0) continue;
+      hosts.add(h);
+    }
+    if (hosts.size) return s + '\n\nقرأت ' + hosts.size + ' مصدر قبل الرد.';
+  } catch (e) {}
+  return res;
+};
+const v305SendBase = send;
+send = async function (chatId, text, opts) {
+  let t = String(text == null ? '' : text);
+  try {
+    const hasNumber = /[0-9٠-٩]{2,}/.test(t);
+    const hasSource = /(مصدر|المصادر|https?:\/\/|open\.er-api|wttr\.in|aladhan|coinbase|coingecko)/i.test(t);
+    const pricey = /(جنيه|دولار|يورو|سعر|بكام|تكلفة|تكلفه)/.test(t);
+    if (hasNumber && pricey && !hasSource) {
+      t = t + '\n\n(الرقم ده من غير مصدر مؤكد — مش متأكد منه، فتأكد قبل ما تعتمد عليه.)';
+      console.log('[v305] unsourced price flagged');
+    }
+  } catch (e) {}
+  return v305SendBase(chatId, t, opts);
+};
+console.log('[v305] identity + source count + unsourced price guard armed');
