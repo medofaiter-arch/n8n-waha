@@ -1749,6 +1749,16 @@ async function ownerAnswer(chatId, text) {
       console.log('[answer] live price unavailable -> search chat=' + chatId);
     }
   } catch (e) { console.log('[answer] live price failed: ' + e.message); }
+  // v226: «تقرير عن ...» -> بحث عميق وملف PDF في الشات
+  try {
+    if (!writingAsk && isResearchAsk(q)) {
+      const rTopic = researchTopic(q) || String(q);
+      console.log('[research] report asked chat=' + chatId + ' topic=' + rTopic.slice(0, 60));
+      const rr = await researchReport(rTopic, chatId);
+      if (!rr) { try { ctxSet(chatId, q); } catch (e) {} return 'الملف فوق ☝️'; }
+      return String(rr).slice(0, 400);
+    }
+  } catch (e) { console.log('[research] path failed: ' + e.message); }
   let ans = '';
   // v212: سؤال أخبار -> مسار الأخبار المخصص (بيستنى المصادر ويرجّعها معاها)
   try {
@@ -3311,3 +3321,454 @@ init()
     setInterval(() => { loadOwnIds().catch(() => {}); }, 10 * 60 * 1000);
   }))
   .catch((e) => { console.error('[app] startup failed', (e && (e.stack || e.message)) || String(e)); process.exit(1); });
+
+// Minimal Arabic-capable PDF writer: TrueType embedding + Identity-H + presentation-form shaping.
+
+function u16(b, o) { return (b[o] << 8) | b[o + 1]; }
+function u32(b, o) { return ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0; }
+function s16(b, o) { const v = u16(b, o); return v & 0x8000 ? v - 0x10000 : v; }
+
+function parseTTF(buf) {
+  const n = u16(buf, 4);
+  const tabs = {};
+  for (let i = 0; i < n; i++) {
+    const o = 12 + 16 * i;
+    const tag = buf.toString('latin1', o, o + 4);
+    tabs[tag] = { off: u32(buf, o + 8), len: u32(buf, o + 12) };
+  }
+  const head = tabs.head.off;
+  const unitsPerEm = u16(buf, head + 18);
+  const bbox = [s16(buf, head + 36), s16(buf, head + 38), s16(buf, head + 40), s16(buf, head + 42)];
+  const hhea = tabs.hhea.off;
+  const ascender = s16(buf, hhea + 4), descender = s16(buf, hhea + 6);
+  const numHMetrics = u16(buf, hhea + 34);
+  const numGlyphs = u16(buf, tabs.maxp.off + 4);
+  const hm = tabs.hmtx.off;
+  const adv = [];
+  for (let i = 0; i < numHMetrics; i++) adv.push(u16(buf, hm + 4 * i));
+  const advOf = (gid) => (gid < numHMetrics ? adv[gid] : (adv[numHMetrics - 1] || 0));
+  const cm = tabs.cmap.off;
+  const nSub = u16(buf, cm + 2);
+  let best = null;
+  for (let i = 0; i < nSub; i++) {
+    const pid = u16(buf, cm + 4 + 8 * i);
+    const off = u32(buf, cm + 8 + 8 * i);
+    const fmt = u16(buf, cm + off);
+    if (fmt === 4 && (pid === 3 || pid === 0)) best = cm + off;
+  }
+  if (!best) throw new Error('no cmap format 4');
+  const segX2 = u16(buf, best + 6);
+  const seg = segX2 / 2;
+  const endO = best + 14, startO = endO + segX2 + 2, deltaO = startO + segX2, rangeO = deltaO + segX2;
+  const gidOf = (cp) => {
+    for (let i = 0; i < seg; i++) {
+      const end = u16(buf, endO + 2 * i);
+      if (cp > end) continue;
+      const start = u16(buf, startO + 2 * i);
+      if (cp < start) return 0;
+      const delta = s16(buf, deltaO + 2 * i);
+      const ro = u16(buf, rangeO + 2 * i);
+      if (ro === 0) return (cp + delta) & 0xffff;
+      const gi = rangeO + 2 * i + ro + 2 * (cp - start);
+      const g = u16(buf, gi);
+      return g === 0 ? 0 : (g + delta) & 0xffff;
+    }
+    return 0;
+  };
+  return { buf, unitsPerEm, bbox, ascender, descender, numGlyphs, advOf, gidOf };
+}
+
+const AR = {
+  '\u0621': [0xFE80, 0xFE80, 0, 0],
+  '\u0622': [0xFE81, 0xFE82, 0, 0],
+  '\u0623': [0xFE83, 0xFE84, 0, 0],
+  '\u0624': [0xFE85, 0xFE86, 0, 0],
+  '\u0625': [0xFE87, 0xFE88, 0, 0],
+  '\u0626': [0xFE89, 0xFE8A, 0xFE8B, 0xFE8C],
+  '\u0627': [0xFE8D, 0xFE8E, 0, 0],
+  '\u0628': [0xFE8F, 0xFE90, 0xFE91, 0xFE92],
+  '\u0629': [0xFE93, 0xFE94, 0, 0],
+  '\u062A': [0xFE95, 0xFE96, 0xFE97, 0xFE98],
+  '\u062B': [0xFE99, 0xFE9A, 0xFE9B, 0xFE9C],
+  '\u062C': [0xFE9D, 0xFE9E, 0xFE9F, 0xFEA0],
+  '\u062D': [0xFEA1, 0xFEA2, 0xFEA3, 0xFEA4],
+  '\u062E': [0xFEA5, 0xFEA6, 0xFEA7, 0xFEA8],
+  '\u062F': [0xFEA9, 0xFEAA, 0, 0],
+  '\u0630': [0xFEAB, 0xFEAC, 0, 0],
+  '\u0631': [0xFEAD, 0xFEAE, 0, 0],
+  '\u0632': [0xFEAF, 0xFEB0, 0, 0],
+  '\u0633': [0xFEB1, 0xFEB2, 0xFEB3, 0xFEB4],
+  '\u0634': [0xFEB5, 0xFEB6, 0xFEB7, 0xFEB8],
+  '\u0635': [0xFEB9, 0xFEBA, 0xFEBB, 0xFEBC],
+  '\u0636': [0xFEBD, 0xFEBE, 0xFEBF, 0xFEC0],
+  '\u0637': [0xFEC1, 0xFEC2, 0xFEC3, 0xFEC4],
+  '\u0638': [0xFEC5, 0xFEC6, 0xFEC7, 0xFEC8],
+  '\u0639': [0xFEC9, 0xFECA, 0xFECB, 0xFECC],
+  '\u063A': [0xFECD, 0xFECE, 0xFECF, 0xFED0],
+  '\u0640': [0x0640, 0x0640, 0x0640, 0x0640],
+  '\u0641': [0xFED1, 0xFED2, 0xFED3, 0xFED4],
+  '\u0642': [0xFED5, 0xFED6, 0xFED7, 0xFED8],
+  '\u0643': [0xFED9, 0xFEDA, 0xFEDB, 0xFEDC],
+  '\u0644': [0xFEDD, 0xFEDE, 0xFEDF, 0xFEE0],
+  '\u0645': [0xFEE1, 0xFEE2, 0xFEE3, 0xFEE4],
+  '\u0646': [0xFEE5, 0xFEE6, 0xFEE7, 0xFEE8],
+  '\u0647': [0xFEE9, 0xFEEA, 0xFEEB, 0xFEEC],
+  '\u0648': [0xFEED, 0xFEEE, 0, 0],
+  '\u0649': [0xFEEF, 0xFEF0, 0, 0],
+  '\u064A': [0xFEF1, 0xFEF2, 0xFEF3, 0xFEF4],
+};
+const LAM_ALEF = { '\u0622': [0xFEF5, 0xFEF6], '\u0623': [0xFEF7, 0xFEF8], '\u0625': [0xFEF9, 0xFEFA], '\u0627': [0xFEFB, 0xFEFC] };
+const HARAKAT = /[\u064B-\u0652\u0670]/;
+const isArabic = (ch) => /[\u0600-\u06FF]/.test(ch);
+
+function shapeArabic(text) {
+  const src = Array.from(String(text || ''));
+  const out = [];
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (!isArabic(ch)) { out.push(ch); continue; }
+    if (HARAKAT.test(ch)) { out.push(ch); continue; }
+    if (ch === '\u0644' && i + 1 < src.length && LAM_ALEF[src[i + 1]]) {
+      const next = src[i + 1];
+      let after = null;
+      for (let k = i + 2; k < src.length; k++) { if (HARAKAT.test(src[k])) continue; after = src[k]; break; }
+      const joinsAfter = after && AR[after] && (AR[after][2] || AR[after][3]);
+      const forms = LAM_ALEF[next];
+      out.push(String.fromCharCode(joinsAfter ? forms[1] : forms[0]));
+      i++;
+      continue;
+    }
+    const forms = AR[ch];
+    if (!forms) { out.push(ch); continue; }
+    let prev = null, next = null;
+    for (let k = i - 1; k >= 0; k--) { if (HARAKAT.test(src[k])) continue; prev = src[k]; break; }
+    for (let k = i + 1; k < src.length; k++) { if (HARAKAT.test(src[k])) continue; next = src[k]; break; }
+    const prevJoins = prev && AR[prev] && (AR[prev][2] || AR[prev][3]);
+    const nextJoins = next && AR[next] && (AR[next][2] || AR[next][3]);
+    let code = forms[0];
+    if (prevJoins && forms[3] && nextJoins) code = forms[3];
+    else if (prevJoins && forms[1]) code = forms[1];
+    else if (nextJoins && forms[2]) code = forms[2];
+    out.push(String.fromCharCode(code));
+  }
+  return out.join('');
+}
+
+function tokensOf(line) {
+  const parts = [];
+  let cur = '', curAr = null;
+  for (const ch of Array.from(line)) {
+    const isAr = isArabic(ch);
+    if (curAr === null) { curAr = isAr; cur = ch; continue; }
+    if (isAr === curAr) cur += ch;
+    else { parts.push({ ar: curAr, s: cur }); cur = ch; curAr = isAr; }
+  }
+  if (cur) parts.push({ ar: curAr, s: cur });
+  const toks = [];
+  for (const p of parts) {
+    for (const seg of p.s.split(/(\s+)/)) { if (seg.length) toks.push({ ar: p.ar, s: seg }); }
+  }
+  return toks;
+}
+
+function reverseRuns(line) {
+  const toks = tokensOf(line);
+  const out = [];
+  for (let i = toks.length - 1; i >= 0; i--) out.push(toks[i].s);
+  return out.join('');
+}
+
+function visual(line) {
+  const parts = [];
+  let cur = '', curAr = null;
+  for (const ch of Array.from(String(line))) {
+    const isAr = isArabic(ch);
+    if (curAr === null) { curAr = isAr; cur = ch; continue; }
+    if (isAr === curAr) cur += ch;
+    else { parts.push({ ar: curAr, s: cur }); cur = ch; curAr = isAr; }
+  }
+  if (cur) parts.push({ ar: curAr, s: cur });
+  const out = [];
+  for (const p of parts) {
+    if (p.ar) out.push(Array.from(shapeArabic(p.s)).reverse().join(''));
+    else out.push(p.s);
+  }
+  return out.reverse().join('');
+}
+
+function buildPDF(opts) {
+  const font = parseTTF(opts.fontBytes);
+  const PAGE_W = 595, PAGE_H = 842, M = 48;
+  const pages = [];
+  let cur = null;
+  let y = 0;
+  const used = new Set();
+  const gidFor = (cp) => { let g = font.gidOf(cp); if (!g) g = font.gidOf(0x20) || 1; return g; };
+  const enc = (str) => {
+    let hex = '';
+    for (const ch of Array.from(str)) { const g = gidFor(ch.codePointAt(0)); used.add(g); hex += g.toString(16).padStart(4, '0'); }
+    return hex;
+  };
+  const widthOf = (str, size) => {
+    let w = 0;
+    for (const ch of Array.from(str)) w += font.advOf(gidFor(ch.codePointAt(0)));
+    return (w / font.unitsPerEm) * size;
+  };
+  const newPage = () => { cur = { ops: [] }; pages.push(cur); y = PAGE_H - M; };
+  newPage();
+  const drawAt = (vis, size, x, gray) => {
+    cur.ops.push('BT /F1 ' + size + ' Tf ' + (gray == null ? 0 : gray) + ' g ' + x.toFixed(2) + ' ' + y.toFixed(2) + ' Td <' + enc(vis) + '> Tj ET');
+  };
+  const wrap = (text, size, maxW) => {
+    const words = String(text).split(/\s+/).filter(Boolean);
+    const lines = [];
+    let line = '';
+    for (const w of words) {
+      const cand = line ? line + ' ' + w : w;
+      if (widthOf(visual(cand), size) <= maxW) line = cand;
+      else { if (line) lines.push(line); line = w; }
+    }
+    if (line) lines.push(line);
+    return lines;
+  };
+  const para = (text, size, o) => {
+    const opts2 = o || {};
+    const lh = Math.round(size * 1.65);
+    for (const ln of wrap(text, size, PAGE_W - 2 * M)) {
+      if (y < M + lh) newPage();
+      const vis = visual(ln);
+      const w = widthOf(vis, size);
+      const x = opts2.align === 'right' ? PAGE_W - M - w : M;
+      drawAt(vis, size, x, opts2.gray);
+      y -= lh;
+    }
+  };
+  for (const block of opts.doc) {
+    if (block.type === 'title') { y -= 8; para(block.text, 21, { align: 'right' }); y -= 8; }
+    else if (block.type === 'h2') { y -= 10; para(block.text, 14.5, { align: 'right' }); y -= 2; }
+    else if (block.type === 'p') { para(block.text, 11, { align: 'right' }); y -= 5; }
+    else if (block.type === 'li') { para('- ' + block.text, 11, { align: 'right' }); }
+    else if (block.type === 'src') { para(block.text, 9, { align: 'right', gray: 0.25 }); }
+    else if (block.type === 'space') { y -= 8; }
+    else if (block.type === 'pagebreak') { newPage(); }
+  }
+  // page numbers (drawn into each page's own stream)
+  for (let i = 0; i < pages.length; i++) {
+    const label = 'صفحة ' + (i + 1) + ' من ' + pages.length;
+    const vis = visual(label);
+    const w = widthOf(vis, 8.5);
+    const x = (PAGE_W - w) / 2;
+    pages[i].ops.push('BT /F1 8.5 Tf 0.45 g ' + x.toFixed(2) + ' 26.00 Td <' + enc(vis) + '> Tj ET');
+  }
+  const objs = [];
+  const add = (s) => { objs.push(s); return objs.length; };
+  const fontFileId = add('PENDING');
+  const descriptorId = add('PENDING');
+  const cidFontId = add('PENDING');
+  const type0Id = add('PENDING');
+  const pagesId = add('PENDING');
+  const contentIds = pages.map((p) => {
+    const stream = p.ops.join('\n');
+    return add('<< /Length ' + Buffer.byteLength(stream, 'latin1') + ' >>\nstream\n' + stream + '\nendstream');
+  });
+  const pageIds = pages.map((p, i) => add('<< /Type /Page /Parent ' + pagesId + ' 0 R /MediaBox [0 0 ' + PAGE_W + ' ' + PAGE_H + '] /Resources << /Font << /F1 ' + type0Id + ' 0 R >> >> /Contents ' + contentIds[i] + ' 0 R >>'));
+  objs[pagesId - 1] = '<< /Type /Pages /Count ' + pages.length + ' /Kids [' + pageIds.map((id) => id + ' 0 R').join(' ') + '] >>';
+  objs[fontFileId - 1] = '<< /Length ' + font.buf.length + ' /Length1 ' + font.buf.length + ' >>\nstream\n' + font.buf.toString('latin1') + '\nendstream';
+  objs[descriptorId - 1] = '<< /Type /FontDescriptor /FontName /Amiri /Flags 4 /FontBBox [' + font.bbox.join(' ') + '] /ItalicAngle 0 /Ascent ' + font.ascender + ' /Descent ' + font.descender + ' /CapHeight 700 /StemV 80 /FontFile2 ' + fontFileId + ' 0 R >>';
+  const widths = [...used].sort((a, b) => a - b).map((g) => g + ' [' + font.advOf(g) + ']').join(' ');
+  objs[cidFontId - 1] = '<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Amiri /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ' + descriptorId + ' 0 R /DW 1000 /W [' + widths + '] /CIDToGIDMap /Identity >>';
+  objs[type0Id - 1] = '<< /Type /Font /Subtype /Type0 /BaseFont /Amiri /Encoding /Identity-H /DescendantFonts [' + cidFontId + ' 0 R] >>';
+  const catalogId = add('<< /Type /Catalog /Pages ' + pagesId + ' 0 R >>');
+  let out = '%PDF-1.4\n';
+  const offsets = [];
+  for (let i = 0; i < objs.length; i++) {
+    offsets.push(Buffer.byteLength(out, 'latin1'));
+    out += (i + 1) + ' 0 obj\n' + objs[i] + '\nendobj\n';
+  }
+  const xref = Buffer.byteLength(out, 'latin1');
+  out += 'xref\n0 ' + (objs.length + 1) + '\n0000000000 65535 f \n';
+  for (const o of offsets) out += String(o).padStart(10, '0') + ' 00000 n \n';
+  out += 'trailer\n<< /Size ' + (objs.length + 1) + ' /Root ' + catalogId + ' 0 R >>\nstartxref\n' + xref + '\n%%EOF\n';
+  return Buffer.from(out, 'latin1');
+}
+
+// ===== v226: تقرير بحث عميق -> PDF عربي =====
+// المحرك فوق ده بيبني ملف PDF عربي (حروف موصولة، من اليمين، خط مضمّن).
+const PDF_FONT_URL = 'https://fonts.gstatic.com/s/amiri/v30/J7aRnpd8CGxBHqUp.ttf';
+let PDF_FONT_BUF = null;
+async function pdfFontBuffer() {
+  if (PDF_FONT_BUF) return PDF_FONT_BUF;
+  const r = await fetch(PDF_FONT_URL);
+  if (!r.ok) throw new Error('font http ' + r.status);
+  PDF_FONT_BUF = Buffer.from(await r.arrayBuffer());
+  console.log('[pdf] font cached ' + PDF_FONT_BUF.length + ' bytes');
+  return PDF_FONT_BUF;
+}
+
+const RESEARCH_TRIGGER = /(?:^|\s)(?:تقرير|بحث\s+عميق|ابحث\s+بعمق|دراسه|دراسة)(?:\s|$)/;
+function isResearchAsk(t) {
+  const n = norm(String(t || ''));
+  if (!n) return false;
+  if (/(?:تقرير|بحث عميق|ابحث بعمق|دراسه|دراسة)\s*(?:عن|حول|في|على)/.test(n)) return true;
+  return /pdf/.test(n) && /(?:تقرير|بحث|دراسه|دراسة)/.test(n);
+}
+function researchTopic(t) {
+  return String(t || '')
+    .replace(/^(?:يا\s+)?(?:ليث\s*)?/i, '')
+    .replace(/^(?:اعمل|اعمللي|اعمل\s+لي|ابني|ابنيلي|جهز|جهزلي|اكتب|اكتبلي|عايز|محتاج|ممكن)\s*/i, '')
+    .replace(/^(?:تقرير|بحث\s+عميق|بحث|دراسه|دراسة)\s*/i, '')
+    .replace(/^(?:عن|حول|في|على)\s*/, '')
+    .replace(/\s*(?:وابعتهولي|وابعته|في\s+pdf|pdf|كملف|على\s+الواتس)\s*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const TIER_OF_HOST = (host) => {
+  try { return tierOf(host); } catch (e) { return 1; }
+};
+function credRank(u) {
+  const h = (() => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } })();
+  let s = 0;
+  if (/(^|\.)(gov|gov\.eg|gov\.uk)$/.test(h)) s += 5;
+  if (/(^|\.)(edu|ac\.[a-z]{2})$/.test(h)) s += 4;
+  if (/(imf|worldbank|world-bank|bis\.org|oecd|unctad|capmas|cbе|centralbank|elstat)/i.test(h)) s += 4;
+  if (/(reuters|ft\.com|bloomberg|economist|wsj|apnews)/i.test(h)) s += 3;
+  if (/(ahram|masrawy|enterprise|dailynewsegypt|zawya|asharq|alarabiya)/i.test(h)) s += 2;
+  if (/(medium\.com|blogspot|wordpress\.com|quora|reddit|facebook|tiktok|youtube)/i.test(h)) s -= 3;
+  if (/\/(category|tag|section|topics?|archive)\//i.test(u)) s -= 2;
+  return s;
+}
+
+function uniqSources(list) {
+  const seen = new Set(), out = [];
+  for (const s of list) {
+    const u = String((s && s.url) || '').split('#')[0];
+    if (!u || seen.has(u)) continue;
+    seen.add(u);
+    out.push(Object.assign({}, s, { url: u, cred: credRank(u) }));
+  }
+  return out.sort((a, b) => (b.cred - a.cred));
+}
+
+function splitSentences(text) {
+  return String(text || '').split(/(?<=[.!?؟])\s+|\n+/).map((x) => x.trim()).filter(Boolean);
+}
+
+// كل رقم في التقرير لازم يكون في نص مصدر من المصادر اللي جنبه
+function figureCheck(text, sources) {
+  const nums = (String(text).match(/\d[\d.,]*/g) || []).map((x) => x.replace(/[.,]$/, ''));
+  if (!nums.length) return { ok: true, missing: [] };
+  const hay = sources.map((s) => String(s.text || '') + ' ' + String(s.title || '')).join(' ');
+  const missing = [];
+  for (const n of nums) {
+    const plain = n.replace(/,/g, '');
+    const variants = [n, plain, n.replace('.', ','), plain.replace(/(\d)(?=(\d{3})+$)/g, '$1,')];
+    const hit = variants.some((v) => v && hay.includes(v));
+    if (!hit) missing.push(n);
+  }
+  return { ok: missing.length === 0, missing };
+}
+
+async function researchQueries(topic) {
+  const sys = 'إنت باحث. هات أسئلة فرعية واستعلامات بحث. رد بـ JSON بس بالشكل: {"sub":["..."],"queries":["..."]} من غير أي كلام تاني.';
+  const ask = 'الموضوع: ' + topic + '\nاكتب 5 أسئلة فرعية و12 استعلام بحث متنوع (عربي وإنجليزي) يغطوا الموضوع من زوايا مختلفة: أرقام رسمية، تقارير دولية، أثر اقتصادي، أمثلة وقطاعات، وتوقعات.';
+  let out = '';
+  try { out = await askGemini('research', ask, 'auto', sys); } catch (e) { console.log('[research] plan failed: ' + e.message); }
+  let plan = null;
+  try {
+    const m = String(out || '').match(/\{[\s\S]*\}/);
+    if (m) plan = JSON.parse(m[0]);
+  } catch (e) { console.log('[research] plan parse failed'); }
+  const queries = (plan && Array.isArray(plan.queries) ? plan.queries : []).map((x) => String(x).trim()).filter(Boolean).slice(0, 12);
+  const sub = (plan && Array.isArray(plan.sub) ? plan.sub : []).map((x) => String(x).trim()).filter(Boolean).slice(0, 6);
+  if (queries.length >= 4) return { queries: queries, sub: sub };
+  const y = new Date().getFullYear();
+  const fallback = [topic + ' ' + y, topic + ' تقرير', topic + ' أرقام رسمية', topic + ' ' + (y - 1), topic + ' impact study', topic + ' statistics', topic + ' analysis'];
+  return { queries: fallback, sub: sub };
+}
+
+async function gatherMany(queries) {
+  const all = [];
+  const batch = 3;
+  for (let i = 0; i < queries.length; i += batch) {
+    const slice = queries.slice(i, i + batch);
+    const res = await Promise.all(slice.map((q) => gatherSources(q, 5).catch((e) => { console.log('[research] gather failed: ' + e.message); return null; })));
+    for (const r of res) for (const s of ((r && r.sources) || [])) all.push(s);
+    console.log('[research] gathered ' + all.length + ' so far (' + (i + slice.length) + '/' + queries.length + ' queries)');
+  }
+  return uniqSources(all);
+}
+
+async function writeReport(topic, sub, sources) {
+  const lines = sources.map((s, i) => '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 120) + ' — ' + s.url + '\n' + String(s.text || '').slice(0, 1400)).join('\n\n');
+  const sys = [
+    'إنت باحث مصري بيكتب تقرير عربي منظم من المصادر اللي تحت بس.',
+    'ممنوع أي رقم مش موجود في المصادر. كل رقم جنبه رقم مصدره بالشكل [3].',
+    'لو حاجة مش متأكد منها، اكتب إنها تقدير وسيبها من غير رقم أو شيلها.',
+    'ممنوع تكتب «المصدر» جوه النص، وممنوع جداول ماركداون، وممنوع **.',
+    'رد بـ JSON بس بالشكل: {"title":"...","summary":["جملة","جملة"],"sections":[{"h":"عنوان","p":["فقرة","فقرة"],"b":["نقطة","نقطة"]}],"sources_used":[1,2,3]}',
+  ].join(' ');
+  const ask = 'الموضوع: ' + topic + '\n' + (sub && sub.length ? 'الأسئلة الفرعية: ' + sub.join(' | ') + '\n' : '') +
+    'اكتب: عنوان، ملخص تنفيذي في 4 جمل، و5 إلى 7 أقسام (كل قسم عنوان + 2 إلى 4 فقرات + نقاط لو يفيد).\n\nالمصادر:\n' + lines;
+  let out = '';
+  try { out = await askGemini('research', ask, 'auto', sys); } catch (e) { console.log('[research] write failed: ' + e.message); }
+  let doc = null;
+  try {
+    const m = String(out || '').match(/\{[\s\S]*\}/);
+    if (m) doc = JSON.parse(m[0]);
+  } catch (e) { console.log('[research] write parse failed'); }
+  if (!doc && GROQ_KEY) {
+    try {
+      const g = await askGroq(ask, sys);
+      const m2 = String(g || '').match(/\{[\s\S]*\}/);
+      if (m2) doc = JSON.parse(m2[0]);
+      if (doc) console.log('[research] written by groq');
+    } catch (e) { console.log('[research] groq write failed: ' + e.message); }
+  }
+  return doc;
+}
+
+async function researchReport(topic, cid) {
+  try { await send(cid, 'تمام، بجهز تقرير عن «' + String(topic).slice(0, 80) + '» — بجمع المصادر وأكتبه، هستغرق شوية وهتلاقي الملف هنا.', { fast: true }); } catch (e) { console.log('[research] ack failed: ' + e.message); }
+  const plan = await researchQueries(topic);
+  console.log('[research] topic «' + topic.slice(0, 60) + '» queries=' + plan.queries.length);
+  const sources = await gatherMany(plan.queries);
+  console.log('[research] unique sources=' + sources.length);
+  if (sources.length < 4) return 'مش لاقي مصادر كفاية للموضوع ده دلوقتي. جرّب تصيغه أوسع شوية وأنا أعيد.';
+  const top = sources.slice(0, 22);
+  let doc = await writeReport(topic, plan.sub, top);
+  if (!doc || !doc.sections || !doc.sections.length) return 'جمعت المصادر بس مش قادر أكتب التقرير دلوقتي، جرّب تاني بعد شوية.';
+  // تحقق: كل رقم لازم يكون في مصدر مذكور
+  const dropped = [];
+  const check = (txt) => {
+    const f = figureCheck(txt, top);
+    if (f.ok) return txt;
+    const kept = splitSentences(txt).filter((sn) => figureCheck(sn, top).ok);
+    dropped.push(f.missing.join(','));
+    return kept.join(' ');
+  };
+  const blocks = [];
+  blocks.push({ type: 'title', text: String(doc.title || topic) });
+  blocks.push({ type: 'h2', text: 'الملخص التنفيذي' });
+  for (const s of (doc.summary || [])) { const t = check(s); if (t) blocks.push({ type: 'p', text: t }); }
+  for (const sec of (doc.sections || [])) {
+    blocks.push({ type: 'h2', text: String(sec.h || '') });
+    for (const p of (sec.p || [])) { const t = check(p); if (t) blocks.push({ type: 'p', text: t }); }
+    for (const b of (sec.b || [])) { const t = check(b); if (t) blocks.push({ type: 'li', text: t }); }
+  }
+  blocks.push({ type: 'h2', text: 'المصادر' });
+  top.forEach((s, i) => {
+    blocks.push({ type: 'src', text: '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 110) + ' — ' + s.url });
+  });
+  if (dropped.length) console.log('[research] dropped figures with no source: ' + dropped.slice(0, 6).join(' | '));
+  let pdf;
+  try { pdf = buildPDF({ fontBytes: await pdfFontBuffer(), doc: blocks }); }
+  catch (e) { console.log('[research] pdf failed: ' + e.message); return 'مش قادر أطلع الملف دلوقتي، جرّب تاني بعد شوية.'; }
+  const fname = 'تقرير-' + String(topic).replace(/[^\u0600-\u06FFa-zA-Z0-9 ]+/g, '').trim().slice(0, 30).replace(/\s+/g, '-') + '.pdf';
+  const cap = String(doc.title || topic).slice(0, 120) + '\n' + top.length + ' مصدر — ' + new Date().toLocaleDateString('ar-EG');
+  try { await sendFileBytes(cid, pdf, fname, 'application/pdf', cap); }
+  catch (e) { console.log('[research] send failed: ' + e.message); return 'جهزت الملف بس مش قادر أبعته دلوقتي، جرّب تاني.'; }
+  await audit(cid, String(topic).slice(0, 150), 'research_pdf', 'sources=' + top.length + ' pages=~' + Math.max(1, Math.round(pdf.length / 40000)));
+  console.log('[research] pdf sent ' + pdf.length + ' bytes sources=' + top.length);
+  return '';
+}
