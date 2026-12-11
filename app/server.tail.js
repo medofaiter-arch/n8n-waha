@@ -7791,3 +7791,35 @@ send = async function (chatId, text, opts) {
   return v305SendBase(chatId, t, opts);
 };
 console.log('[v305] identity + source count + unsourced price guard armed');
+// ===== v306: مخاطبة مؤنث صح لما اللي بيكلم بنت =====
+console.log('[app] build: v306-gender');
+const v306Build = 'v306-gender';
+const V306_FEM_IN = /(عامله ايه|عاملة ايه|ازيكي|إزيكي|انتي|إنتي|يا حبيبتي|يا استاذه|يا أستاذة|يا مدام|يا باشمهندسه|يا باشمهندسة)/;
+const V306_FEM_OUT = [
+  [/إنت عامل ايه/g, 'إنتي عاملة إيه'],
+  [/انت عامل ايه/g, 'إنتي عاملة إيه'],
+  [/إنت عامل إيه/g, 'إنتي عاملة إيه'],
+  [/عامل ايه/g, 'عاملة إيه'],
+  [/عامل إيه/g, 'عاملة إيه'],
+  [/مبسوط/g, 'مبسوطة'],
+  [/متأكد/g, 'متأكدة'],
+  [/عايز/g, 'عايزة'],
+];
+const v306SendBase = send;
+send = async function (chatId, text, opts) {
+  let t = String(text == null ? '' : text);
+  try {
+    const cid = String(chatId || '');
+    if (!(OWN_IDS && OWN_IDS.has(cid))) {
+      let lastIn = '';
+      try { const r = await pool.query("select text from audit_log where chat_id=$1 and kind in ('inbound','incoming') order by id desc limit 1", [cid]); lastIn = String((r.rows[0] || {}).text || ''); } catch (e) {}
+      if (V306_FEM_IN.test(norm(lastIn))) {
+        const before = t;
+        for (const [re, rep] of V306_FEM_OUT) t = t.replace(re, rep);
+        if (t !== before) console.log('[v306] feminine address fixed');
+      }
+    }
+  } catch (e) {}
+  return v306SendBase(chatId, t, opts);
+};
+console.log('[v306] gender-aware address armed');
