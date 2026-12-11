@@ -5689,3 +5689,52 @@ askGemini = async function (chatId, text, mode, extra, modelName) {
   finally { v259Busy = false; }
   return await v259Base(chatId, text, mode, extra, modelName);
 };
+
+// ===== v260: برومبت تفكير بيجبر على سؤال «إيه اللي لازم يتنقل؟» + لوج للاستنتاج =====
+console.log('[app] build: v260-constraint');
+const v260Base = v254Orig;
+let v260Busy = false;
+async function v260Think(s) {
+  const ask = 'السؤال: ' + s + '\n\n' +
+    'قبل ما ترد، جاوب على الأربعة دول بالترتيب:\n' +
+    'أ) هو رايح يعمل إيه بالظبط؟\n' +
+    'ب) إيه الحاجة اللي لازم تكون موجودة أو تتنقل معاه عشان الحاجة دي تحصل؟ (الحاجة نفسها — العربية، الشنطة، الورق...)\n' +
+    'ج) كل خيار في السؤال: هل بينقل الحاجة دي؟ لو لأ، الخيار غلط حتى لو أسهل أو أقرب.\n' +
+    'د) الجواب = الخيار اللي بينقل الحاجة ويخلّي الهدف يتم.\n\n' +
+    'ردّك JSON بس: {"conclusion":"الجواب في جملة واحدة وفيه اسم الحاجة اللي لازم تتنقل","reply":"الرد النهائي للمستخدم بالمصري في جملة أو اتنين"}';
+  const sys = 'إنت محلل منطقي. قاعدة ملزمة: لو في حاجة لازم تتنقل عشان الهدف يتم، فالجواب لازم يكون الوسيلة اللي تنقلها. الرد لازم يوافق الاستنتاج. JSON صحيح بس.';
+  let t = '';
+  try { t = await v246Gemini(ask, sys, 800); } catch (e) { console.log('[v260] gemini failed: ' + String(e.message).slice(0, 40)); }
+  if (!t || t.indexOf('{') < 0) { try { t = await v249Groq(ask, sys); } catch (e) { console.log('[v260] groq failed: ' + String(e.message).slice(0, 40)); } }
+  if (!t || t.indexOf('{') < 0) return null;
+  const m = String(t).match(/\{[\s\S]*\}/);
+  if (!m) return null;
+  try {
+    const j = JSON.parse(m[0]);
+    const c = String(j.conclusion || '').trim();
+    const r = String(j.reply || '').trim();
+    if (!c || !r) return null;
+    return { conclusion: c, reply: r };
+  } catch (e) { return null; }
+}
+askGemini = async function (chatId, text, mode, extra, modelName) {
+  const s = String(text || '');
+  if (v260Busy || !v254NeedsThink(s)) return await v260Base(chatId, text, mode, extra, modelName);
+  try {
+    v260Busy = true;
+    const math = v254Math(s);
+    let got = await v260Think(s);
+    if (got) console.log('[v260] conclusion: ' + got.conclusion.slice(0, 140));
+    if (got && math.length) got.conclusion += ' | حساب: ' + math.join(' | ');
+    if (got && !v259Negates(got.reply, got.conclusion)) return got.reply;
+    if (got) console.log('[v260] reply contradicts conclusion, retry once');
+    const forced = 'السؤال: ' + s + '\n\nالاستنتاج الإلزامي: ' + (got ? got.conclusion : 'الجواب لازم يكون الوسيلة اللي تنقل الحاجة اللي محتاجة تتنقل') +
+      '\nاكتب الرد النهائي بالمصري في جملة أو اتنين، وممنوع تقول العكس.' + (math.length ? '\nحساب بالكود: ' + math.join(' | ') : '');
+    const second = await v260Base(chatId, forced, mode, extra, modelName);
+    if (second && !v259Negates(second, got ? got.conclusion : '')) return second;
+    console.log('[v260] analysis ignored after two tries');
+    return got ? got.reply : await v260Base(chatId, text, mode, extra, modelName);
+  } catch (e) { console.log('[v260] think failed: ' + String(e.message).slice(0, 40)); }
+  finally { v260Busy = false; }
+  return await v260Base(chatId, text, mode, extra, modelName);
+};
