@@ -6816,3 +6816,27 @@ onChatReply = async function (chatId, q, group, extraCtx) {
   return out;
 };
 console.log('[v276] neutral only for sensitive/money/commitment');
+
+// ===== v277: الإيقاف يوقف التبليغ كمان =====
+console.log('[app] build: v277-stopaware');
+const v277Build = 'v277-stopaware';
+const v277SummaryBase = v275Summary;
+v275Summary = async function () {
+  try {
+    const S = await getSettings();
+    if (String(S.kill || '0') === '1') { console.log('[v277] summary skipped: kill switch is on'); return 0; }
+  } catch (e) {}
+  return v277SummaryBase();
+};
+const v277SendBase = send;
+send = async function (chatId, text, opts) {
+  const t = String(text || '');
+  if (/^(⚠️|📋 ملخص)/.test(t.trim())) {
+    try {
+      const S = await getSettings();
+      if (String(S.kill || '0') === '1') { console.log('[v277] alert/summary blocked by kill switch'); return false; }
+    } catch (e) {}
+  }
+  return v277SendBase(chatId, text, opts);
+};
+console.log('[v277] stop-aware reporting armed');
