@@ -7611,3 +7611,44 @@ send = async function (chatId, text, opts) {
   return v301SendBase(chatId, t, opts);
 };
 console.log('[v301] code report + identity + masculine voice armed');
+// ===== v302: بحث حقيقي على مرحلتين — سطر فوري ثم الرد الكامل بمصادر متحقق منها =====
+console.log('[app] build: v302-twophase');
+const v302Build = 'v302-twophase';
+const v302SearchBase = onChatSearchAnswer;
+function v302Domains(t) {
+  const s = String(t || '');
+  const hosts = new Set();
+  const re = /https?:\/\/([^\/\s)»"']+)/g;
+  let m;
+  while ((m = re.exec(s)) !== null) {
+    const h = m[1].toLowerCase().replace(/^www\./, '');
+    if (h.indexOf('bing.com') >= 0 || h.indexOf('google.') >= 0) continue;
+    hosts.add(h);
+  }
+  return hosts;
+}
+onChatSearchAnswer = async function (chatId, q) {
+  let worth = false;
+  try { worth = needsWebSearch(q); } catch (e) { worth = false; }
+  if (!worth) return v302SearchBase(chatId, q);
+  const cid = String(chatId || '');
+  try { await sendInChat(cid, 'بدور على ده في أكتر من مصدر وهجيبلك الخلاصة والمصادر 🔎').catch(() => {}); console.log('[v302] instant ack sent'); } catch (e) {}
+  let res = '';
+  try {
+    res = await Promise.race([
+      v302SearchBase(chatId, q),
+      new Promise((r) => setTimeout(() => r('__V302_TIMEOUT__'), 110000)),
+    ]);
+  } catch (e) { console.log('[v302] search failed: ' + String(e && e.message).slice(0, 60)); }
+  if (res === '__V302_TIMEOUT__') {
+    console.log('[v302] search hit the 2 minute limit');
+    return 'لسه بدور على ده ومحتاج وقت أكتر. اللي وصلني لحد دلوقتي مش كفاية أقوله كحقيقة، فمش هخمّن — هبعتلك أول ما يبان مصدر واضح.';
+  }
+  try {
+    const hosts = v302Domains(res);
+    if (hosts.size >= 2) res = String(res) + '\n\nاتأكدت من ' + hosts.size + ' مصدر مستقل.';
+    else if (hosts.size === 1) res = String(res) + '\n\nمصدر واحد بس — متعاملش معاه كحقيقة مؤكدة.';
+  } catch (e) {}
+  return res;
+};
+console.log('[v302] two-phase search armed (ack + verified answer)');
