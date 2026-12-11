@@ -2373,11 +2373,12 @@ const server = http.createServer(async (req, res) => {
       const text = String(url.searchParams.get('text') || '').trim();
       if (!OWN_IDS.has(chat)) { res.writeHead(403); return res.end(JSON.stringify({ error: 'only your own chats: 201030703861@c.us or 262921271693459@lid' })); }
       if (!text) { res.writeHead(400); return res.end(JSON.stringify({ error: 'text required' })); }
+      const asMe = url.searchParams.get('fromme') !== '0';
       const id = 'inject-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
-      console.log('[inject] simulating inbound chat=' + chat + ' text=' + text.slice(0, 80));
+      console.log('[inject] simulating inbound chat=' + chat + ' fromMe=' + asMe + ' text=' + text.slice(0, 80));
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ injected: true, chat: chat, text: text, id: id }));
-      handleMessage({ from: chat, id: id, type: 'chat', body: text, fromMe: false, source: 'inject', timestamp: Math.floor(Date.now() / 1000) }).catch((e) => console.error('[inject]', e.message));
+      res.end(JSON.stringify({ injected: true, chat: chat, fromMe: asMe, text: text, id: id }));
+      handleMessage({ from: chat, id: id, type: 'chat', body: text, fromMe: asMe, source: 'inject', timestamp: Math.floor(Date.now() / 1000) }).catch((e) => console.error('[inject]', e.message));
       return;
     }
     if (url.pathname === '/admin/compose') {
