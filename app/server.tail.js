@@ -7343,3 +7343,109 @@ try {
   });
   console.log('[v292] /admin/trace armed');
 } catch (e) { console.log('[v292] trace hook failed: ' + String(e && e.message).slice(0, 60)); }
+// ===== v293: سبب أدق للـsim =====
+console.log('[app] build: v293-simreason');
+const v293Build = 'v293-simreason';
+const v293SendBase = sendInChat;
+sendInChat = async function (chatId, text, opts) {
+  if (String(chatId) === '125782546477138@lid') {
+    const t = String(text == null ? '' : text);
+    const emptyish = /مقدرتش أجهز|مقدرتش أجاوب|مش قادر أرد|مش لاقي البيانات/.test(t);
+    const reason = emptyish ? 'model:empty' : 'ok';
+    await audit(chatId, t, 'sim', 'sim=true reason=' + reason).catch(() => {});
+    console.log('[v293] sim reason=' + reason + ' | ' + t.slice(0, 60));
+    return false;
+  }
+  return v293SendBase(chatId, text, opts);
+};
+console.log('[v293] sim reason armed');
+
+// ===== v294: أكتر من عملة في سؤال واحد =====
+console.log('[app] build: v294-multicur');
+const v294Build = 'v294-multicur';
+const v294PriceBase = livePrice;
+livePrice = async function (text, cid) {
+  try {
+    const n = norm(String(text || ''));
+    const found = [];
+    for (const [ar, code] of FX_NAMES) {
+      if (n.indexOf(norm(ar)) >= 0 && !found.some((f) => f[1] === code)) found.push([ar, code]);
+    }
+    if (found.length >= 2) {
+      const lines = [];
+      let src = '';
+      for (const [ar, code] of found) {
+        const er = await fetchJson('https://open.er-api.com/v6/latest/' + code, 9000);
+        const rate = er && er.rates && Number(er.rates.EGP);
+        if (rate) lines.push(ar + ': ' + fmtNum(rate) + ' جنيه');
+        else lines.push(ar + ': مش لاقي سعره دلوقتي');
+        if (er && er.time_last_update_utc && !src) src = cairoStamp(Date.parse(er.time_last_update_utc));
+      }
+      if (lines.length) {
+        console.log('[v294] multi-currency reply: ' + found.map((f) => f[1]).join(','));
+        await audit(cid, String(text).slice(0, 200), 'live_price', 'open.er-api multi ' + found.map((f) => f[1]).join(',')).catch(() => {});
+        return 'الأسعار دلوقتي بالجنيه المصري:\n' + lines.join('\n') + '\nالمصدر: open.er-api.com — آخر تحديث ' + (src || 'غير معروف') + '، ووقت القراءة ' + cairoStamp(Date.now()) + ' بتوقيت القاهرة.';
+      }
+    }
+  } catch (e) { console.log('[v294] multi-currency failed: ' + String(e && e.message).slice(0, 60)); }
+  return v294PriceBase(text, cid);
+};
+console.log('[v294] multi-currency replies armed');
+
+// ===== v295: احجز بس لو الإجابة بتتطلب تأكيد حاجة تخص محمد =====
+console.log('[app] build: v295-owneronly');
+const v295Build = 'v295-owneronly';
+const V295_GENINFO = /(الجو|الطقس|حراره|درجه الحراره|مطر|اخبار|مباراه|مباريات|نتائج|دولار|يورو|ذهب|دهب|فضه|بيتكوين|بورصه|كام ساعه في|كام يوم في|كام اسبوع في|كام شهر في|عاصمه|مين كتب|ايه معنى)/;
+const V295_HISVERB = /(وصلت|خلصت|سلمت|دفعت|جيت|روحت|عملت|قدرت|هتوصل|هتسلم|هتخلص|هتدفع|هتيجي|هتروح|هتعمل|هتقدر|هتبعت|هتجيب|وعدت|اتفقت|وافقت)/;
+const V295_HISEVENT = /(درس|اجتماع|ميعاد|موعد|مقابله|دكتور|شغل|تسليم|استلام|دفع|فاتوره|اوردر|طلب)/;
+const V295_TIMEISH = /(بكره|النهارده|الساعه|الصبح|بالليل|امتى|امتي|الاسبوع|الشهر)/;
+const V295_PRICEISH = /(سعر|بكام|السعر|تكلفه|حساب)/;
+function v295NeedsOwner(text) {
+  const raw = String(text || '');
+  const n = norm(raw);
+  if (V295_GENINFO.test(n)) return false;
+  if (V295_HISVERB.test(n)) return true;
+  if (V295_HISEVENT.test(n) && V295_TIMEISH.test(n) && /[؟?]/.test(raw)) return true;
+  if (V295_PRICEISH.test(n) && /[0-9٠-٩]/.test(n) && /[؟?]/.test(raw)) return true;
+  if (/(بتاعك|بتاعته|موعدك|ميعادك|شغلك|فلوسك|حسابك)/.test(n)) return true;
+  return false;
+}
+const v295ClassifyBase = v284Classify;
+v284Classify = function (text, tier) {
+  const c = v295ClassifyBase(text, tier);
+  if (c === 'injection' || c === 'risk') return c;
+  if (v295NeedsOwner(text)) { console.log('[v295] owner-confirmation question, holding'); return 'risk'; }
+  return c;
+};
+console.log('[v295] owner-only hold rule armed');
+
+// ===== v296: المسودة المعلقة مربوطة بشاتها =====
+console.log('[app] build: v296-chatscope');
+const v296Build = 'v296-chatscope';
+pendingDraft = async function (chatId) {
+  const id = String(chatId || '');
+  if (!id) return null;
+  try {
+    const r = await pool.query("select * from drafts where status='pending' and chat_id=$1 and created_at > now() - interval '12 hours' order by id desc limit 1", [id]);
+    if (r.rows && r.rows.length) return r.rows[0];
+    return null;
+  } catch (e) {
+    console.log('[v296] scoped draft lookup failed: ' + String(e && e.message).slice(0, 60));
+    return null;
+  }
+};
+console.log('[v296] pending drafts are chat-scoped now');
+
+// ===== v297: التنبيهات بشكل واضح ومختلف عن الردود =====
+console.log('[app] build: v297-alertfmt');
+const v297Build = 'v297-alertfmt';
+v284AlertOwner = async function (chatId, text, why) {
+  try {
+    const owner = OWN;
+    if (!owner) return;
+    const msg = '🔔 *تنبيه ليك*\nالشات: ' + String(chatId).slice(0, 18) + '\nاللي اتقال: «' + String(text || '').slice(0, 200) + '»\nالسبب: ' + why + '\n(ده تنبيه، مش رد — مفيش حاجة اتبعتت للطرف التاني)';
+    await v284RawSend(owner, msg);
+    console.log('[v297] owner alert sent: ' + why);
+  } catch (e) { console.log('[v297] alert failed: ' + String(e && e.message).slice(0, 60)); }
+};
+console.log('[v297] alerts have their own clear shape');
