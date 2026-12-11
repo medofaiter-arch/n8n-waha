@@ -5215,3 +5215,195 @@ writeReport = async function (topic, sub, sources) {
   console.log('[v251] sections=' + doc.sections.length + ' points=' + doc.sections.reduce((n, s) => n + s.b.length, 0) + ' words=' + words);
   return doc;
 };
+pdfTokensEngine = function () {
+  const PDFDocument = require('pdfkit');
+  const PAGE_W = 595.28, PAGE_H = 841.89, M = 48, CW = PAGE_W - 2 * M, SPACE = 3.2;
+  const RE_AR = /[\u0621-\u064A\u066E-\u06D3\u06FA-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/;
+  const RE_LAT = /[0-9A-Za-z\u0660-\u0669\u06F0-\u06F9]/;
+  function runsOfToken(tok) {
+    const chars = Array.from(String(tok));
+    const out = [];
+    let cur = '', kind = null;
+    const flush = () => { if (cur) { out.push({ s: cur, ar: kind === 'ar' }); cur = ''; } };
+    for (const ch of chars) {
+      let k;
+      if (RE_AR.test(ch)) k = 'ar';
+      else if (RE_LAT.test(ch)) k = 'lat';
+      else k = kind === null ? 'lat' : kind;
+      if (kind === null) { kind = k; cur = ch; continue; }
+      if (k === kind) { cur += ch; continue; }
+      flush(); kind = k; cur = ch;
+    }
+    flush();
+    for (const r of out) if (!r.ar) r.s = r.s.replace(/\u066A/g, '%').replace(/\u060C/g, ',').replace(/\u061B/g, ';').replace(/\u061F/g, '?');
+    return out;
+  }
+  function visualRuns(toks) {
+    const out = [];
+    for (let i = toks.length - 1; i >= 0; i--) {
+      const rs = runsOfToken(toks[i]);
+      for (let k = rs.length - 1; k >= 0; k--) out.push(rs[k]);
+    }
+    return out;
+  }
+  function checkLine(toks) {
+    const seq = [];
+    for (const t of toks) for (const r of runsOfToken(t)) seq.push(r.s);
+    const back = visualRuns(toks).slice().reverse().map((r) => r.s).join('');
+    if (back !== seq.join('')) throw new Error('bidi run order mismatch: ' + seq.join('').slice(0, 40));
+  }
+  return async function build(fontBuffer, blocks) {
+    const doc = new PDFDocument({ size: 'A4', margin: M, autoFirstPage: true, bufferPages: true });
+    doc.registerFont('ar', fontBuffer);
+    let y = M;
+    const bottom = PAGE_H - M - 18;
+    const ensure = (h) => { if (y + h > bottom) { doc.addPage(); y = M; } };
+    const tokensOf = (line) => {
+      const raw = String(line).trim().split(/\s+/).filter(Boolean);
+      const out = [];
+      for (const w of raw) {
+        if (out.length && /^[،.:؛؟!]$/.test(w)) { out[out.length - 1] += w; continue; }
+        out.push(w);
+      }
+      return out;
+    };
+    const widthOfRuns = (runs, size) => {
+      doc.font('ar').fontSize(size);
+      let w = 0;
+      for (const r of runs) w += doc.widthOfString(r.s);
+      return w + SPACE * Math.max(0, runs.length - 1);
+    };
+    const wrap = (text, size, indent) => {
+      const toks = tokensOf(text);
+      const lines = [];
+      let cur = [];
+      for (const t of toks) {
+        const cand = cur.concat([t]);
+        if (!cur.length || widthOfRuns(visualRuns(cand), size) <= CW - (indent || 0)) cur = cand;
+        else { lines.push(cur); cur = [t]; }
+      }
+      if (cur.length) lines.push(cur);
+      return lines;
+    };
+    const drawLine = (toks, size, indent) => {
+      doc.font('ar').fontSize(size);
+      checkLine(toks);
+      const runs = visualRuns(toks);
+      const widths = runs.map((r) => doc.widthOfString(r.s));
+      const total = widths.reduce((a, b) => a + b, 0) + SPACE * Math.max(0, runs.length - 1);
+      let x = M + CW - (indent || 0) - total;
+      for (let i = 0; i < runs.length; i++) {
+        doc.text(runs[i].s, x, y, { lineBreak: false });
+        x += widths[i] + SPACE;
+      }
+      y += size * 1.72;
+    };
+    const para = (text, size, gap, indent) => {
+      for (const ln of wrap(text, size, indent)) { ensure(size * 1.72); drawLine(ln, size, indent); }
+      y += gap == null ? 4 : gap;
+    };
+    for (const b of blocks) {
+      if (b.type === 'title') { y += 6; ensure(40); para(b.text, 19, 10); }
+      else if (b.type === 'h2') { y += 8; ensure(30); para(b.text, 13.5, 4); }
+      else if (b.type === 'p') para(b.text, 11.5, 5);
+      else if (b.type === 'li') {
+        ensure(11.5 * 1.72);
+        doc.font('ar').fontSize(11.5);
+        const mw = doc.widthOfString('\u2022');
+        doc.text('\u2022', M + CW - mw, y, { lineBreak: false });
+        para(b.text, 11.5, 2, 12);
+      }
+      else if (b.type === 'src') para(b.text, 8.5, 1);
+      else if (b.type === 'space') y += (b.h || 6);
+      else if (b.type === 'pagebreak') { doc.addPage(); y = M; }
+    }
+    const range = doc.bufferedPageRange();
+    for (let i = 0; i < range.count; i++) {
+      doc.switchToPage(range.start + i);
+      doc.font('ar').fontSize(8).fillColor('#666');
+      const label = 'صفحة ' + (i + 1) + ' من ' + range.count;
+      const w = doc.widthOfString(label);
+      doc.text(label, M + (CW - w) / 2, PAGE_H - M - 8, { lineBreak: false });
+      doc.fillColor('#000');
+    }
+    const chunks = [];
+    const done = new Promise((resolve, reject) => {
+      doc.on('data', (c) => chunks.push(c));
+      doc.on('end', () => resolve(Buffer.concat(chunks)));
+      doc.on('error', reject);
+    });
+    doc.end();
+    return done;
+  };
+};
+
+
+// ===== v251: نقاط أكتر وأقسام أكتر، مصادر متنوعة لكل قسم، والملخص نقاط =====
+function v251Pick(sources, keys, n, rot) {
+  const scored = sources.map((s, i) => ({ s: s, i: i, k: v240Score(s, keys), h: hostOfUrl(s.url) }));
+  scored.sort((a, b) => (b.k - a.k) || (a.i - b.i));
+  const rr = rot % Math.max(1, scored.length);
+  const roted = scored.slice(rr).concat(scored.slice(0, rr));
+  const out = [];
+  const hosts = new Set();
+  for (const x of roted) {
+    if (out.length >= n) break;
+    if (hosts.has(x.h)) continue;
+    hosts.add(x.h);
+    out.push(x.s);
+  }
+  for (const x of roted) { if (out.length >= n) break; if (out.indexOf(x.s) < 0) out.push(x.s); }
+  return out.filter(Boolean);
+}
+writeReport = async function (topic, sub, sources) {
+  const tkeys = v240Keys(topic);
+  const pool = v243Pool(sources);
+  let heads = V249_HEADS.slice(0, 12);
+  try {
+    const planTxt = await v249Ask('الموضوع: ' + topic + '\nاكتب 12 عنوان قسم عربي قصير (٣-٦ كلمات) لتقرير مفصّل عن الموضوع ده، كل عنوان في سطر، من غير ترقيم ومن غير أي كلام تاني.', 900);
+    const lines = String(planTxt || '').split('\n').map((x) => x.replace(/^[-•*\d.\s]+/, '').replace(/^#+\s*/, '').trim()).filter((x) => x.length >= 6 && x.length <= 60);
+    if (lines.length >= 8) heads = lines.slice(0, 12);
+  } catch (e) {}
+  console.log('[v251] heads=' + heads.length);
+  const writeOne = async (head, idx) => {
+    const keys = v240Keys(head).concat(tkeys).slice(0, 14);
+    const picks = v251Pick(sources, keys, 4, idx * 3);
+    const secPool = v243Pool(picks);
+    const lines = picks.map((s, i) => '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 110) + ' — ' + s.url + '\n' + String(s.text || '').slice(0, 800)).join('\n\n');
+    const ask = 'الموضوع: ' + topic + '\nالقسم: ' + head + '\n' +
+      'اكتب من ١٠ إلى ١٢ نقطة عن القسم ده. كل نقطة سطر لوحده، من غير أي ترقيم أو شرطة، جملة أو جملتين بس، وفي آخرها المرجع [رقم المصدر] — ووزّع المراجع على المصادر المختلفة، ممنوع كل النقاط بنفس المرجع. ممنوع تكرار الفكرة، وممنوع مقدمة أو خاتمة. اللي مش مدعوم بمصدر متكتبهوش، وممنوع أي رقم مش موجود في المصادر.\n\nالمصادر:\n' + lines;
+    const txt = await v249Ask(ask, 2000);
+    let pts = String(txt || '').split('\n').map((x) => x.replace(/^#+\s*/, '').trim())
+      .filter((x) => x.length > 35)
+      .map((x) => x.replace(/^[-•*]\s*/, '').replace(/^[0-9\u0660-\u0669]+\s*[.)\-]\s*/, '').trim())
+      .filter((x) => x.length > 35 && v243NumOk(x, secPool));
+    const uniq = [];
+    const seen = new Set();
+    for (const p of pts) {
+      const k = v248Norm(p).split(' ').slice(0, 10).join(' ');
+      if (seen.has(k)) continue;
+      seen.add(k);
+      uniq.push(p);
+    }
+    return { h: head, p: [], b: uniq.slice(0, 12) };
+  };
+  const out = [];
+  for (let i = 0; i < heads.length; i += 2) {
+    const pair = heads.slice(i, i + 2);
+    const res = await Promise.all(pair.map((h, k) => writeOne(h, i + k).catch(() => ({ h: h, p: [], b: [] }))));
+    for (const r of res) out.push(r);
+    console.log('[v251] done ' + out.filter((x) => x.b.length).length + '/' + heads.length);
+  }
+  const doc = { title: String(topic).slice(0, 120), summary: [], sections: out.filter((x) => x.b.length) };
+  if (!doc.sections.length) return null;
+  const brief = doc.sections.map((s) => s.h + ' | ' + String(s.b[0] || '').slice(0, 160)).join('\n');
+  const sumTxt = await v249Ask('الموضوع: ' + topic + '\nمن العناوين وأهم نقطة في كل قسم، اكتب ٤ نقاط كملخص تنفيذي. كل نقطة سطر لوحده، من غير ترقيم، جملة واحدة قصيرة، ولو فيها رقم لازم يكون موجود في النص اللي تحت ومعه [رقم المصدر]:\n' + brief, 700);
+  let sum = String(sumTxt || '').split('\n').map((x) => x.replace(/^[-•*]\s*/, '').replace(/^#+\s*/, '').replace(/^[0-9\u0660-\u0669]+\s*[.)\-]\s*/, '').trim()).filter((x) => x.length > 35 && v243NumOk(x, pool));
+  const sumSeen = new Set();
+  sum = sum.filter((x) => { const k = v248Norm(x).split(' ').slice(0, 6).join(' '); if (sumSeen.has(k)) return false; sumSeen.add(k); return true; }).slice(0, 4);
+  if (!sum.length) sum = doc.sections.slice(0, 3).map((s) => s.b[0]);
+  doc.summary = sum;
+  const words = doc.sections.reduce((n, s) => n + s.b.join(' ').split(/\s+/).filter(Boolean).length, 0);
+  console.log('[v251] sections=' + doc.sections.length + ' points=' + doc.sections.reduce((n, s) => n + s.b.length, 0) + ' words=' + words);
+  return doc;
+};
