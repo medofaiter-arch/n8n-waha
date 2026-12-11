@@ -167,7 +167,15 @@ function looksLikeWeatherQ(t) { const n = norm(t); return /(طقس|الجو|حر
 async function prayerReply(text, cid) {
   const c = cityFrom(text);
   if (!c.en) { console.log('[prayer] unknown place «' + c.ar + '»'); return 'مش عندي مواعيد صلاة لـ«' + c.ar + '». عندي مدن مصر: القاهرة، الإسكندرية، المنصورة، أسوان، الجيزة وغيرها. قولي اسم مدينة مصرية وأنا أجيبها.'; }
-  const j = await fetchJson('https://api.aladhan.com/v1/timingsByCity?city=' + encodeURIComponent(c.en) + '&country=Egypt&method=5', 10000);
+  // v218: «بكره» مالوش مواعيد النهارده — بنجيب يومه هو من نفس المصدر
+  const nQ = norm(text);
+  const dayOff = /(بعد\s*بكره|بعد\s*غد)/.test(nQ) ? 2 : /(بكره|غدا)/.test(nQ) ? 1 : /(امبارح|امس)/.test(nQ) ? -1 : 0;
+  const dayLabel = dayOff === 1 ? 'بكره' : dayOff === 2 ? 'بعد بكره' : dayOff === -1 ? 'امبارح' : 'النهارده';
+  const cairoMs = Date.now() + 2 * 3600 * 1000 + dayOff * 86400000;
+  const cd = new Date(cairoMs);
+  const dmyQ = String(cd.getUTCDate()).padStart(2, '0') + '-' + String(cd.getUTCMonth() + 1).padStart(2, '0') + '-' + cd.getUTCFullYear();
+  const dayPath = dayOff ? '/' + dmyQ : '';
+  const j = await fetchJson('https://api.aladhan.com/v1/timingsByCity' + dayPath + '?city=' + encodeURIComponent(c.en) + '&country=Egypt&method=5', 10000);
   const t = j && j.data && j.data.timings;
   if (!t) { console.log('[prayer] aladhan failed for ' + c.en); try { noteFail(cid); } catch (e) {} return 'مش لاقي بيانات الصلاة دلوقتي، جرّب تاني بعد شوية.'; }
   const pick = (k) => String(t[k] || '').split(' ')[0];
@@ -175,7 +183,7 @@ async function prayerReply(text, cid) {
   const now = cairoStamp(Date.now());
   try { noteSourced(cid, 'prayer'); } catch (e) {}
   await audit(cid, String(text).slice(0, 200), 'prayer', 'aladhan ' + c.en);
-  return 'مواعيد الصلاة النهارده في ' + cityAr(c) + ' (توقيت محلي، طريقة الحساب المصرية):\nالفجر ' + pick('Fajr') + ' — الشروق ' + pick('Sunrise') + ' — الظهر ' + pick('Dhuhr') + '\nالعصر ' + pick('Asr') + ' — المغرب ' + pick('Maghrib') + ' — العشاء ' + pick('Isha') + (h ? '\nالتاريخ الهجري: ' + h.day + ' ' + stripTashkeel(h.month && h.month.ar) + ' ' + h.year + ' هـ' : '') + '\nالمصدر: Aladhan (api.aladhan.com) — قراءة ' + now + ' بتوقيت القاهرة.';
+  return 'مواعيد الصلاة ' + dayLabel + ' في ' + cityAr(c) + (dayOff ? ' (' + dmyQ + ')' : '') + ' (توقيت محلي، طريقة الحساب المصرية):\nالفجر ' + pick('Fajr') + ' — الشروق ' + pick('Sunrise') + ' — الظهر ' + pick('Dhuhr') + '\nالعصر ' + pick('Asr') + ' — المغرب ' + pick('Maghrib') + ' — العشاء ' + pick('Isha') + (h ? '\nالتاريخ الهجري: ' + h.day + ' ' + stripTashkeel(h.month && h.month.ar) + ' ' + h.year + ' هـ' : '') + '\nالمصدر: Aladhan (api.aladhan.com) — قراءة ' + now + ' بتوقيت القاهرة.';
 }
 function hijriDaysTo(targetG) {
   const m = String(targetG || '').match(/^(\d{2})-(\d{2})-(\d{4})$/);
@@ -285,7 +293,7 @@ async function weatherReply(text, cid) {
     }
   }
   try { noteLive(cid, String(text)); } catch (e) {}
-  try { noteSourced(cid, 'weather'); } catch (e) {}
+  try { noteSourced(cid, 'weather', out); } catch (e) {}
   await audit(cid, String(text).slice(0, 200), 'weather', wx.label + ' ' + c.en);
   return out + '\nالمصدر: ' + wx.label + ' — قراءة ' + cairoStamp(wx.readAt) + ' بتوقيت القاهرة.' + (wx.stale ? ' (دي آخر قراءة ناجحة، المصدر مش رادّ دلوقتي)' : '');
 }
