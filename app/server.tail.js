@@ -905,9 +905,9 @@ async function onChatSearchAnswer(chatId, q) {
   const queries = isPriceQ ? [subject + ' سعر في مصر ' + thisYear, subjectForeign + ' price in USD ' + thisYear] : [subject + ' ' + thisYear, subject];
   const merged = [];
   const seenU = new Set();
-  for (const one of queries.slice(0, 3)) {
-    let g1 = null;
-    try { g1 = await gatherSources(one, 5); } catch (e) { console.log('[onchat-search] gather failed: ' + e.message); }
+  const withDeadline = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r(null), ms))]);
+  const gathered = await Promise.all(queries.slice(0, 2).map((one) => withDeadline(gatherSources(one, 5).catch((e) => { console.log('[onchat-search] gather failed: ' + e.message); return null; }), 7000)));
+  for (const g1 of gathered) {
     for (const s of ((g1 && g1.sources) || [])) { const u = String(s.url || ''); if (!u || seenU.has(u)) continue; seenU.add(u); merged.push(s); }
   }
   const hostOf = (u) => { try { return String(new URL(u).hostname).replace(/^www\./, ''); } catch (e) { return ''; } };
@@ -946,7 +946,7 @@ async function onChatSearchAnswer(chatId, q) {
       if (iN > 0) { const lead = parts.splice(iN, 1)[0]; ans = lead.trim() + ' ' + parts.join(' ').trim(); console.log('[onchat-search] moved the priced sentence to the front'); }
     } catch (e) {}
   }
-  if (!ans) {
+  if (!ans && !GROQ_KEY) {
     await new Promise((r) => setTimeout(r, 2500));
     try { ans = await askGemini(chatId, 'السؤال: ' + q + '\n\nالمصادر:\n' + ctx, 'auto', prompt); } catch (e) { console.log('[onchat-search] retry failed: ' + e.message); }
     ans = String(ans || '').trim();
@@ -1496,11 +1496,12 @@ async function handleMessage(p) {
               await sendInChat(chatId, vagueAskReply(q0));
               await audit(chatId, q0.slice(0, 200), 'vague_ask', 'asked for the subject only').catch(() => {});
             } else {
+              if (!isBareNudge(q0)) { await sendInChat(chatId, START_LINE + ' 🔎'); console.log('[start] line sent chat=' + chatId); }
               const cPrev = ctxGet(chatId);
               if (cPrev && cPrev.subject && isClarification(q0)) { q0 = applyClarification(cPrev.subject, q0); console.log('[ctx] clarification merged: ' + q0.slice(0, 90)); }
               let ans0 = '';
               if (isBareNudge(q0)) ans0 = NUDGE_REPLY;
-              if (!ans0 && needsWebSearch(q0)) { await sendInChat(chatId, START_LINE + ' 🔎'); ans0 = await onChatSearchAnswer(chatId, q0); }
+              if (!ans0 && needsWebSearch(q0)) { ans0 = await onChatSearchAnswer(chatId, q0); }
               if (!ans0) ans0 = await onChatReply(chatId, q0, false);
               if (ans0) { await sendInChat(chatId, String(ans0).slice(0, 2600)); ctxSet(chatId, q0); console.log('[switch] answered him in on-chat ' + chatId); }
             }
@@ -1716,11 +1717,12 @@ async function handleMessage(p) {
           await sendInChat(chatId, vagueAskReply(qC));
           await audit(chatId, qC.slice(0, 200), 'vague_ask', 'asked for the subject only').catch(() => {});
         } else {
+          if (!isBareNudge(qC)) { await sendInChat(chatId, START_LINE + ' 🔎'); console.log('[start] line sent chat=' + chatId); }
           const cPrevC = ctxGet(chatId);
           if (cPrevC && cPrevC.subject && isClarification(qC)) { qC = applyClarification(cPrevC.subject, qC); console.log('[ctx] clarification merged: ' + qC.slice(0, 90)); }
           let ansC = '';
           if (isBareNudge(qC)) ansC = NUDGE_REPLY;
-          if (!ansC && needsWebSearch(qC)) { await sendInChat(chatId, START_LINE + ' 🔎'); ansC = await onChatSearchAnswer(chatId, qC); }
+          if (!ansC && needsWebSearch(qC)) { ansC = await onChatSearchAnswer(chatId, qC); }
           if (!ansC) ansC = await onChatReply(chatId, qC, false);
           if (ansC) { await sendInChat(chatId, String(ansC).slice(0, 2600)); ctxSet(chatId, qC); console.log('[switch] answered in on-chat ' + chatId); }
         }
