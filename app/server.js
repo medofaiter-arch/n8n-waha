@@ -195,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v214-sources';
+const BUILD = 'v215-weather';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -1092,8 +1092,18 @@ const FUSHA_MARK = /(سوف |لم |لن |هذا |هذه |ذلك|التي |الذ
 const STIFF_RE = /(حضرتك|سيادتك|جنابك|تفضل بالجلوس|تفضلوا بالجلوس|من فضلك تفضل)/;
 const FUSHA_STRONG = /(معذرة|لا أعرف|لا يمكنني|لا أملك|أعتذر|أود أن|يجب عليك|ينبغي عليك|غير متوفر|بكل تأكيد|بالتأكيد،|عزيزي|تحياتي|أرجو|سوف أقوم|هل ترغب|أنتم تعلمون|لن أتمكن)/;
 const BUILD_LEAK_RE = /(openai|open ai|أوبن\s*إيه\s*آي|جوجل عملتني|شركة جوجل|مبني على (?:gpt|gemini)|أنا (?:gpt|gemini|chatgpt))/i;
+const URL_RE = /https?:\/\/[^\s<>"'()\]]+/g;
+function maskUrls(s) {
+  const urls = [];
+  const m = String(s == null ? '' : s).replace(URL_RE, (u) => { urls.push(u); return '\uE000' + (urls.length - 1) + '\uE001'; });
+  return { m: m, urls: urls };
+}
+function unmaskUrls(s, urls) {
+  return String(s == null ? '' : s).replace(/\uE000(\d+)\uE001/g, (x, i) => (urls[Number(i)] == null ? x : urls[Number(i)]));
+}
 function hasEnglishSentence(s) {
-  const parts = String(s || '').split(/[\n.!؟،,;:]+/);
+  // v215: اللينك مش جملة إنجليزي — بيتشال قبل أي فحص
+  const parts = String(s || '').replace(URL_RE, ' ').split(/[\n.!؟،,;:]+/);
   const BRAND = /^(iphone|ipad|macbook|imac|galaxy|pixel|chatgpt|gpt\d*|gemini|claude|openai|android|windows|excel|photoshop|playstation|xbox|tesla|toyota|samsung|xiaomi|huawei|oppo|realme|nike|adidas|amazon|netflix|spotify|whatsapp|facebook|instagram|tiktok|youtube|google|apple|microsoft|pro|max|plus|air|mini|ultra|lite|series|gb|tb|ml|kg|usd|egp|gbp|eur)$/i;
   for (const p of parts) {
     const words = (p.match(/[A-Za-z][A-Za-z']+/g) || []);
@@ -1117,10 +1127,11 @@ function isDraftAsk(t) { return /(اكتب|اكتبلي|رسالة|رساله|د
 function replyHasSource(t) {
   return /(المصادر|المصدر\s*:|api\.|https?:\/\/|open\.er-api|aladhan|open-meteo|tavily|xe\.com|binance)/i.test(String(t || ''));
 }
-const NUM_CLAIM = /(\d[\d,\.]*\s*(?:جنيه|ج\.م|دولار|ريال|درهم|دينار|يورو|ليره|شيكل))|(?:\d+(?:\.\d+)?\s*%)/;
+const NUM_CLAIM = /(\d[\d,\.]*\s*(?:جنيه|ج\.م|دولار|ريال|درهم|دينار|يورو|ليره|شيكل))|(?:\d+(?:\.\d+)?\s*%)|(?:\d+\s*(?:°|درجه|درجة))/;
 function softenUnsourcedNumbers(t) {
-  const s = String(t || '');
-  if (!s || replyHasSource(s) || !NUM_CLAIM.test(s)) return s;
+  const _mk = maskUrls(t);
+  const s = String(_mk.m || '');
+  if (!s || replyHasSource(s) || !NUM_CLAIM.test(s)) return unmaskUrls(s, _mk.urls);
   const kept = [];
   for (const ln of s.split('\n')) {
     if (!NUM_CLAIM.test(ln)) { kept.push(ln); continue; }
@@ -1130,8 +1141,8 @@ function softenUnsourcedNumbers(t) {
   }
   const body = kept.join('\n').trim();
   const note = 'الأرقام دي بتختلف من حالة لحالة، فمش هأكد لك رقم من غير مصدر.';
-  if (body.length < 15) return note + ' تحب أدور على أسعار محدّثة؟';
-  return body + '\n' + note;
+  if (body.length < 15) return unmaskUrls(note + ' تحب أدور على أسعار محدّثة؟', _mk.urls);
+  return unmaskUrls(body + '\n' + note, _mk.urls);
 }
 function presendIssues(t, incoming) {
   const s = String(t || '');
@@ -1152,7 +1163,7 @@ function presendIssues(t, incoming) {
   if (/[\u20b1$\u20ac\u00a3]/.test(s) && !/(دولار|يورو|استرليني|جنيه استرليني|بيزو|peso|dollar|euro|sterling|pound|usd|eur|gbp|php)/i.test(String(incoming || ''))) out.push('currency');
   return out;
 }
-function presendFix(t, incoming) {
+function presendFixCore(t, incoming) {
   let s = String(t || '');
   s = stripRefs(s);
   s = s.replace(/أنا مساعده الموجود عشانه[،,.]?\s*/g, '');
@@ -1198,6 +1209,11 @@ function presendFix(t, incoming) {
   if (!s || s.replace(/[^\u0621-\u064A]/g, '').length < 4) return String(t || '').trim();
   return s;
 }
+// v215: أي لينك في الرد بيتحفظ زي ما هو — التعديلات النصية مبتمسّهوش
+function presendFix(t, incoming) {
+  const _mk = maskUrls(t);
+  return unmaskUrls(presendFixCore(_mk.m, incoming), _mk.urls);
+}
 function secondPerson(s) {
   let t = String(s || '');
   const V = [['بيحب', 'بتحب'], ['قال', 'قلت'], ['راح', 'رحت'], ['بقى', 'بقيت'], ['هيرد', 'هترد'], ['هيوصل', 'هتوصل'], ['بيكره', 'بتكره'], ['بيشتغل', 'بتشتغل'], ['هيعمل', 'هتعمل'], ['عنده', 'عندك'], ['معندوش', 'معندكش'], ['بيقول', 'بتقول'], ['عايز', 'عايز'], ['محتاج', 'محتاج'], ['مشغول', 'مشغول'], ['فاكر', 'فاكر'], ['ناوي', 'ناوي'], ['لسه', 'لسه']];
@@ -1233,6 +1249,8 @@ async function presendPass(chatId, incoming, text, regen, opts) {
   } catch (e) { console.log('[news] guard failed: ' + e.message); }
   // v211: في شات محمد، أي كلام عنه بصيغة الغائب بيتحول للمخاطب، وأي تأكيد بعد «مش متأكد» بيتشال
   try { out = personaClean(out, incoming, OWN_IDS.has(String(chatId))); } catch (e) { console.log('[persona] clean failed: ' + e.message); }
+  // v215: قاعدة الحروف المكرّرة في مسار ما قبل الإرسال نفسه، مش في send() بس
+  try { const _cl = collapseTripledLetters(out); if (_cl !== out) { console.log('[letters] collapsed a tripled letter (presend) chat=' + chatId); out = _cl; } } catch (e) { console.log('[letters] presend collapse failed: ' + e.message); }
   // v167: ممنوع تحية سلام على رسالة فيها سلام مش موجود
   if (!/(سلام|السلام)/.test(String(incoming || ''))) {
     const b4 = out;
@@ -1241,7 +1259,7 @@ async function presendPass(chatId, incoming, text, regen, opts) {
     if (!out) out = b4;
   }
   const bad = presendIssues(out, incoming);
-  if (!bad.length) return out;
+  if (!bad.length) return softenUnsourcedNumbers(out);
   console.log('[presend] issues chat=' + chatId + ' ' + bad.join(','));
   const hard = bad.filter((x) => x === 'fusha' || x === 'english' || x === 'third-person' || x === 'stiff' || x === 'build-leak' || x === 'currency');
   let base = out;
@@ -1348,6 +1366,15 @@ function noteLive(chatId, q) {
   const c = LAST_TURN.get(k) || {};
   LAST_TURN.set(k, Object.assign(c, { lq: String(q || c.lq || '').slice(0, 600), kind: 'live', at: Date.now() }));
 }
+// v215: لما المصدر الحيّ يفشل، سؤاله مبيبقاش موضوع يتكمّل عليه
+function noteFail(chatId) {
+  const k = String(chatId);
+  const c = LAST_TURN.get(k) || {};
+  LAST_TURN.set(k, Object.assign(c, { kind: 'failed', lq: '', at: Date.now() }));
+}
+const LIVE_FAIL_RE = /^(?:مش لاقي بيانات|مش لاقي طقس|مش لاقي التاريخ|مش لاقي مواعيد|مش عندي سعر|مش لاقي سعر|مش لاقي مصادر|مقدرتش أجيب)/;
+function isLiveFail(t) { return LIVE_FAIL_RE.test(String(t == null ? '' : t).trim()); }
+const FOLLOW_FAIL_LINE = 'مش لاقي البيانات اللي المفروض أحسب منها دلوقتي، ومش هأقولك أرقام من غيرها. جرّب تسألني تاني بعد شوية.';
 function noteAnswer(chatId, a) {
   const k = String(chatId);
   const c = LAST_TURN.get(k) || {};
@@ -1439,7 +1466,8 @@ async function send(chatId, text, opts) {
     if (SEARCH_OFFER_RE.test(st) && st.indexOf('السؤال ده محتاج بحث') !== 0) {
       const lt = lastTurn(chatId, 10 * 60 * 1000);
       const lq = lt && (lt.lq || lt.q);
-      if (lq) { await savePendingSearch(chatId, lq); console.log('[offer] search offer armed chat=' + chatId + ' | ' + String(lq).slice(0, 50)); }
+      if (lq && !isDraftAsk(lq)) { await savePendingSearch(chatId, lq); console.log('[offer] search offer armed chat=' + chatId + ' | ' + String(lq).slice(0, 50)); }
+      else if (lq) console.log('[offer] offer came after a draft ask, not arming it as a search subject chat=' + chatId);
     }
   } catch (e) { console.log('[offer] arm failed: ' + e.message); }
   if (VOICE_IN.has(chatId)) { VOICE_IN.delete(chatId); try { await voiceNote(chatId, text); } catch (e) { console.log('[voice] out failed: ' + e.message); } }
