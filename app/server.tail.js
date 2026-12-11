@@ -1439,6 +1439,30 @@ function mediaKind(p) {
   if (raw === 'document' || mt) return 'document';
   return '';
 }
+// v200: قرار الرد في مكان واحد — كل مسار (شات نفسه أو شات حد تاني) بيمر من هنا
+// كل خطوة متغلفة: لو أي حاجة وقعت، الرد الأصلي بيفضل زي ما هو ومفيش صمت
+async function ownerAnswer(chatId, text) {
+  const t = String(text || '').trim();
+  if (!t) return EMPTY_FALLBACK;
+  try { if (isVagueAsk(t)) { await audit(chatId, t.slice(0, 200), 'vague_ask', 'asked for the subject only (unified)').catch(() => {}); return vagueAskReply(t); } } catch (e) { console.log('[answer] vague check failed: ' + e.message); }
+  let rem = null;
+  try { rem = parseReminder(t); } catch (e) { console.log('[answer] reminder parse failed: ' + e.message); }
+  if (rem) {
+    try { await ensureReminders(); await pool.query('insert into reminders (chat_id, text, due_at) values ($1,$2,$3)', [chatId, rem.what, new Date(Date.now() + rem.ms)]); } catch (e) { console.log('[answer] reminder save failed: ' + e.message); }
+    await audit(chatId, t.slice(0, 120), 'reminder', 'created «' + rem.what + '» in ' + Math.round(rem.ms / 60000) + ' min (unified)').catch(() => {});
+    console.log('[answer] reminder created chat=' + chatId + ' in ' + Math.round(rem.ms / 60000) + 'min');
+    return reminderAck(rem);
+  }
+  let q = t;
+  try { const prev = ctxGet(chatId); if (prev && prev.subject && isClarification(q)) { q = applyClarification(prev.subject, q); console.log('[answer] clarification merged chat=' + chatId); } } catch (e) { console.log('[answer] ctx failed: ' + e.message); }
+  let ans = '';
+  try { if (needsWebSearch(q)) ans = await onChatSearchAnswer(chatId, q); } catch (e) { console.log('[answer] search failed: ' + e.message); }
+  if (!ans) { try { ans = await onChatReply(chatId, q, false); } catch (e) { console.log('[answer] reply failed: ' + e.message); } }
+  if (ans) { try { ans = await presendPass(chatId, q, ans, async () => ans); } catch (e) { console.log('[answer] presend failed, keeping original: ' + e.message); } }
+  if (!ans) { console.log('[answer] empty, fallback chat=' + chatId); return EMPTY_FALLBACK; }
+  try { ctxSet(chatId, q); } catch (e) {}
+  return String(ans).slice(0, 2600);
+}
 async function handleMessage(p) {
   const vk = String(p.type || '');
   const mk = mediaKind(p);
