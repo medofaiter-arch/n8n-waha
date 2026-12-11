@@ -195,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v222-plan';
+const BUILD = 'v223-split';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -1157,6 +1157,23 @@ function softenUnsourcedNumbers(t, opts) {
   const known = new Set();
   for (const v of numTokens(o.userText || '')) known.add(v);
   for (const v of numTokens(o.handlerText || '')) known.add(v);
+  // v223: رقم مقسوم من رقمه هو (5000 على 30 يوم) مش رقم مخترع — بيتحسب مش بيتشال
+  const knownN = new Set([...known].map((x) => String(x).replace(/,/g, '')));
+  const derivedNum = (v) => {
+    try {
+      const n = Number(String(v).replace(/,/g, ''));
+      if (!isFinite(n) || n <= 0) return false;
+      for (const k0 of known) {
+        const m = Number(String(k0).replace(/,/g, ''));
+        if (!isFinite(m) || m <= 0) continue;
+        for (let k = 2; k <= 31; k++) {
+          if (Math.abs(n - m / k) <= Math.max(1, (m / k) * 0.02)) return true;
+          if (Math.abs(n - m * k) <= Math.max(1, (m * k) * 0.02)) return true;
+        }
+      }
+    } catch (e) {}
+    return false;
+  };
   const keep = [];
   for (const ln of raw.split('\n')) {
     if (!claimIn(ln)) { keep.push(ln); continue; }
@@ -1165,7 +1182,7 @@ function softenUnsourcedNumbers(t, opts) {
       if (!claimIn(p)) return true;
       const toks = [...numTokens(p)];
       if (!toks.length) return true;
-      return toks.every((v) => known.has(v));
+      return toks.every((v) => known.has(v) || knownN.has(String(v).replace(/,/g, '')) || derivedNum(v));
     });
     if (okParts.length) keep.push(okParts.join(' '));
   }
