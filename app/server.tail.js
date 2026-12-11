@@ -5581,3 +5581,28 @@ askGemini = async function (chatId, text, mode, extra, modelName) {
   } catch (e) { console.log('[v256] think failed: ' + String(e.message).slice(0, 70)); }
   return await v256Orig(chatId, text, mode, extra, modelName);
 };
+
+// ===== v257: التحليل الداخلي بيتحط في دور المستخدم مش في السيستم، عشان الرد ما يتجاهلوش =====
+console.log('[app] build: v257-think4');
+const v257Orig = askGemini;
+askGemini = async function (chatId, text, mode, extra, modelName) {
+  try {
+    const s = String(text || '');
+    if (v254NeedsThink(s)) {
+      const math = v254Math(s);
+      const ask = 'السؤال: ' + s + '\n\nجاوب في ٤ سطور: ١) الهدف ٢) القيود اللي لازم تتحقق ٣) أي خيار بيحققهم وليه التاني فاشل ٤) الاستنتاج في جملة.';
+      let think = '';
+      try { think = await v246Gemini(ask, 'إنت محلل منطقي دقيق. ٤ سطور بس، من غير كلام زيادة.', 600); } catch (e) {}
+      if (!think || think.length < 20) { try { think = await v257Orig(chatId, ask, mode, 'إنت محلل منطقي. ٤ سطور بس.'); } catch (e) {} }
+      if (think && think.length > 20) {
+        const est = (String(think).match(/الاستنتاج[^\n]*/) || [''])[0].slice(0, 200);
+        const userTurn = 'السؤال: ' + s + '\n\nالتحليل اللي اتشغل قبل الرد:\n' + String(think).slice(0, 700) +
+          (math.length ? '\nحساب بالكود: ' + math.join(' | ') : '') +
+          '\n\nدلوقتي اكتب الرد النهائي على السؤال بالمصري في جملة أو اتنين. الرد لازم يوافق الاستنتاج ده' + (est ? ' (' + est + ')' : '') + ' وممنوع تخالفه أو تقول العكس.';
+        console.log('[v257] think->user turn: ' + String(think).replace(/\s+/g, ' ').slice(0, 150));
+        return await v257Orig(chatId, userTurn, mode, extra, modelName);
+      }
+    }
+  } catch (e) { console.log('[v257] think failed: ' + String(e.message).slice(0, 60)); }
+  return await v257Orig(chatId, text, mode, extra, modelName);
+};
