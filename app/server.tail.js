@@ -4082,6 +4082,7 @@ async function gatherDeep(topic) {
     console.log('[research] paid search returned nothing, switching to free discovery');
     const free = await freeDiscover(topic);
     for (const s of free) all.push(s);
+    for (const seed of OFFICIAL_SEEDS) all.push({ url: seed.url, title: 'official page', text: '', tier: seed.tier, via: 'seed' });
   }
   const seen = new Set();
   const list = [];
@@ -4113,10 +4114,13 @@ async function fetchPages(list) {
     const batch = list.slice(i, i + 4);
     const res = await Promise.all(batch.map(async (s) => {
       if (String(s.text || '').length > 1800) return s;
-      const html = await fetchHtml(s.url, 9000).catch(() => null);
-      if (!html) return null;
       let txt = '';
-      try { txt = htmlToText(html); } catch (e) { txt = ''; }
+      const html = await fetchHtml(s.url, 9000).catch(() => null);
+      if (html) { try { txt = htmlToText(html); } catch (e) { txt = ''; } }
+      if (!txt || txt.length < 400) {
+        const viaReader = await readerText(s.url);
+        if (viaReader) { txt = viaReader; console.log('[research] read via reader: ' + hostOfUrl(s.url)); }
+      }
       if (!txt || txt.length < 250) return null;
       return Object.assign({}, s, { text: String(txt).slice(0, 7000), fetched: true });
     }));
@@ -4167,3 +4171,21 @@ async function freeDiscover(topic) {
   console.log('[research] free discovery total=' + out.length);
   return out;
 }
+
+// ===== v238: قراءة الصفحات عبر r.jina.ai (مجاني، بيحوّل أي صفحة لنص) + صفحات رسمية ثابتة =====
+async function readerText(url) {
+  try {
+    const txt = await fetchText('https://r.jina.ai/' + url, 20000);
+    if (!txt) return '';
+    const clean = String(txt).replace(/^Title:.*$/gm, '').replace(/^URL Source:.*$/gm, '').trim();
+    return clean.length > 300 ? clean.slice(0, 7000) : '';
+  } catch (e) { console.log('[research] reader failed: ' + e.message); return ''; }
+}
+
+const OFFICIAL_SEEDS = [
+  { url: 'https://www.cbe.org.eg/en/monetary-policy/inflation', tier: 5 },
+  { url: 'https://www.cbe.org.eg/ar/monetary-policy/inflation', tier: 5 },
+  { url: 'https://www.capmas.gov.eg/', tier: 5 },
+  { url: 'https://www.imf.org/en/Countries/EGY', tier: 4 },
+  { url: 'https://www.worldbank.org/en/country/egypt', tier: 4 },
+];
