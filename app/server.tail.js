@@ -6531,3 +6531,16 @@ askGemini = async function (chatId, text, mode, extra, modelName) {
   }
   return await v269AskBase(chatId, text, mode, extra, modelName);
 };
+
+// ===== v270: بوابة التحليل أوسع — أي سؤال يعدي على المصفوفة والتحقق =====
+console.log('[app] build: v270-widegate');
+const v270Build = 'v270-widegate';
+const v270NeedsBase = v265Needs;
+v265Needs = function (s) {
+  const t = String(s || '');
+  if (v270NeedsBase(t)) return true;
+  if (/[؟?]/.test(t)) return true;
+  if (/(ولا|مين|إزاي|ازاي|ليه|أعمل|اعمل|تنصحني|أجيب|اجيب|أروح|اروح|أبدأ|ابدأ)/.test(t)) return true;
+  return false;
+};
+console.log('[v270] wide gate armed');
