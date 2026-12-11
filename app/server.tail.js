@@ -6519,3 +6519,15 @@ v267Problems = function (got, s) {
   return out;
 };
 console.log('[v268] search fallback armed bing-news-only');
+
+// ===== v269: طبقة التحليل تشتغل في شات المستخدم بس، مش في مسار التقارير =====
+console.log('[app] build: v269-chatgate');
+const v269Build = 'v269-chatgate';
+const v269AskBase = askGemini;
+askGemini = async function (chatId, text, mode, extra, modelName) {
+  if (!OWN_IDS.has(String(chatId))) {
+    console.log('[v269] reasoning bypassed for caller=' + String(chatId).slice(0, 30));
+    return await v254Orig(chatId, text, mode, extra, modelName);
+  }
+  return await v269AskBase(chatId, text, mode, extra, modelName);
+};
