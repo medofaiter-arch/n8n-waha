@@ -1719,6 +1719,16 @@ async function handleMessage(p) {
       await cmdSay(chatId, reply);
       return;
     }
+    // v199: التذكير من شات نفسه — قبل كده كان بيروح للموديل ومفيش صف بيتسجل
+    const remSelf = parseReminder(text);
+    if (remSelf) {
+      try { await ensureReminders(); await pool.query('insert into reminders (chat_id, text, due_at) values ($1,$2,$3)', [chatId, remSelf.what, new Date(Date.now() + remSelf.ms)]); } catch (e) { console.log('[remind] save failed: ' + e.message); }
+      const ackSelf = reminderAck(remSelf);
+      await cmdSay(chatId, ackSelf);
+      await audit(chatId, String(text).slice(0, 120), 'reminder', 'created «' + remSelf.what + '» in ' + Math.round(remSelf.ms / 60000) + ' min (self chat)').catch(() => {});
+      console.log('[remind] created from self chat ' + chatId + ' in ' + Math.round(remSelf.ms / 60000) + 'min');
+      return;
+    }
     // v145: تصنيف المسار قبل أي رد — بياناته أو سياق أو معلومة خارجية سريعة أو بحث بإذن
     const route = await routeQuestion(text);
     console.log('[route] ' + route + ' | ' + String(text).slice(0, 60));
