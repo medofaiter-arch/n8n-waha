@@ -3815,13 +3815,20 @@ async function researchReport(topic, cid, opts) {
     return kept.join(' ');
   };
   const blocks = [];
+  const seenBlock = new Set();
+  const pushOnce = (type, text) => {
+    const key = type + '|' + String(text).replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (seenBlock.has(key)) { console.log('[research] dropped a repeated block: ' + String(text).slice(0, 40)); return; }
+    seenBlock.add(key);
+    blocks.push({ type: type, text: String(text) });
+  };
   blocks.push({ type: 'title', text: String(doc.title || topic) });
   blocks.push({ type: 'h2', text: 'الملخص التنفيذي' });
-  for (const s of (doc.summary || [])) { const t = check(s); if (t) blocks.push({ type: 'p', text: t }); }
+  for (const s of (doc.summary || [])) { const t = check(s); if (t) pushOnce('p', t); }
   for (const sec of (doc.sections || [])) {
-    blocks.push({ type: 'h2', text: String(sec.h || '') });
-    for (const p of (sec.p || [])) { const t = check(p); if (t) blocks.push({ type: 'p', text: t }); }
-    for (const b of (sec.b || [])) { const t = check(b); if (t) blocks.push({ type: 'li', text: t }); }
+    pushOnce('h2', String(sec.h || ''));
+    for (const p of (sec.p || [])) { const t = check(p); if (t) pushOnce('p', t); }
+    for (const b of (sec.b || [])) { const t = check(b); if (t) pushOnce('li', t); }
   }
   blocks.push({ type: 'h2', text: 'المصادر' });
   top.forEach((s, i) => {
@@ -3829,9 +3836,22 @@ async function researchReport(topic, cid, opts) {
     blocks.push({ type: 'src', text: '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 110) + ' — ' + shown });
   });
   if (dropped.length) console.log('[research] dropped figures with no source: ' + dropped.slice(0, 6).join(' | '));
+  const words = blocks.filter((b) => b.type === 'p' || b.type === 'li').reduce((n, b) => n + String(b.text).split(/\s+/).length, 0);
+  const uniqSent = new Set();
+  let totalSent = 0;
+  for (const b of blocks) {
+    if (b.type !== 'p' && b.type !== 'li') continue;
+    for (const sn of splitSentences(b.text)) { totalSent++; uniqSent.add(sn.replace(/\s+/g, ' ').trim().slice(0, 70)); }
+  }
+  const dupRatio = totalSent ? 1 - (uniqSent.size / totalSent) : 0;
+  console.log('[research] gate words=' + words + ' sources=' + top.length + ' dup=' + Math.round(dupRatio * 100) + '%');
+  if (words < 700 || top.length < 10 || dupRatio > 0.15) {
+    console.log('[research] gate failed, nothing sent');
+    return 'جمعت ' + top.length + ' مصدر وكتبت ' + words + ' كلمة، وده مش كفاية لتقرير محترم، فمش هبعت ملف ناقص. هجرب تاني بعد شوية.';
+  }
   let pdf = null;
   const fontBuf = await pdfFontBuffer();
-  try { pdf = await pdfkitEngine()(fontBuf, blocks); console.log('[pdf] pdfkit engine ok'); }
+  try { pdf = await pdfTokensEngine()(fontBuf, blocks); console.log('[pdf] token engine ok'); }
   catch (e) {
     console.log('[research] pdfkit failed, falling back to the built-in engine: ' + e.message);
     try { pdf = buildPDF({ fontBytes: fontBuf, doc: blocks }); } catch (e2) { console.log('[research] fallback engine failed: ' + e2.message); }
@@ -3917,6 +3937,88 @@ function pdfkitEngine() {
       if (b.type === 'title') { y += 6; ensure(40); para(b.text, 20, 10); }
       else if (b.type === 'h2') { y += 6; ensure(30); para(b.text, 14, 4); }
       else if (b.type === 'p') para(b.text, 11.5, 4);
+      else if (b.type === 'li') para('- ' + b.text, 11.5, 2);
+      else if (b.type === 'src') para(b.text, 8.5, 1);
+      else if (b.type === 'space') y += (b.h || 6);
+      else if (b.type === 'pagebreak') { doc.addPage(); y = M; }
+    }
+    const range = doc.bufferedPageRange();
+    for (let i = 0; i < range.count; i++) {
+      doc.switchToPage(range.start + i);
+      doc.font('ar').fontSize(8).fillColor('#666');
+      const label = 'صفحة ' + (i + 1) + ' من ' + range.count;
+      const w = doc.widthOfString(label);
+      doc.text(label, M + (CW - w) / 2, PAGE_H - M - 8, { lineBreak: false });
+      doc.fillColor('#000');
+    }
+    const chunks = [];
+    const done = new Promise((resolve, reject) => {
+      doc.on('data', (c) => chunks.push(c));
+      doc.on('end', () => resolve(Buffer.concat(chunks)));
+      doc.on('error', reject);
+    });
+    doc.end();
+    return done;
+  };
+}
+
+// ===== v235: طباعة PDF عربي — كلمة كلمة بترتيب بصري، والتشكيل من fontkit =====
+function pdfTokensEngine() {
+  const PDFDocument = require('pdfkit');
+  const PAGE_W = 595.28, PAGE_H = 841.89, M = 48, CW = PAGE_W - 2 * M, SPACE = 3.2;
+  return async function build(fontBuffer, blocks) {
+    const doc = new PDFDocument({ size: 'A4', margin: M, autoFirstPage: true, bufferPages: true });
+    doc.registerFont('ar', fontBuffer);
+    let y = M;
+    const bottom = PAGE_H - M - 18;
+    const ensure = (h) => { if (y + h > bottom) { doc.addPage(); y = M; } };
+    const tokensOf = (line) => {
+      const raw = String(line).trim().split(/\s+/).filter(Boolean);
+      const out = [];
+      for (const w of raw) {
+        if (out.length && /^[،.:؛؟!]$/.test(w)) { out[out.length - 1] += w; continue; }
+        out.push(w);
+      }
+      return out;
+    };
+    const widthOfLine = (toks, size) => {
+      doc.font('ar').fontSize(size);
+      let w = 0;
+      for (const t of toks) w += doc.widthOfString(t);
+      return w + SPACE * Math.max(0, toks.length - 1);
+    };
+    const wrap = (text, size) => {
+      const toks = tokensOf(text);
+      const lines = [];
+      let cur = [];
+      for (const t of toks) {
+        const cand = cur.concat([t]);
+        if (!cur.length || widthOfLine(cand, size) <= CW) cur = cand;
+        else { lines.push(cur); cur = [t]; }
+      }
+      if (cur.length) lines.push(cur);
+      return lines;
+    };
+    const drawLine = (toks, size) => {
+      doc.font('ar').fontSize(size);
+      const ordered = toks.slice().reverse();
+      const widths = ordered.map((t) => doc.widthOfString(t));
+      const total = widths.reduce((a, b) => a + b, 0) + SPACE * Math.max(0, ordered.length - 1);
+      let x = M + CW - total;
+      for (let i = 0; i < ordered.length; i++) {
+        doc.text(ordered[i], x, y, { lineBreak: false });
+        x += widths[i] + SPACE;
+      }
+      y += size * 1.72;
+    };
+    const para = (text, size, gap) => {
+      for (const ln of wrap(text, size)) { ensure(size * 1.72); drawLine(ln, size); }
+      y += gap == null ? 4 : gap;
+    };
+    for (const b of blocks) {
+      if (b.type === 'title') { y += 6; ensure(40); para(b.text, 19, 10); }
+      else if (b.type === 'h2') { y += 8; ensure(30); para(b.text, 13.5, 4); }
+      else if (b.type === 'p') para(b.text, 11.5, 5);
       else if (b.type === 'li') para('- ' + b.text, 11.5, 2);
       else if (b.type === 'src') para(b.text, 8.5, 1);
       else if (b.type === 'space') y += (b.h || 6);
