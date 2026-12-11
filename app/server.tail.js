@@ -5606,3 +5606,28 @@ askGemini = async function (chatId, text, mode, extra, modelName) {
   } catch (e) { console.log('[v257] think failed: ' + String(e.message).slice(0, 60)); }
   return await v257Orig(chatId, text, mode, extra, modelName);
 };
+
+// ===== v258: طبقة تفكير واحدة بس — بتنده الأصل مباشرة، ومفيش تكرار من الطبقات القديمة =====
+console.log('[app] build: v258-thinkbase');
+const v258Base = v254Orig;
+let v258Busy = false;
+askGemini = async function (chatId, text, mode, extra, modelName) {
+  const s = String(text || '');
+  if (v258Busy || !v254NeedsThink(s)) return await v258Base(chatId, text, mode, extra, modelName);
+  try {
+    v258Busy = true;
+    const math = v254Math(s);
+    let think = '';
+    try { think = await v246Gemini('السؤال: ' + s + '\n\nجاوب في ٤ سطور: ١) الهدف ٢) القيود اللي لازم تتحقق ٣) أي خيار بيحققهم وليه التاني فاشل ٤) الاستنتاج في جملة.', 'إنت محلل منطقي دقيق. ٤ سطور بس، من غير كلام زيادة.', 600); } catch (e) {}
+    if (think && think.length > 20) {
+      const est = (String(think).match(/الاستنتاج[^\n]*/) || [''])[0].slice(0, 200);
+      const userTurn = 'السؤال: ' + s + '\n\nالتحليل اللي اتشغل قبل الرد:\n' + String(think).slice(0, 700) +
+        (math.length ? '\nحساب بالكود: ' + math.join(' | ') : '') +
+        '\n\nاكتب الرد النهائي على السؤال بالمصري في جملة أو اتنين، ولازم يوافق الاستنتاج ده' + (est ? ' (' + est + ')' : '') + ' وممنوع تخالفه أو تقول العكس.';
+      console.log('[v258] think->user');
+      return await v258Base(chatId, userTurn, mode, extra, modelName);
+    }
+  } catch (e) { console.log('[v258] think failed: ' + String(e.message).slice(0, 50)); }
+  finally { v258Busy = false; }
+  return await v258Base(chatId, text, mode, extra, modelName);
+};
