@@ -29,3 +29,5 @@ RUN chmod +x /start.sh
 
 ENV PORT=10000
 EXPOSE 10000
+
+CMD ["/start.sh"]
