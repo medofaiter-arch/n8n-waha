@@ -186,7 +186,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v174-groq';
+const BUILD = 'v175-nocap';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -415,6 +415,14 @@ async function humanDelay(text) {
   console.log('[delay] chars=' + chars + ' ms=' + ms);
   await new Promise((r) => setTimeout(r, ms));
   return ms;
+}
+const FAST_SENDS = [];
+function fastCapOk() {
+  const now = Date.now();
+  while (FAST_SENDS.length && now - FAST_SENDS[0] > 3600000) FAST_SENDS.shift();
+  if (FAST_SENDS.length >= 240) return false;
+  FAST_SENDS.push(now);
+  return true;
 }
 async function rateOk() {
   const s = await getSettings();
@@ -981,10 +989,12 @@ function isDismiss(t) {
 }
 async function sendInChat(chatId, text) {
   // الجدار: مفيش أي إرسال لشات مش شات محمد إلا لو الشات ده متشغّل بكلمة النداء.
-  if (OWN_IDS.has(String(chatId))) return send(chatId, text);
+  const body = String(text == null ? '' : text);
+  if (!body.trim()) { await audit(chatId, '', 'blocked', 'empty reply, nothing to send').catch(() => {}); console.log('[send] empty reply refused chat=' + chatId); return false; }
+  if (OWN_IDS.has(String(chatId))) return send(chatId, body, { fast: true, conversational: true });
   const on = await isChatOn(chatId);
-  if (!on) { console.log('[switch] blocked send to off chat: ' + chatId); await audit(chatId, text, 'blocked', 'chat switch is off').catch(() => {}); return false; }
-  return send(chatId, text, { approved: true, fast: true });
+  if (!on) { console.log('[switch] blocked send to off chat: ' + chatId); await audit(chatId, body, 'blocked', 'chat switch is off').catch(() => {}); return false; }
+  return send(chatId, body, { approved: true, fast: true, conversational: true });
 }
 function stripCallWord(t) {
   const s = String(t == null ? '' : t).trim();
@@ -1115,7 +1125,9 @@ async function send(chatId, text, opts) {
   const S2 = await getSettings();
   if (S2.kill === '1' && !isConsole(chatId)) { await recordOutbox(chatId, text, true, 'kill switch'); await audit(chatId, text, 'blocked', 'kill switch'); console.log('[kill] all replies stopped by panel switch'); return false; }
   if (extraBlocked(chatId)) { await recordOutbox(chatId, text, true, 'blocked from panel'); await audit(chatId, text, 'blocked', 'blocked from panel'); console.log('[blocked] panel blocklist refused send to ' + chatId); return false; }
-  if (!(await rateOk())) { await recordOutbox(chatId, text, true, 'rate cap'); await audit(chatId, text, 'blocked', 'rate cap'); return false; }
+  const conversational = !!(opts && (opts.fast === true || opts.conversational === true));
+  if (!conversational && !(await rateOk())) { await recordOutbox(chatId, text, true, 'rate cap'); await audit(chatId, text, 'blocked', 'rate cap'); return false; }
+  if (conversational && !fastCapOk()) { await recordOutbox(chatId, text, true, 'runaway cap'); await audit(chatId, text, 'blocked', 'runaway cap: 240 conversational sends in one hour'); return false; }
   text = await emojiFix(chatId, text);
   if (S2.prefix_on === '1' && S2.prefix_text && !String(text).startsWith(S2.prefix_text)) text = S2.prefix_text + '\n' + text;
   if (!(opts && opts.fast)) {
