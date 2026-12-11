@@ -4977,3 +4977,49 @@ writeReport = async function (topic, sub, sources) {
   console.log('[v249] sections=' + doc.sections.length + ' points=' + doc.sections.reduce((n, s) => n + s.b.length, 0) + ' words=' + words);
   return doc;
 };
+
+// ===== v250: ديدوب عبر كل الأقسام (مش جوه القسم بس) =====
+console.log('[app] build: v250-globaldedupe');
+function v250Shingles(t) {
+  const w = v248Norm(t).split(' ').filter(Boolean);
+  const s = new Set();
+  for (let i = 0; i + 2 < w.length; i++) s.add(w[i] + ' ' + w[i + 1] + ' ' + w[i + 2]);
+  return s;
+}
+const v250Prev = writeReport;
+writeReport = async function (topic, sub, sources) {
+  const doc = await v250Prev(topic, sub, sources);
+  if (!doc) return doc;
+  const seen = [];
+  let dropped = 0;
+  for (const sec of doc.sections) {
+    const keep = [];
+    for (const p of sec.b) {
+      const sh = v250Shingles(p);
+      if (!sh.size) { keep.push(p); continue; }
+      const head = v248Norm(p).split(' ').slice(0, 7).join(' ');
+      let dup = false;
+      for (const s of seen) {
+        if (head && s.head && head === s.head) { dup = true; break; }
+        let inter = 0;
+        for (const x of sh) if (s.sh.has(x)) inter++;
+        if (inter / sh.size >= 0.6) { dup = true; break; }
+      }
+      if (dup) { dropped++; continue; }
+      seen.push({ sh: sh, head: head });
+      keep.push(p);
+    }
+    sec.b = keep;
+  }
+  doc.sections = doc.sections.filter((s) => s.b.length);
+  const sumSeen = new Set();
+  doc.summary = doc.summary.filter((x) => {
+    const k = v248Norm(x).split(' ').slice(0, 6).join(' ');
+    if (sumSeen.has(k)) return false;
+    sumSeen.add(k);
+    return true;
+  });
+  const words = doc.sections.reduce((n, s) => n + s.b.join(' ').split(/\s+/).filter(Boolean).length, 0);
+  console.log('[v250] dropped=' + dropped + ' sections=' + doc.sections.length + ' points=' + doc.sections.reduce((n, s) => n + s.b.length, 0) + ' words=' + words);
+  return doc;
+};
