@@ -4765,3 +4765,47 @@ writeReport = async function (topic, sub, sources) {
   console.log('[v244] sections=' + doc.sections.length + ' words=' + words);
   return doc;
 };
+
+// ===== v245: helpers فحص الأرقام اللي v244 بينادي عليها + فلتر صلة على العنوان =====
+console.log('[app] build: v245-numhelpers');
+function v243Nums(text) {
+  const out = [];
+  const re = /[0-9][0-9.,]*/g;
+  let m;
+  while ((m = re.exec(String(text))) !== null) {
+    const v = m[0].replace(/[.,]+$/, '').replace(/,/g, '');
+    if (v.replace(/[^0-9]/g, '').length >= 2) out.push(v);
+  }
+  return out;
+}
+function v243Pool(sources) {
+  const set = new Set();
+  for (const s of sources || []) for (const v of v243Nums(String(s.title || '') + ' ' + String(s.text || ''))) set.add(v);
+  return set;
+}
+function v243NumOk(par, pool) {
+  for (const v of v243Nums(par)) {
+    if (/^[0-9]{4}$/.test(v)) { const y = Number(v); if (y < 1900 || y > 2100) return false; }
+    if (!pool || !pool.has(v)) return false;
+  }
+  return true;
+}
+function v243Core(keys) { return (keys || []).filter((k) => k && k.length >= 5); }
+function v243Relevant(s, core) {
+  if (!core || !core.length) return true;
+  const blob = (String(s.title || '') + ' ' + String(s.desc || '') + ' ' + String(s.text || '').slice(0, 300)).toLowerCase();
+  let n = 0;
+  for (const k of core) if (blob.indexOf(k) >= 0) n++;
+  return n >= 2;
+}
+v239Feed = async function (f, keys) {
+  try {
+    const xml = await fetchText(f.url, 12000);
+    if (!xml) return [];
+    const items = v239Items(xml, 20);
+    const core = v243Core(keys);
+    const hit = items.filter((s) => v243Relevant(s, core.length ? core : keys));
+    if (hit.length) console.log('[v245] feed ' + hostOfUrl(f.url) + ' matched=' + hit.length);
+    return hit;
+  } catch (e) { return []; }
+};
