@@ -6056,3 +6056,134 @@ send = async function (chatId, text, opts) {
     return false;
   }
 };
+
+// ===== v264: فحص الجداول مقسوم — طابور الإرسال يتوقف لوحده، الجداول الأساسية توقف البوت =====
+console.log('[app] build: v264-schemagate');
+const v264Build = 'v264-schemagate';
+const v264Raw = v261SendBase;
+let v264QueueOn = true;
+v263Flush = async function () {};
+audit = async function (chatId, text, kind, reason) {
+  try {
+    await pool.query('insert into audit_log (chat_id, text, kind, reason, build) values ($1,$2,$3,$4,$5)',
+      [String(chatId), String(text).slice(0, 4000), String(kind), reason ? String(reason).slice(0, 300) : null, v264Build]);
+  } catch (e) { console.log('[audit] write failed: ' + e.message); }
+};
+const V264_CORE = {
+  messages: ['id', 'chat_id', 'role', 'content', 'created_at'],
+  app_settings: ['key', 'value'],
+  audit_log: ['id', 'chat_id', 'text', 'kind', 'reason', 'build', 'created_at'],
+};
+const V264_QUEUE = { send_outbox: ['id', 'dkey', 'chat_id', 'text', 'attempts', 'created_at', 'last_error'] };
+async function v264Missing(want) {
+  const out = [];
+  for (const t of Object.keys(want)) {
+    const r = await pool.query('select column_name from information_schema.columns where table_name=$1', [t]);
+    const have = r.rows.map((x) => x.column_name);
+    const miss = want[t].filter((c) => have.indexOf(c) < 0);
+    if (miss.length) out.push(t + ' ناقصه: ' + miss.join(','));
+  }
+  return out;
+}
+async function v264Check() {
+  let badCore = [];
+  try { badCore = await v264Missing(V264_CORE); }
+  catch (e) { console.log('[v264] schema check skipped, db not reachable yet: ' + String(e.message || '').slice(0, 80)); return; }
+  if (badCore.length) {
+    console.log('[v264] CORE SCHEMA FAILED: ' + badCore.join(' | '));
+    console.log('[v264] رافض أشتغل — جداول أساسية مش سليمة');
+    process.exit(1);
+  }
+  let badQ = [];
+  try { badQ = await v264Missing(V264_QUEUE); } catch (e) { badQ = ['send_outbox: ' + String(e.message || '').slice(0, 60)]; }
+  if (badQ.length) {
+    v264QueueOn = false;
+    console.log('[v264] SEND QUEUE DISABLED: ' + badQ.join(' | '));
+    console.log('[v264] البوت شغال عادي، الطابور بس واقف لحد ما الجدول يتصلح');
+  } else {
+    console.log('[v264] schema ok, send queue on');
+  }
+}
+pool.query('create table if not exists send_outbox (id bigserial primary key, dkey text unique not null, chat_id text not null, text text not null, attempts int not null default 0, created_at timestamptz not null default now(), last_error text)')
+  .then(() => v264Check())
+  .then(() => pool.query('select count(*)::int as n from send_outbox'))
+  .then((r) => console.log('[v264] send_outbox pending=' + r.rows[0].n))
+  .catch((e) => { console.log('[v264] outbox init failed: ' + String(e.message || '').slice(0, 100)); v264QueueOn = false; });
+async function v264Enqueue(dkey, chatId, text, err) {
+  try {
+    await pool.query('insert into send_outbox (dkey, chat_id, text, attempts, last_error) values ($1,$2,$3,1,$4) on conflict (dkey) do update set attempts = send_outbox.attempts + 1, last_error = excluded.last_error',
+      [dkey, String(chatId), String(text), String(err || '').slice(0, 200)]);
+    console.log('[v264] queued chat=' + chatId + ' key=' + dkey.slice(0, 24));
+  } catch (e) { console.log('[v264] queue write failed: ' + e.message); }
+}
+async function v264Deliver(chatId, text) {
+  const mine = await v261LastMine(chatId);
+  if (mine && mine.length) {
+    const now = Math.floor(Date.now() / 1000);
+    const hit = mine.find((m) => (now - m.ts) < 86400 && v261Same(m.body, text));
+    if (hit) return 'landed';
+  }
+  const ok = await v264Raw(chatId, text, { fast: true });
+  return ok ? 'sent' : 'blocked';
+}
+let v264Flushing = false;
+async function v264Flush() {
+  if (!v264QueueOn || v264Flushing) return;
+  v264Flushing = true;
+  try {
+    const r = await pool.query("select id, dkey, chat_id, text, attempts from send_outbox where created_at < now() - interval '20 seconds' order by id limit 5");
+    for (const row of r.rows) {
+      try {
+        const res = await v264Deliver(row.chat_id, row.text);
+        if (res === 'landed') {
+          await pool.query('delete from send_outbox where id=$1', [row.id]);
+          await audit(row.chat_id, row.text, 'sent', 'v264 delivered earlier, deduped');
+          console.log('[v264] flush: already landed, dropped key=' + String(row.dkey).slice(0, 24));
+        } else if (res === 'sent') {
+          await pool.query('delete from send_outbox where id=$1', [row.id]);
+          console.log('[v264] flush: delivered late key=' + String(row.dkey).slice(0, 24));
+        } else {
+          await pool.query('delete from send_outbox where id=$1', [row.id]);
+          await audit(row.chat_id, row.text, 'failed', 'v264 queue: send refused by guard, dropped');
+          console.log('[v264] flush: refused by guard, dropped key=' + String(row.dkey).slice(0, 24));
+        }
+      } catch (e) {
+        await pool.query('update send_outbox set attempts = attempts + 1, last_error = $2 where id=$1', [row.id, String(e.message || '').slice(0, 200)]).catch(() => {});
+        console.log('[v264] flush attempt failed: ' + String(e.message || '').slice(0, 50));
+      }
+    }
+    const old = await pool.query("select id, chat_id, text from send_outbox where created_at < now() - interval '24 hours' limit 20");
+    for (const row of old.rows) {
+      await pool.query('delete from send_outbox where id=$1', [row.id]);
+      await audit(row.chat_id, row.text, 'failed', 'v264 queue: expired after 24h');
+    }
+    if (old.rows.length) console.log('[v264] pruned ' + old.rows.length + ' expired queued sends');
+  } catch (e) { console.log('[v264] flush error: ' + String(e.message || '').slice(0, 70)); }
+  finally { v264Flushing = false; }
+}
+setInterval(() => { v264Flush().catch(() => {}); }, 15000).unref();
+send = async function (chatId, text, opts) {
+  const dkey = v263Key(chatId, text);
+  try { return await v264Raw(chatId, text, opts); }
+  catch (e) {
+    const msg = String((e && e.message) || '');
+    if (!v261NetErr(msg)) throw e;
+    console.log('[v264] send network error: ' + msg.slice(0, 60) + ' queue=' + (v264QueueOn ? 'on' : 'off'));
+    if (!v264QueueOn) { await audit(chatId, text, 'failed', 'v264 network error, queue disabled').catch(() => {}); throw e; }
+    await v264Enqueue(dkey, chatId, text, msg);
+    const waits = [1500, 4000];
+    for (let i = 0; i < waits.length; i++) {
+      await new Promise((res) => setTimeout(res, waits[i]));
+      const res = await v264Deliver(chatId, text).catch(() => 'err');
+      if (res === 'landed' || res === 'sent') {
+        await pool.query('delete from send_outbox where dkey=$1', [dkey]).catch(() => {});
+        if (res === 'landed') await audit(chatId, text, 'sent', 'v264 confirmed after network error');
+        console.log('[v264] inline retry ' + (i + 1) + ': ' + res);
+        return true;
+      }
+      console.log('[v264] inline retry ' + (i + 1) + ': ' + res);
+    }
+    console.log('[v264] left in queue, background will retry');
+    return false;
+  }
+};
