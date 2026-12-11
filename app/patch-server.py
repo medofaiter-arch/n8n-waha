@@ -100,7 +100,7 @@ rep('''    if (V309_LEAK.test(t)) {
       console.log('[v309] provider leak blocked');
       t = V309_ID;
     }''',
-    '''    if (V309_LEAK.test(t)) {
+    r'''    if (V309_LEAK.test(t)) {
       let parts0 = t.split(/(?<=[.!؟\n])\s+/).filter((s) => s && !V309_LEAK.test(s));
       let j0 = parts0.join(' ').trim();
       if (V309_LEAK.test(j0)) j0 = '';
@@ -227,5 +227,13 @@ edits.append('admin summaries + service-state routes')
 edits.append('probe endpoint appended')
 
 io.open(F, 'w', encoding='utf-8').write(src)
+import subprocess
+try:
+    chk = subprocess.run(['node', '--check', F], capture_output=True, text=True)
+    if chk.returncode != 0:
+        print('[ps] FAIL: node --check -> ' + (chk.stderr or '')[:600]); sys.exit(1)
+    print('[ps] node --check OK')
+except FileNotFoundError:
+    print('[ps] node not found, syntax check skipped')
 print('[ps] applied %d edits: %s' % (len(edits), ', '.join(edits)))
 print('[ps] size %d -> %d bytes' % (len(orig.encode('utf-8')), len(src.encode('utf-8'))))
