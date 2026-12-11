@@ -542,6 +542,7 @@ async function searchTurn(chatId, text, opts) {
 }
 
 const START_LINE = 'ببحث وأرجعلك.';
+const EMPTY_FALLBACK = 'معلش، مقدرتش أجهز رد دلوقتي. اسألني تاني أو بطريقة تانية وأنا أرجعلك.';
 async function composeDraft(incoming, force, chatId, opts) {
   let out;
   const cidS = chatId || 'admin-compose';
@@ -1518,7 +1519,7 @@ async function handleMessage(p) {
               let ans0 = '';
               if (isBareNudge(q0)) ans0 = NUDGE_REPLY;
               if (!ans0) ans0 = await withStartLine(chatId, async () => { let r0 = ''; if (needsWebSearch(q0)) r0 = await onChatSearchAnswer(chatId, q0); if (!r0) r0 = await onChatReply(chatId, q0, false); return r0; });
-              if (ans0) { await sendInChat(chatId, String(ans0).slice(0, 2600)); ctxSet(chatId, q0); console.log('[switch] answered him in on-chat ' + chatId); }
+              if (ans0) { await sendInChat(chatId, String(ans0).slice(0, 2600)); ctxSet(chatId, q0); console.log('[switch] answered him in on-chat ' + chatId); } else { await sendInChat(chatId, EMPTY_FALLBACK); console.log('[empty] fallback sent chat=' + chatId); }
             }
           } catch (e) { console.log('[switch] reply failed: ' + e.message); }
         }
@@ -1737,7 +1738,7 @@ async function handleMessage(p) {
           let ansC = '';
           if (isBareNudge(qC)) ansC = NUDGE_REPLY;
           if (!ansC) ansC = await withStartLine(chatId, async () => { let rC = ''; if (needsWebSearch(qC)) rC = await onChatSearchAnswer(chatId, qC); if (!rC) rC = await onChatReply(chatId, qC, false); return rC; });
-          if (ansC) { await sendInChat(chatId, String(ansC).slice(0, 2600)); ctxSet(chatId, qC); console.log('[switch] answered in on-chat ' + chatId); }
+          if (ansC) { await sendInChat(chatId, String(ansC).slice(0, 2600)); ctxSet(chatId, qC); console.log('[switch] answered in on-chat ' + chatId); } else { await sendInChat(chatId, EMPTY_FALLBACK); console.log('[empty] fallback sent chat=' + chatId); }
         }
         await audit(chatId, text.slice(0, 200), 'chat_on_reply', 'chat switch is on').catch(() => {});
       } catch (e) { console.log('[switch] on-chat reply failed: ' + e.message); }
@@ -2324,7 +2325,8 @@ const server = http.createServer(async (req, res) => {
       else if (route === 'research') raw = await composeDraft(q, true, chat, { notify: false });
       else raw = await askGemini(chat, q, 'auto');
       const pre = await presendPass(chat, q, raw, null);
-      const final = await emojiFix(chat, pre);
+      const final0 = await emojiFix(chat, pre);
+      const final = String(final0 || '').trim() || EMPTY_FALLBACK;
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ q: q0, chat: chat, vague: false, clarification: clar, merged: q, route: route, raw: raw, raw_issues: presendIssues(raw), presend: pre, final: final }));
     }
