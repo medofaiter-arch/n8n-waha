@@ -51,6 +51,7 @@ COPY app/patch-v345.js /srv/app/patch-v345.js
 COPY app/patch-v346.js /srv/app/patch-v346.js
 COPY app/patch-v347.js /srv/app/patch-v347.js
 COPY app/patch-v348.js /srv/app/patch-v348.js
+COPY app/patch-v349.js /srv/app/patch-v349.js
 RUN sh /srv/app/fix-v310.sh
 RUN cat /srv/app/server.tail.js >> /srv/app/server.js && rm -f /srv/app/server.tail.js
 RUN cat /srv/app/patch-v315.js >> /srv/app/server.js && rm -f /srv/app/patch-v315.js
@@ -84,6 +85,7 @@ RUN cat /srv/app/patch-v345.js >> /srv/app/server.js && rm -f /srv/app/patch-v34
 RUN cat /srv/app/patch-v346.js >> /srv/app/server.js && rm -f /srv/app/patch-v346.js
 RUN cat /srv/app/patch-v347.js >> /srv/app/server.js && rm -f /srv/app/patch-v347.js
 RUN cat /srv/app/patch-v348.js >> /srv/app/server.js && rm -f /srv/app/patch-v348.js
+RUN cat /srv/app/patch-v349.js >> /srv/app/server.js && rm -f /srv/app/patch-v349.js
 COPY app/patch-server.py /srv/app/patch-server.py
 RUN python3 /srv/app/patch-server.py
 
