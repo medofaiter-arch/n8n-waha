@@ -195,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v221-budget';
+const BUILD = 'v222-plan';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -1278,6 +1278,21 @@ async function rewriteEgyptian(text, incoming, issues) {
   try { const q = await askGroq(user, sys); if (q && q.trim()) return q.trim(); } catch (e) { console.log('[regen-ar] groq failed: ' + e.message); }
   return '';
 }
+// v222: ممنوع تتفتح كلمة عربية كتبها كلمة واحدة لاتنين — «مواعيد» مش «مواع يد»
+function rejoinSplitWords(out, incoming) {
+  try {
+    const inWords = new Set(String(incoming || '').match(/[\u0600-\u06FF]{4,}/g) || []);
+    if (!inWords.size) return out;
+    let s = String(out || '');
+    for (const w of inWords) {
+      for (let k = 2; k <= w.length - 2; k++) {
+        const broken = w.slice(0, k) + ' ' + w.slice(k);
+        if (s.indexOf(broken) >= 0) { s = s.split(broken).join(w); console.log('[words] rejoined a split word | ' + w); }
+      }
+    }
+    return s;
+  } catch (e) { console.log('[words] rejoin failed: ' + e.message); return out; }
+}
 async function presendPass(chatId, incoming, text, regen, opts) {
   let out = String(text == null ? '' : text);
   // v211: سؤال أخبار من غير أي مصدر في الرد — ممنوع رد يطمّن من غير مصدر
@@ -1291,6 +1306,8 @@ async function presendPass(chatId, incoming, text, regen, opts) {
   try { out = personaClean(out, incoming, OWN_IDS.has(String(chatId))); } catch (e) { console.log('[persona] clean failed: ' + e.message); }
   // v215: قاعدة الحروف المكرّرة في مسار ما قبل الإرسال نفسه، مش في send() بس
   try { const _cl = collapseTripledLetters(out); if (_cl !== out) { console.log('[letters] collapsed a tripled letter (presend) chat=' + chatId); out = _cl; } } catch (e) { console.log('[letters] presend collapse failed: ' + e.message); }
+  // v222: نفس الحد اللي فيه قاعدة الحروف — كلمة متقسمة بنصها بترجع كلمة واحدة
+  try { const _rw = rejoinSplitWords(out, incoming); if (_rw !== out) { console.log('[words] rejoin applied chat=' + chatId); out = _rw; } } catch (e) { console.log('[words] rejoin guard failed: ' + e.message); }
   // v167: ممنوع تحية سلام على رسالة فيها سلام مش موجود
   if (!/(سلام|السلام)/.test(String(incoming || ''))) {
     const b4 = out;
