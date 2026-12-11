@@ -2604,6 +2604,40 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ chat, sent }));
     }
+    if (url.pathname === '/admin/reacttest') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const chat = String(url.searchParams.get('chat') || selfChatId());
+      const emoji = String(url.searchParams.get('emoji') || '👍');
+      const out = { chat: chat, emoji: emoji, attempts: [] };
+      let msgId = '';
+      try {
+        const lr = await fetch(WAHA + '/api/' + SESSION + '/chats/' + encodeURIComponent(chat) + '/messages?limit=1&downloadMedia=false', { headers: { 'X-Api-Key': WAHA_KEY } });
+        const lj = await lr.json().catch(() => null);
+        const first = Array.isArray(lj) ? lj[0] : (lj && lj.messages ? lj.messages[0] : null);
+        out.lastStatus = lr.status;
+        out.lastSample = JSON.stringify(first || lj).slice(0, 500);
+        const idObj = first && (first.id || (first._data && first._data.id));
+        msgId = typeof idObj === 'string' ? idObj : (idObj && (idObj._serialized || idObj.id)) || first && first.messageId || '';
+      } catch (e) { out.lastError = e.message; }
+      out.messageId = String(msgId || '');
+      const cands = [
+        { u: '/api/reaction', b: { session: SESSION, messageId: out.messageId, reaction: emoji } },
+        { u: '/api/' + SESSION + '/reaction', b: { session: SESSION, messageId: out.messageId, reaction: emoji } },
+        { u: '/api/sendReaction', b: { session: SESSION, messageId: out.messageId, reaction: emoji } },
+        { u: '/api/' + SESSION + '/messages/' + encodeURIComponent(out.messageId) + '/reaction', b: { session: SESSION, reaction: emoji } },
+        { u: '/api/reaction', b: { session: SESSION, chatId: chat, messageId: out.messageId, reaction: emoji } }
+      ];
+      for (const c of cands) {
+        try {
+          const r = await fetch(WAHA + c.u, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY }, body: JSON.stringify(c.b) });
+          const t = (await r.text()).slice(0, 260);
+          out.attempts.push({ u: c.u, status: r.status, body: t });
+          if (r.ok) { out.ok = c.u; break; }
+        } catch (e) { out.attempts.push({ u: c.u, error: e.message }); }
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify(out));
+    }
     if (url.pathname === '/admin/waha') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const path = String(url.searchParams.get('path') || '/api/server/version');
