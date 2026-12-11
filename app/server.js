@@ -195,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v209-tornword';
+const BUILD = 'v210-followup';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -210,6 +210,7 @@ const ONCHAT_PROMPT = [
   'لو السؤال محتاج معلومة حديثة أو سعر أو خبر، قول إنك مش متأكد ومتقولش رقم من دماغك.',
   'لو السؤال طلب حاجة محددة (سعر، إمكانيات، موعد، رقم، مقارنة)، الرد لازم يدّي الحاجة المحددة دي أو أقرب معلومة حقيقية ليها. ممنوع ترد بسطر فاضي زي «مش واضح» أو «محتاج تفاصيل» والسؤال واضح.',
   'أسلوبك: جملة أو اتنين، من غير مقدمات ولا تحيات رسمية، وممنوع «يا فندم» و«أهلاً بيك» و«حضرتك». إيموجي واحد بالكتير ولو الموقف يستاهل. متكررش نفس الافتتاحية.',
+  'لو طلب منك تكتب رسالة لحد (اعتذار، شكر، دعوة، تهنئة، رد): الأدوار تفضل زي ما هي — اللي اتأخر هو اللي بيعتذر واللي استنى هو اللي بيستقبل الاعتذار، واللي بيشكر هو اللي بيتبعت له الشكر. ممنوع تقلب الفاعل والمفعول. وممنوع تحط مكان فاضي زي [الاسم] أو [التاريخ] أو «يا [اسم الصديق]» — اكتب رسالة كاملة تمشي زي ما هي، ولو ناقصك حاجة أساسية اسأله سؤال واحد قصير بدل ما تسيب قوسين.',
 ].join(' ');
 async function nearAsk(incoming, cid) {
   const n = norm(String(incoming || ''));
@@ -221,20 +222,20 @@ async function nearAsk(incoming, cid) {
   console.log('[near] no area given chat=' + cid);
   return 'مش عندي وصول لموقعك، فمش هقدر أقول «أقرب» حاجة ليك. قولي انت في أنهي منطقة أو شارع وأنا أدور على اللي هناك.';
 }
-async function onChatReply(chatId, q, group) {
+async function onChatReply(chatId, q, group, extraCtx) {
   const nearA = await nearAsk(q, chatId);
   if (nearA) return nearA;
   const strong = Date.now() >= CHAT_MODEL_DOWN;
   const model = strong ? MODEL_CHAT : MODEL;
   try {
-    const ans = await askGemini(chatId, q, 'auto', ONCHAT_PROMPT, model);
+    const ans = await askGemini(chatId, q, 'auto', ONCHAT_PROMPT + (extraCtx || ''), model);
     if (ans) return ans;
   } catch (e) {
     console.log('[chat] ' + model + ' failed: ' + e.message);
     if (strong) CHAT_MODEL_DOWN = Date.now() + 3600000;
   }
-  try { const a2 = await askGemini(chatId, q, 'auto', ONCHAT_PROMPT); if (a2) return a2; } catch (e) { console.log('[chat] fallback failed: ' + e.message); }
-  try { const a3 = await askGroq(q, ONCHAT_PROMPT); if (a3) { console.log('[chat] answered by groq'); return a3; } } catch (e) { console.log('[chat] groq failed: ' + e.message); }
+  try { const a2 = await askGemini(chatId, q, 'auto', ONCHAT_PROMPT + (extraCtx || '')); if (a2) return a2; } catch (e) { console.log('[chat] fallback failed: ' + e.message); }
+  try { const a3 = await askGroq(q, ONCHAT_PROMPT + (extraCtx || '')); if (a3) { console.log('[chat] answered by groq'); return a3; } } catch (e) { console.log('[chat] groq failed: ' + e.message); }
   return '';
 }
 const MODEL_DOWN = 'معلش، في مشكلة عندي دلوقتي، هرد عليك حالًا.';
@@ -1107,6 +1108,9 @@ function hasEnglishSentence(s) {
   }
   return false;
 }
+const DRAFT_ASK_RE = /(اكتب|اكتبلي|اكتب لي|صيغ|صياغه|رساله|رسالة|مسج|مسدج)/;
+const APOLOGY_RE = /(اعتذار|اعتذر|أعتذر|اسف|أسف|اتأخرت|تأخرت|زعلت|جرحت|غلطت)/;
+const INVERTED_RE = /(خليتني|سيبتني|سابتني|خليتني قاعد|استنيت عليك|خليتني استنى|خليتني أستنى)/;
 const THIRD_RE = /(لمحمد|عن محمد|لي محمد|محمد\s*(مش|هيرد|بيحب|قال|راح|عايز|لسه|مشغول|هيوصل|بيكره|بيشتغل|هو|بقى|هيعمل|محتاج|عنده|معندوش|بيقول|فاكر|ناوي))/;
 function isDraftAsk(t) { return /(اكتب|اكتبلي|رسالة|رساله|دعوة|دعوه|بوست|ايميل|مسج|كلام اقوله|مسجه)/.test(norm(String(t || ''))); }
 // v208: رقم سعر أو نسبة من غير أي مصدر في الرد — بنشيله بدل ما نأكده
@@ -1142,6 +1146,8 @@ function presendIssues(t, incoming) {
   if (hasEnglishSentence(s)) out.push('english');
   if (BUILD_LEAK_RE.test(s)) out.push('build-leak');
   if (!isDraftAsk(incoming) && THIRD_RE.test(s)) out.push('third-person');
+  // v210: مسودة اعتذار مقلوبة — اللي اتأخر هو اللي بيعتذر، مش اللي استنى
+  if (DRAFT_ASK_RE.test(String(incoming || '')) && APOLOGY_RE.test(String(incoming || '')) && INVERTED_RE.test(s)) out.push('direction');
   // v207: رمز عملة أجنبية في رد مصري من غير ما السؤال يكون عنها
   if (/[\u20b1$\u20ac\u00a3]/.test(s) && !/(دولار|يورو|استرليني|جنيه استرليني|بيزو|peso|dollar|euro|sterling|pound|usd|eur|gbp|php)/i.test(String(incoming || ''))) out.push('currency');
   return out;
@@ -1171,6 +1177,13 @@ function presendFix(t, incoming) {
   s = s.replace(/^(?:معذرة|معذرةً)[،,]\s*/g, 'معلش، ');
   s = s.replace(STIFF_RE, 'انت');
   if (BUILD_LEAK_RE.test(s)) s = 'أنا ليث، مساعدك الشخصي. مش هقدر أتكلم عن تفاصيل شغلي الداخلي.';
+  // v210: لو المسودة لسه مقلوبة بعد إعادة الصياغة، بنشيل الجملة المقلوبة بدل ما نبعت عكس المعنى
+  if (DRAFT_ASK_RE.test(String(incoming || '')) && APOLOGY_RE.test(String(incoming || '')) && INVERTED_RE.test(s)) {
+    const parts = s.split(/(?<=[.!؟\n])/);
+    const kept = parts.filter((p) => !INVERTED_RE.test(p));
+    const joined = kept.join('').trim();
+    if (joined && joined.replace(/[^\u0621-\u064A]/g, '').length >= 8) { s = joined; console.log('[draft] inverted line dropped'); }
+  }
   // الغائب: تحويل للثاني («محمد بيحب» -> «انت بتحب»)، ومفيش استبدال للرد كله
   if (!isDraftAsk(incoming) && THIRD_RE.test(s)) {
     s = secondPerson(s);
@@ -1201,6 +1214,7 @@ async function rewriteEgyptian(text, incoming, issues) {
     'إنت بتعيد صياغة رد بالعربي المصري، نفس المعنى بالظبط من غير زيادة ولا نقص.',
     'ممنوع فصحى، وممنوع «حضرتك/سيادتك/جنابك»، وممنوع تتكلم عن محمد بصيغة الغائب — كلمه بـ«انت» على طول.',
     'لو فيه جملة إنجليزي اكتبها عربي مصري. سيب أسماء الماركات والأرقام والروابط زي ما هي.',
+    'لو الطلب اعتذار: اللي بيعتذر هو اللي اتأخر، واللي استنى هو اللي بيستقبل الاعتذار — متقلبش الأدوار. وممنوع أقواس فاضية زي [الاسم].',
     'اكتب الرد بس من غير أي شرح ولا مقدمات.'
   ].join('\n');
   const user = 'المشاكل: ' + list + '\nسؤاله: ' + String(incoming || '') + '\n\nالرد: ' + String(text || '');
@@ -1239,6 +1253,7 @@ async function presendPass(chatId, incoming, text, regen) {
 
 async function emojiFix(chatId, t) {
   let out = stripRefs(t).replace(WARM_BANNED_RE, '').replace(/[ ]{2,}/g, ' ').replace(/\s+$/, '');
+  try { out = dedupeEmoji(out); } catch (e) {}
   const key = 'lastemoji:' + String(chatId || '');
   let avoid = '';
   try { avoid = await getSetting(key, '') || ''; } catch (e) {}
@@ -1273,6 +1288,39 @@ function reactEmojiFor(text) {
   if (/(هههه|😂|هزار|نكتة|نكته|بتهزر)/.test(t)) return '😂';
   if (/[?؟]/.test(t)) return '👍';
   return '👌';
+}
+// ===== v210: آخر تبادل في كل شات — عشان المتابعة القصيرة ترجع لآخر رد فعلًا =====
+const LAST_TURN = new Map();
+const SEARCH_OFFER_RE = /(تحب أ(?:دور|بحث)|أدور على النت|أبحث على النت|تحب أدور لك|تحب أبحث لك)/;
+function noteUserQ(chatId, q) {
+  const k = String(chatId);
+  const c = LAST_TURN.get(k) || {};
+  const v = String(q || '').trim();
+  if (!v) return;
+  LAST_TURN.set(k, Object.assign(c, { q: v.slice(0, 600), lq: v.slice(0, 600), at: Date.now() }));
+}
+function noteLive(chatId, q) {
+  const k = String(chatId);
+  const c = LAST_TURN.get(k) || {};
+  LAST_TURN.set(k, Object.assign(c, { lq: String(q || c.lq || '').slice(0, 600), kind: 'live', at: Date.now() }));
+}
+function noteAnswer(chatId, a) {
+  const k = String(chatId);
+  const c = LAST_TURN.get(k) || {};
+  LAST_TURN.set(k, Object.assign(c, { a: String(a || '').slice(0, 1200), at: Date.now() }));
+}
+function lastTurn(chatId, ttlMs) {
+  const c = LAST_TURN.get(String(chatId));
+  if (!c) return null;
+  if (Date.now() - (c.at || 0) > (ttlMs || 8 * 60 * 1000)) return null;
+  return c;
+}
+// إيموجي متكرر ورا بعضه بيتلزق في واحد
+function dedupeEmoji(t) {
+  let s = String(t || '');
+  const re = /(\p{Extended_Pictographic}\uFE0F?)(?:[ \t]*\1)+/gu;
+  for (let i = 0; i < 4; i++) { const n = s.replace(re, '$1'); if (n === s) break; s = n; }
+  return s;
 }
 async function send(chatId, text, opts) {
   // حرس الحدود: مفيش رسالة فاضية تخرج. أي نص فاضي أو مسافات بس بيتبدل بسطر واحد ثابت.
@@ -1324,6 +1372,16 @@ async function send(chatId, text, opts) {
   }
   sentRecent.set(chatId, { text, ts: Date.now() });
   await audit(chatId, text, 'sent', null);
+  noteAnswer(chatId, text);
+  // v210: «تحب أدور؟» وعد لازم يتنفّذ — بنحفظ السؤال اللي قبله عشان «أيوه» تبقى بحث فعلي
+  try {
+    const st = String(text);
+    if (SEARCH_OFFER_RE.test(st) && st.indexOf('السؤال ده محتاج بحث') !== 0) {
+      const lt = lastTurn(chatId, 10 * 60 * 1000);
+      const lq = lt && (lt.lq || lt.q);
+      if (lq) { await savePendingSearch(chatId, lq); console.log('[offer] search offer armed chat=' + chatId + ' | ' + String(lq).slice(0, 50)); }
+    }
+  } catch (e) { console.log('[offer] arm failed: ' + e.message); }
   if (VOICE_IN.has(chatId)) { VOICE_IN.delete(chatId); try { await voiceNote(chatId, text); } catch (e) { console.log('[voice] out failed: ' + e.message); } }
   return true;
 }
