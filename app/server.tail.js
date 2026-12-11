@@ -3829,9 +3829,14 @@ async function researchReport(topic, cid, opts) {
     blocks.push({ type: 'src', text: '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 110) + ' — ' + shown });
   });
   if (dropped.length) console.log('[research] dropped figures with no source: ' + dropped.slice(0, 6).join(' | '));
-  let pdf;
-  try { pdf = buildPDF({ fontBytes: await pdfFontBuffer(), doc: blocks }); }
-  catch (e) { console.log('[research] pdf failed: ' + e.message); return 'مش قادر أطلع الملف دلوقتي، جرّب تاني بعد شوية.'; }
+  let pdf = null;
+  const fontBuf = await pdfFontBuffer();
+  try { pdf = await pdfkitEngine()(fontBuf, blocks); console.log('[pdf] pdfkit engine ok'); }
+  catch (e) {
+    console.log('[research] pdfkit failed, falling back to the built-in engine: ' + e.message);
+    try { pdf = buildPDF({ fontBytes: fontBuf, doc: blocks }); } catch (e2) { console.log('[research] fallback engine failed: ' + e2.message); }
+  }
+  if (!pdf) return 'مش قادر أطلع الملف دلوقتي، جرّب تاني بعد شوية.';
   const fname = 'تقرير-' + String(topic).replace(/[^\u0600-\u06FFa-zA-Z0-9 ]+/g, '').trim().slice(0, 30).replace(/\s+/g, '-') + '.pdf';
   const cap = String(doc.title || topic).slice(0, 120) + '\n' + top.length + ' مصدر — ' + new Date().toLocaleDateString('ar-EG');
   try { LAST_PDF.name = fname; LAST_PDF.buf = pdf; LAST_PDF.at = Date.now(); if (!dry) await sendFileBytes(cid, pdf, fname, 'application/pdf', cap); }
@@ -3839,4 +3844,100 @@ async function researchReport(topic, cid, opts) {
   await audit(cid, String(topic).slice(0, 150), 'research_pdf', 'sources=' + top.length + ' pages=~' + Math.max(1, Math.round(pdf.length / 40000)));
   console.log('[research] pdf sent ' + pdf.length + ' bytes sources=' + top.length);
   return '';
+}
+
+// ===== v233: طباعة PDF عربي بـpdfkit + bidi-js (تشكيل fontkit، ترتيب bidi-js) =====
+function pdfkitEngine() {
+  const PDFDocument = require('pdfkit');
+  const bidi = require('bidi-js')();
+  const PAGE_W = 595.28, PAGE_H = 841.89, M = 48, CW = PAGE_W - 2 * M;
+  return async function build(fontBuffer, blocks) {
+    const doc = new PDFDocument({ size: 'A4', margin: M, autoFirstPage: true, bufferPages: true });
+    doc.registerFont('ar', fontBuffer);
+    let y = M;
+    const bottom = PAGE_H - M - 18;
+    const ensure = (h) => { if (y + h > bottom) { doc.addPage(); y = M; } };
+    const runsOf = (line) => {
+      const levels = bidi.getEmbeddingLevels(line, 'rtl');
+      const lv = levels.levels;
+      const chars = Array.from(line);
+      const out = [];
+      let cur = '', curLvl = null;
+      for (let i = 0; i < chars.length; i++) {
+        let l = lv[i];
+        const ch = chars[i];
+        if (/\s/.test(ch) && curLvl !== null) l = curLvl;
+        if (curLvl === null) { curLvl = l; cur = ch; continue; }
+        if (l === curLvl) cur += ch;
+        else { out.push({ s: cur, lvl: curLvl }); cur = ch; curLvl = l; }
+      }
+      if (cur) out.push({ s: cur, lvl: curLvl });
+      return out;
+    };
+    const prep = (line) => {
+      const parts = runsOf(line).map((r) => {
+        const raw = r.s;
+        const lead = /^\s/.test(raw) ? ' ' : '';
+        const tail = /\s$/.test(raw) ? ' ' : '';
+        const core = raw.trim();
+        const body = (r.lvl % 2 === 1) ? core.split(/\s+/).reverse().join(' ') : core;
+        return lead + body + tail;
+      });
+      for (let i = 1; i < parts.length; i++) { if (!/\s$/.test(parts[i - 1]) && !/^\s/.test(parts[i])) parts[i] = ' ' + parts[i]; }
+      return parts.reverse();
+    };
+    const drawLine = (line, size) => {
+      doc.font('ar').fontSize(size);
+      const parts = prep(line);
+      const widths = parts.map((p) => doc.widthOfString(p));
+      const total = widths.reduce((a, b) => a + b, 0);
+      let x = M + CW - total;
+      for (let i = 0; i < parts.length; i++) { doc.text(parts[i], x, y, { lineBreak: false }); x += widths[i]; }
+      y += size * 1.72;
+    };
+    const wrap = (text, size) => {
+      doc.font('ar').fontSize(size);
+      const words = String(text).split(/\s+/).filter(Boolean);
+      const lines = [];
+      let cur = '';
+      for (const w of words) {
+        const cand = cur ? cur + ' ' + w : w;
+        if (doc.widthOfString(cand) <= CW) cur = cand;
+        else { if (cur) lines.push(cur); cur = w; }
+      }
+      if (cur) lines.push(cur);
+      return lines;
+    };
+    const para = (text, size, gap) => {
+      const lh = size * 1.72;
+      for (const ln of wrap(text, size)) { ensure(lh); drawLine(ln, size); }
+      y += gap == null ? 4 : gap;
+    };
+    for (const b of blocks) {
+      if (b.type === 'title') { y += 6; ensure(40); para(b.text, 20, 10); }
+      else if (b.type === 'h2') { y += 6; ensure(30); para(b.text, 14, 4); }
+      else if (b.type === 'p') para(b.text, 11.5, 4);
+      else if (b.type === 'li') para('- ' + b.text, 11.5, 2);
+      else if (b.type === 'src') para(b.text, 8.5, 1);
+      else if (b.type === 'space') y += (b.h || 6);
+      else if (b.type === 'pagebreak') { doc.addPage(); y = M; }
+    }
+    const range = doc.bufferedPageRange();
+    for (let i = 0; i < range.count; i++) {
+      doc.switchToPage(range.start + i);
+      doc.font('ar').fontSize(8).fillColor('#666');
+      const label = 'صفحة ' + (i + 1) + ' من ' + range.count;
+      const w = doc.widthOfString(label);
+      doc.text(label, M + (CW - w) / 2, PAGE_H - M - 8, { lineBreak: false });
+      doc.fillColor('#000');
+    }
+    const chunks = [];
+    const done = new Promise((resolve, reject) => {
+      doc.on('data', (c) => chunks.push(c));
+      doc.on('end', () => resolve(Buffer.concat(chunks)));
+      doc.on('error', reject);
+    });
+    doc.end();
+    return done;
+  };
 }
