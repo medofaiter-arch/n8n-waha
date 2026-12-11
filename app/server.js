@@ -195,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v206-chain';
+const BUILD = 'v207-nosearch';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -1122,6 +1122,8 @@ function presendIssues(t, incoming) {
   if (hasEnglishSentence(s)) out.push('english');
   if (BUILD_LEAK_RE.test(s)) out.push('build-leak');
   if (!isDraftAsk(incoming) && THIRD_RE.test(s)) out.push('third-person');
+  // v207: رمز عملة أجنبية في رد مصري من غير ما السؤال يكون عنها
+  if (/[\u20b1$\u20ac\u00a3]/.test(s) && !/(دولار|يورو|استرليني|جنيه استرليني|بيزو|peso|dollar|euro|sterling|pound|usd|eur|gbp|php)/i.test(String(incoming || ''))) out.push('currency');
   return out;
 }
 function presendFix(t, incoming) {
@@ -1198,7 +1200,7 @@ async function presendPass(chatId, incoming, text, regen) {
   const bad = presendIssues(out, incoming);
   if (!bad.length) return out;
   console.log('[presend] issues chat=' + chatId + ' ' + bad.join(','));
-  const hard = bad.filter((x) => x === 'fusha' || x === 'english' || x === 'third-person' || x === 'stiff' || x === 'build-leak');
+  const hard = bad.filter((x) => x === 'fusha' || x === 'english' || x === 'third-person' || x === 'stiff' || x === 'build-leak' || x === 'currency');
   let base = out;
   if (hard.length) {
     const rw = await rewriteEgyptian(out, incoming, hard);
