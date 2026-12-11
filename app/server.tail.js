@@ -103,7 +103,7 @@ function cityFrom(text) {
   }
   return { ar: 'المنصورة', en: 'Mansoura' };
 }
-function looksLikePrayerQ(t) { const n = norm(t); return /(صلاه|مواعيد الصلاه|وقت الصلاه|الفجر|الظهر|العصر|المغرب|العشاء|الاذان|اذان)/.test(n) && !/(صلاه.*(كم ركعه|ازاي))/ .test(n); }
+function looksLikePrayerQ(t) { const n = norm(t); const names = /(الفجر|الظهر|العصر|المغرب|العشاء)/.test(n); const intent = /(صلاه|مواعيد|مواقيت|وقت|امتي|امتي|اذان)/.test(n); return ((intent && names) || /(مواعيد الصلاه|مواقيت الصلاه|وقت الصلاه|الاذان)/.test(n)) && !/(صلاه.*(كم ركعه|ازاي))/.test(n); }
 function looksLikeHijriQ(t) { const n = norm(t); return /(هجري|هجريه|التاريخ الهجري|رمضان|عيد الفطر|عيد الاضحي|العيد|الشهر الهجري)/.test(n); }
 function looksLikeTodayQ(t) { const n = norm(t); return /(النهارده كام|كام النهارده|انهارده كام|تاريخ اليوم|يوم ايه|ايه اليوم|اليوم ايه|احنا في شهر|شهر ايه|الشهر كام|كام التاريخ|تاريخ النهارده)/.test(n); }
 async function todayReply(text, cid) {
@@ -1443,6 +1443,22 @@ function mediaKind(p) {
 }
 // v200: قرار الرد في مكان واحد — كل مسار (شات نفسه أو شات حد تاني) بيمر من هنا
 // كل خطوة متغلفة: لو أي حاجة وقعت، الرد الأصلي بيفضل زي ما هو ومفيش صمت
+// سعر الدولار في أكتر من سوق في رد واحد — نفس مصدر الأسعار اللحظية (open.er-api)
+const MARKET_CUR = [['مصر', 'EGP', 'جنيه'], ['السعوديه', 'SAR', 'ريال'], ['الامارات', 'AED', 'درهم'], ['الكويت', 'KWD', 'دينار'], ['قطر', 'QAR', 'ريال'], ['البحرين', 'BHD', 'دينار'], ['عمان', 'OMR', 'ريال'], ['الاردن', 'JOD', 'دينار'], ['تركيا', 'TRY', 'ليره']];
+async function multiMarketPrice(text, cid) {
+  const n = norm(text);
+  if (!/(دولار|dollar|usd)/.test(n)) return null;
+  const seen = new Set(); const picks = [];
+  for (const m of MARKET_CUR) { if (n.includes(m[0]) && !seen.has(m[1])) { seen.add(m[1]); picks.push(m); } }
+  if (picks.length < 2) return null;
+  const j = await fetchJson('https://open.er-api.com/v6/latest/USD', 9000);
+  const rates = j && j.rates;
+  if (!rates) { console.log('[price] multi-market api failed'); return null; }
+  const lines = picks.map((m) => 'دولار في ' + m[0] + ': ' + fmtNum(rates[m[1]]) + ' ' + m[2]).filter((x) => x.indexOf('undefined') < 0);
+  if (lines.length < 2) return null;
+  console.log('[price] multi-market ' + picks.map((m) => m[1]).join(','));
+  return 'سعر الدولار دلوقتي (open.er-api):\n' + lines.join('\n');
+}
 async function ownerAnswer(chatId, text) {
   const t = String(text || '').trim();
   if (!t) return EMPTY_FALLBACK;
@@ -1457,18 +1473,33 @@ async function ownerAnswer(chatId, text) {
   }
   let q = t;
   try { const prev = ctxGet(chatId); if (prev && prev.subject && isClarification(q)) { q = applyClarification(prev.subject, q); console.log('[answer] clarification merged chat=' + chatId); } } catch (e) { console.log('[answer] ctx failed: ' + e.message); }
+  // طلب كتابة أو رسالة طويلة فيها سؤال مدفون: مش سؤال بيانات حيّة، ومش هنختصر على أول كلمة
+  const nQ = norm(q);
+  const writingAsk = /(اكتب|اكتبلي|اكتب لي|صيغ|صياغه|حرر|حررلي|اعمل لي|اعمللي|جهز لي|جهزلي|الف لي)/.test(nQ);
+  const longMsg = String(q).length > 160;
   // البيانات الحيّة قبل أي بحث: طقس/تاريخ/صلاة/هجري من مصدرها المباشر، مش من الموديل.
   try {
-    let live = '';
-    if (looksLikeTodayQ(q)) live = await todayReply(q, chatId);
-    else if (looksLikePrayerQ(q)) live = await prayerReply(q, chatId);
-    else if (looksLikeHijriQ(q)) live = await hijriReply(q, chatId);
-    else if (looksLikeWeatherQ(q)) live = await weatherReply(q, chatId);
-    if (live) { console.log('[answer] live-data answered chat=' + chatId); return String(live).slice(0, 2600); }
+    if (writingAsk || longMsg) { console.log('[answer] live-data skipped writingAsk=' + writingAsk + ' long=' + longMsg); }
+    else {
+      let live = '';
+      if (looksLikeTodayQ(q)) live = await todayReply(q, chatId);
+      else if (looksLikePrayerQ(q)) live = await prayerReply(q, chatId);
+      else if (looksLikeHijriQ(q)) live = await hijriReply(q, chatId);
+      else if (looksLikeWeatherQ(q)) live = await weatherReply(q, chatId);
+      if (live) { console.log('[answer] live-data answered chat=' + chatId); return String(live).slice(0, 2600); }
+    }
   } catch (e) { console.log('[answer] live-data failed: ' + e.message); }
   // سعر/صرف/ذهب/عملة رقمية: نفس واجهة الأسعار اللحظية اللي المسار القديم بيستخدمها، قبل أي بحث
   try {
-    if (!/(قارن|مقارنة|الفرق بين|أفضل|افضل|أيهما|ايهما|\bvs\b)/.test(norm(q)) && looksLikePriceQuestion(q)) {
+    const cmpQ = /(قارن|مقارنة|الفرق بين|أفضل|افضل|أيهما|ايهما|\bvs\b)/.test(nQ);
+    const pastQ = /(امبارح|امس|الاسبوع اللي فات|الشهر اللي فات|السنه اللي فاتت|العام الماضي|كان بكام|كانت بكام|كان بكام)/.test(nQ);
+    if (!writingAsk && !cmpQ && looksLikePriceQuestion(q)) {
+      if (pastQ) {
+        console.log('[answer] historical price asked, no archive source chat=' + chatId);
+        return 'الأسعار اللي عندي لحظية، يعني سعر دلوقتي بس. مش عندي سعر امبارح من نفس المصدر، ومش هخمّن رقم. لو تحب أقولك سعر النهارده قولي.';
+      }
+      const mmAns = await multiMarketPrice(q, chatId);
+      if (mmAns) { console.log('[answer] multi-market price answered chat=' + chatId); return String(mmAns).slice(0, 2600); }
       const lpAns = await livePrice(q, chatId);
       if (lpAns) { console.log('[answer] live price answered chat=' + chatId); return String(lpAns).slice(0, 2600); }
       console.log('[answer] live price unavailable -> search chat=' + chatId);
