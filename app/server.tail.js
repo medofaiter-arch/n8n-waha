@@ -6350,3 +6350,95 @@ askGemini = async function (chatId, text, mode, extra, modelName) {
   finally { v266Busy = false; }
   return await v266Base(chatId, text, mode, extra, modelName);
 };
+
+// ===== v267: اتساق المعطيات + سؤال توضيحي بدل اختيار + UNVERIFIED لو التحليل فشل =====
+console.log('[app] build: v267-verify');
+const v267Build = 'v267-verify';
+const v267Base = v254Orig;
+let v267Busy = false;
+const V267_INCONS = /(مش متماشي|مش متسق|متناقض|تناقض|مالهاش حل|مش مظبوط|مش منطقي|مستحيل|الأرقام مش)/;
+const V267_CLARIFY = /(تقصد|قصدك|وضّح|وضح|مش فاهم|مين|أنهي|أي حاجة|سؤال|محتاج أعرف|قولّي|قولي)/;
+async function v267Ask(s, plan, simple) {
+  const cur = plan && plan.parts.length ? JSON.stringify(plan.parts) : '';
+  const ask = simple
+    ? 'السؤال: ' + s + '\nردّك JSON بس: {"parts":[{"q":"...","a":"...","constraint":""}],"reply":"..."}'
+    : 'السؤال: ' + s + '\n\n' +
+      (cur ? 'الخطة الحالية من الرسالة اللي فاتت: ' + cur + '\nالمستخدم بيصحح: غيّر الجزء اللي هو قصده بس وسيب الباقي زي ما هو.\n' : '') +
+      'قواعد ملزمة:\n' +
+      '1) فكّك السؤال لأجزاء: كل جزء سؤال فرعي + إجابته + أي قيد ذكره المستخدم.\n' +
+      '2) قبل ما تحسب، اتأكد إن المعطيات متسقة وفيها حل. لو متناقضة أو مالهاش حل، حط consistent=false والرد يقول إن الأرقام مش متماشية وممنوع تخترع رقم.\n' +
+      '3) لو القرار بيتغير حسب معلومة ناقصة (وقت، ميزانية، مكان)، الجزء بتاعه = سؤال توضيحي، مش اختيار.\n' +
+      '4) لو السؤال مالوش مرجع واضح في الكلام، الجزء = توضيح إن السؤال مش مفهوم، مش اختراع إجابة.\n' +
+      '5) ممنوع تخالف أي قيد ذكره المستخدم.\n' +
+      'ردّك JSON بس: {"consistent":true,"consistency_note":"فراغ لو متسق","parts":[{"q":"...","a":"...","constraint":"..."}],"reply":"الرد النهائي بالمصري في جملة أو اتنين"}';
+  const sys = 'إنت محلل منطقي. JSON صحيح بس. ممنوع تخترع معطيات أو تخالف قيد.';
+  let t = '';
+  try { t = await v246Gemini(ask, sys, 900); } catch (e) { console.log('[v267] gemini failed: ' + String(e.message).slice(0, 40)); }
+  if (!t || t.indexOf('{') < 0) { try { t = await v249Groq(ask, sys); } catch (e) { console.log('[v267] groq failed: ' + String(e.message).slice(0, 40)); } }
+  if (!t || t.indexOf('{') < 0) return null;
+  const m = String(t).match(/\{[\s\S]*\}/);
+  if (!m) return null;
+  try {
+    const j = JSON.parse(m[0]);
+    const parts = Array.isArray(j.parts) ? j.parts.filter((p) => p && typeof p === 'object') : [];
+    const reply = String(j.reply || '').trim();
+    if (!parts.length || !reply) return null;
+    return {
+      consistent: j.consistent !== false,
+      note: String(j.consistency_note || '').trim(),
+      changed: String(j.changed || '').trim(),
+      parts: parts.map((p) => ({ q: String(p.q || '').trim(), a: String(p.a || '').trim(), constraint: String(p.constraint || '').trim() })),
+      reply,
+    };
+  } catch (e) { return null; }
+}
+function v267Problems(got, s) {
+  const out = [];
+  const missing = got.parts.filter((p) => !p.a).map((p) => p.q || 'جزء');
+  if (missing.length) out.push('أجزاء ناقصة: ' + missing.join(' / '));
+  const bad = v265Violation(got.reply, got, s);
+  if (bad) out.push(bad);
+  if (!got.consistent && !V267_INCONS.test(got.reply)) out.push('المعطيات مش متسقة والرد مابيقولش كده');
+  const needsClarify = /(أروح بالقطر ولا بالأتوبيس|ولا بالأتوبيس|مين اللي|أجيب إيه|ولا لأ)/.test(s);
+  if (needsClarify && !V267_CLARIFY.test(got.reply) && !got.parts.some((p) => V267_CLARIFY.test(p.a))) out.push('السؤال محتاج توضيح مش اختيار');
+  return out;
+}
+askGemini = async function (chatId, text, mode, extra, modelName) {
+  const s = String(text || '');
+  const isCorr = V266_CORR.test(s);
+  if (v267Busy || (!v265Needs(s) && !isCorr)) return await v267Base(chatId, text, mode, extra, modelName);
+  try {
+    v267Busy = true;
+    const st = v262Als.getStore() || {};
+    const plan = isCorr ? await v266LoadPlan(chatId) : null;
+    let got = await v267Ask(s, plan, false);
+    if (!got) { console.log('[v267] no parts, retrying with a simpler ask'); got = await v267Ask(s, plan, true); }
+    if (!got) {
+      console.log('[v267] UNVERIFIED: analysis failed twice, sending an unchecked reply');
+      const plain = await v267Base(chatId, text, mode, extra, modelName);
+      await audit(chatId, plain, 'unverified', 'v267 no parts after two tries').catch(() => {});
+      return plain;
+    }
+    const changed = plan ? v266Diff(plan.parts, got.parts) : 0;
+    const probs = v267Problems(got, s);
+    console.log('[v267] parts=' + got.parts.length + ' consistent=' + got.consistent + ' problems=' + probs.length + (plan ? ' changed=' + changed : ' no-plan') + (isCorr ? ' correction' : '') + (probs.length ? ' | ' + probs.join(' ; ').slice(0, 120) : ''));
+    if (!probs.length && (!plan || changed <= 1)) {
+      await v266SavePlan(chatId, st.id, got.parts, got.reply);
+      return got.reply;
+    }
+    const forced = 'السؤال: ' + s + '\n\n' +
+      (plan ? 'الخطة الحالية (متغيّرش فيها غير الجزء المطلوب):\n' + plan.parts.map((p, i) => (i + 1) + ') ' + p.q + ' — ' + p.a).join('\n') + '\n' : '') +
+      (probs.length ? 'مشاكل لازم تتصلح:\n- ' + probs.join('\n- ') + '\n' : '') +
+      (plan && changed > 1 ? 'أنت غيّرت ' + changed + ' أجزاء، مسموح واحد بس.\n' : '') +
+      'اكتب الرد النهائي بالمصري في جملة أو اتنين، يجاوب كل جزء، ويلتزم بالقيد، ولو المعطيات مش متسقة قول كده صريح.';
+    const second = await v267Base(chatId, forced, mode, extra, modelName);
+    if (second) {
+      console.log('[v267] forced retry used');
+      await v266SavePlan(chatId, st.id, got.parts, second);
+      return second;
+    }
+    return got.reply;
+  } catch (e) { console.log('[v267] think failed: ' + String(e.message).slice(0, 40)); }
+  finally { v267Busy = false; }
+  return await v267Base(chatId, text, mode, extra, modelName);
+};
