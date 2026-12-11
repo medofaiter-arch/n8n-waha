@@ -7449,3 +7449,59 @@ v284AlertOwner = async function (chatId, text, why) {
   } catch (e) { console.log('[v297] alert failed: ' + String(e && e.message).slice(0, 60)); }
 };
 console.log('[v297] alerts have their own clear shape');
+// ===== v298: التقرير بحقول ثابتة من البيانات المحفوظة =====
+console.log('[app] build: v298-report');
+const v298Build = 'v298-report';
+const v298ReportBase = reportBody;
+reportBody = async function (rows, since) {
+  try {
+    const list = Array.isArray(rows) ? rows : [];
+    if (!list.length) return await v298ReportBase(rows, since);
+    const byChat = new Map();
+    for (const r of list) {
+      const k = String(r.chat_id || '');
+      if (!k) continue;
+      if (!byChat.has(k)) byChat.set(k, { name: r.chat_name, items: [] });
+      byChat.get(k).items.push(r);
+    }
+    const blocks = [];
+    let i = 0;
+    for (const [cid, g] of byChat) {
+      i++;
+      let who = cid.slice(0, 16);
+      try { const p = await personLine(cid, g.name); who = (p && p.line) || who; } catch (e) {}
+      let lastIn = [];
+      let lastOut = [];
+      let held = [];
+      let drafts = 0;
+      try {
+        lastIn = (await pool.query("select text from audit_log where chat_id=$1 and kind in ('inbound','incoming') order by id desc limit 3", [cid])).rows.map((x) => String(x.text || '').replace(/\s+/g, ' ').slice(0, 120));
+      } catch (e) {}
+      try {
+        lastOut = (await pool.query("select text, kind from audit_log where chat_id=$1 and kind in ('sent','sim') order by id desc limit 2", [cid])).rows.map((x) => (x.kind === 'sim' ? '[متولدش اتبعت] ' : '') + String(x.text || '').replace(/\s+/g, ' ').slice(0, 120));
+      } catch (e) {}
+      try {
+        held = (await pool.query("select kind, coalesce(reason,'') as reason, left(coalesce(text,''),90) as text from audit_log where chat_id=$1 and kind in ('held_risk','injection_blocked','quiet_deferred','stale_skip') order by id desc limit 3", [cid])).rows;
+      } catch (e) {}
+      try { drafts = (await pool.query("select count(*)::int as n from drafts where chat_id=$1 and status='pending'", [cid])).rows[0].n; } catch (e) {}
+      const b = [];
+      b.push(i + ') ' + who);
+      b.push('• عايز إيه: ' + (lastIn.length ? lastIn.map((x) => '«' + x + '»').join(' ') : 'مفيش'));
+      b.push('• اللي اترد: ' + (lastOut.length ? lastOut.map((x) => '«' + x + '»').join(' ') : 'مفيش'));
+      const need = [];
+      for (const h of held) {
+        const why = /held_risk/.test(h.kind) ? 'خطر (فلوس/ميعاد/معلومة شخصية)' : (/injection_blocked/.test(h.kind) ? 'محاولة تلاعب' : (/quiet_deferred/.test(h.kind) ? 'وقت متأخر' : 'رسالة قديمة'));
+        need.push('«' + String(h.text || '').replace(/\s+/g, ' ').slice(0, 70) + '» — ' + why);
+      }
+      if (drafts) need.push(drafts + ' مسودة رد مستنية موافقتك');
+      b.push('• محتاج رأيك: ' + (need.length ? need.join(' | ') : 'مفيش'));
+      blocks.push(b.join('\n'));
+    }
+    const head = '📋 *تقرير اللي فات*\n' + blocks.length + ' محادثة';
+    return head + '\n\n' + blocks.join('\n\n');
+  } catch (e) {
+    console.log('[v298] report build failed: ' + String(e && e.message).slice(0, 60));
+    return await v298ReportBase(rows, since);
+  }
+};
+console.log('[v298] fixed-field report armed');
