@@ -13,7 +13,8 @@ send = async function (chatId, text, opts) {
     const q = String((v335LastUser.get(String(chatId || '')) || {}).t || '');
     const wantsLinks = V346_WANT.test(q);
     const urls = t.match(/https?:\/\/[^\s\u0600-\u06FF]+/g) || [];
-    if (!wantsLinks && urls.length) {
+    const isList0 = /^المصادر \(\d+\):/.test(t.trim());
+    if (!wantsLinks && urls.length && !isList0) {
       const hosts = [];
       for (const u of urls) { const h = v348Host(u); if (h && hosts.indexOf(h) < 0) hosts.push(h); }
       t = t.replace(/https?:\/\/[^\s\u0600-\u06FF]+/g, '');
