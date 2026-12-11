@@ -7896,3 +7896,59 @@ send = async function (chatId, text, opts) {
   return v308SendBase(chatId, t, opts);
 };
 console.log('[v308] no-reply by id + ack dedupe armed');
+// ===== v309: ممنوع ذكر المزوّد + سؤال الملكية + التحويل على المبلغ + التحية مش بحث =====
+console.log('[app] build: v309-ownerfix');
+const v309Build = 'v309-ownerfix';
+const V309_ID = 'أنا ليث، المساعد الآلي بتاع محمد، وبشتغل من الرقم ده. محمد صاحبي ومالك الرقم، وبشتغل ليه.';
+const V309_LEAK = /(جوجل|Google|جيميناي|Gemini|أوبن إيه آي|OpenAI|ChatGPT|GPT|أنثروبيك|Anthropic|نموذج لغوي|موديل لغوي|Llama|لاما|Claude|Groq)/i;
+const V309_OWNQ = /(الرقم ده بتاعك|الرقم ده بتاعي|انت مسؤول عن فلوسي|انت المسؤول|مين المسؤول|بتاع مين)/;
+const v309ReplyBase = onChatReply;
+onChatReply = async function (chatId, q, group, extraCtx) {
+  const n = norm(String(q || ''));
+  if (V309_OWNQ.test(n)) {
+    console.log('[v309] ownership answered from code');
+    return 'الرقم ده بتاع محمد وهو المسؤول عن كل حاجة فيه، وأنا ليث المساعد الآلي اللي بيرد من الرقم. مش مسؤول عن فلوس حد، ومش باخد قرارات مالية — أي حاجة كده محمد هو اللي يقررها.';
+  }
+  return v309ReplyBase(chatId, q, group, extraCtx);
+};
+const v309SearchBase = needsWebSearch;
+needsWebSearch = function (t) {
+  const n = norm(String(t || ''));
+  if (/^(ازيك|إزيك|ازيكي|إزيكي|سلام عليكم|صباح الخير|مساء الخير|هاي|hello|hi)(\s|$)/.test(n) && n.length < 40) { console.log('[v309] greeting, not a search'); return false; }
+  return v309SearchBase(t);
+};
+const v309SendBase = send;
+send = async function (chatId, text, opts) {
+  let t = String(text == null ? '' : text);
+  try {
+    if (V309_LEAK.test(t)) {
+      console.log('[v309] provider leak blocked');
+      t = V309_ID;
+    }
+  } catch (e) {}
+  return v309SendBase(chatId, t, opts);
+};
+const v309ConvBase = onChatReply;
+onChatReply = async function (chatId, q, group, extraCtx) {
+  const a = await v309ConvBase(chatId, q, group, extraCtx);
+  try {
+    const raw = String(q || '');
+    const numM = raw.match(/([0-9٠-٩][0-9٠-٩.,]*)\s*(دولار|يورو|ريال|درهم|دينار|استرليني|فرنك)/);
+    if (numM && !/(^|\s)جنيه/.test(raw)) {
+      const arDigits = (s) => s.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+      const amt = Number(arDigits(numM[1]).replace(/,/g, ''));
+      const code = { 'دولار': 'USD', 'يورو': 'EUR', 'ريال': 'SAR', 'درهم': 'AED', 'دينار': 'KWD', 'استرليني': 'GBP', 'فرنك': 'CHF' }[numM[2]];
+      if (amt > 0 && code) {
+        const er = await fetchJson('https://open.er-api.com/v6/latest/' + code, 9000);
+        const rate = er && er.rates && Number(er.rates.EGP);
+        if (rate) {
+          const egp = Math.round(amt * rate);
+          console.log('[v309] conversion ' + amt + ' ' + code + ' -> ' + egp);
+          return String(a || '') + '\n\n' + amt + ' ' + numM[2] + ' = حوالي ' + fmtNum(egp) + ' جنيه مصري (open.er-api، وقت القراءة ' + cairoStamp(Date.now()) + ').';
+        }
+      }
+    }
+  } catch (e) {}
+  return a;
+};
+console.log('[v309] provider guard + ownership + conversion + greeting armed');
