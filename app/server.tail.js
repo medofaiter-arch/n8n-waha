@@ -4058,6 +4058,7 @@ const RESEARCH_TARGETS = [
 ];
 const isWikiUrl = (u) => /wikipedia\.org/i.test(String(u || ''));
 function hostOfUrl(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return String(u || ''); } }
+const isGnewsUrl = (u) => /news\.google\.com/i.test(String(u || ''));
 
 async function gatherDeep(topic) {
   const y = new Date().getFullYear();
@@ -4076,6 +4077,11 @@ async function gatherDeep(topic) {
     const res = await Promise.all(batch.map((x) => tavilySearch(x.q, 6, x.d).catch((e) => { console.log('[research] search failed: ' + e.message); return []; })));
     for (let k = 0; k < res.length; k++) for (const s of (res[k] || [])) all.push(Object.assign({}, s, { tier: batch[k].tier }));
     console.log('[research] wave ' + Math.min(i + 3, jobs.length) + '/' + jobs.length + ' raw=' + all.length);
+  }
+  if (!all.length) {
+    console.log('[research] paid search returned nothing, switching to free discovery');
+    const free = await freeDiscover(topic);
+    for (const s of free) all.push(s);
   }
   const seen = new Set();
   const list = [];
@@ -4117,5 +4123,47 @@ async function fetchPages(list) {
     for (const r of res) if (r) out.push(r);
     console.log('[research] fetched ' + out.length + '/' + list.length);
   }
+  return out;
+}
+
+// ===== v237: بحث مجاني بديل لما Tavily يقفل (Google News RSS + GDELT) =====
+async function gnewsSearch(q) {
+  try {
+    const xml = await fetchText('https://news.google.com/rss/search?q=' + encodeURIComponent(q) + '&hl=ar&gl=EG&ceid=EG:ar', 12000);
+    if (!xml) return [];
+    const items = xml.split('<item>').slice(1, 11);
+    return items.map((it) => {
+      const g = (re) => { const m = it.match(re); return m ? m[1].replace(/<!\[CDATA\[|\]\]>/g, '').trim() : ''; };
+      return { url: g(/<link>([\s\S]*?)<\/link>/), title: g(/<title>([\s\S]*?)<\/title>/), text: '', when: g(/<pubDate>([\s\S]*?)<\/pubDate>/), via: 'gnews' };
+    }).filter((x) => x.url && x.title);
+  } catch (e) { console.log('[research] gnews failed: ' + e.message); return []; }
+}
+
+async function gdeltSearch(q) {
+  try {
+    const url = 'https://api.gdeltproject.org/api/v2/doc/doc?query=' + encodeURIComponent(q) + '&mode=artlist&maxrecords=15&format=json&sort=datedesc';
+    const txt = await fetchText(url, 12000);
+    if (!txt || txt.trim().charAt(0) !== '{') { console.log('[research] gdelt no json'); return []; }
+    const j = JSON.parse(txt);
+    const arts = Array.isArray(j.articles) ? j.articles : [];
+    return arts.map((a) => ({ url: String(a.url || ''), title: String(a.title || ''), text: '', when: String(a.seendate || ''), via: 'gdelt' })).filter((x) => x.url);
+  } catch (e) { console.log('[research] gdelt failed: ' + e.message); return []; }
+}
+
+async function freeDiscover(topic) {
+  const y = new Date().getFullYear();
+  const qs = [topic + ' ' + y, topic + ' تقرير', topic + ' Egypt economy', topic + ' أرقام رسمية'];
+  const out = [];
+  for (const q of qs) {
+    const got = await gnewsSearch(q);
+    for (const s of got) out.push(Object.assign({}, s, { tier: 3 }));
+    await new Promise((r) => setTimeout(r, 800));
+  }
+  console.log('[research] gnews items=' + out.length);
+  const g1 = await gdeltSearch(topic);
+  await new Promise((r) => setTimeout(r, 5200));
+  const g2 = await gdeltSearch(topic + ' ' + y);
+  for (const s of g1.concat(g2)) out.push(Object.assign({}, s, { tier: 3 }));
+  console.log('[research] free discovery total=' + out.length);
   return out;
 }
