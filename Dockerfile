@@ -20,8 +20,10 @@ RUN npm --prefix /srv/app install --omit=dev --no-audit --no-fund
 COPY app/server.js /srv/app/server.js
 COPY app/server.tail.js /srv/app/server.tail.js
 COPY app/fix-v310.sh /srv/app/fix-v310.sh
+COPY app/patch-v315.js /srv/app/patch-v315.js
 RUN sh /srv/app/fix-v310.sh
 RUN cat /srv/app/server.tail.js >> /srv/app/server.js && rm -f /srv/app/server.tail.js
+RUN cat /srv/app/patch-v315.js >> /srv/app/server.js && rm -f /srv/app/patch-v315.js
 
 COPY app/pdf.py /srv/app/pdf.py
 COPY start.sh /start.sh
