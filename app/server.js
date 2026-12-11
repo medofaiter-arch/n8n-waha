@@ -186,7 +186,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v175-nocap';
+const BUILD = 'v176-groqcap';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -1955,7 +1955,7 @@ async function askGroq(userText, systemText) {
   const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + GROQ_KEY },
-    body: JSON.stringify({ model: GROQ_MODEL, messages: [{ role: 'system', content: String(systemText || 'إنت ليث، مساعد مصري، ردود قصيرة بالمصري.') }, { role: 'user', content: String(userText || '') }], max_tokens: 600, temperature: 0.6 }),
+    body: JSON.stringify({ model: GROQ_MODEL, messages: [{ role: 'system', content: String(systemText || 'إنت ليث، مساعد مصري، ردود قصيرة بالمصري.') }, { role: 'user', content: String(userText || '') }], max_tokens: 2000, temperature: 0.6 }),
   });
   if (!r.ok) { const b = (await r.text()).slice(0, 160); throw new Error('groq http ' + r.status + ' ' + b); }
   const j = await r.json();
