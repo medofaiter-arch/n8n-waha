@@ -960,7 +960,7 @@ async function onChatSearchAnswer(chatId, q) {
     console.log('[onchat-search] model empty after one retry, sources only');
   }
   try { ans = stripRefs(ans); } catch (e) {}
-  try { ans = String(ans).replace(/\*\*/g, '').split('\n').filter((l) => !/^\s*\|/.test(l)).join('\n').replace(/\n{3,}/g, '\n\n').trim(); } catch (e) {}
+  try { ans = String(ans).replace(/\*\*/g, '').split('\n').filter((l) => !/^\s*\|/.test(l) && !/^\s*المصدر\s*[:：]/.test(l)).join('\n').replace(/\n{3,}/g, '\n\n').trim(); } catch (e) {}
   try { ans = await presendPass(chatId, q, ans, async () => ans); } catch (e) { console.log('[onchat-search] presend skipped: ' + e.message); }
   await audit(chatId, String(q).slice(0, 120), 'search_reply', 'web search in an on-chat, ' + srcs.length + ' sources').catch(() => {});
   return withSourcesLine(ans, lines);
