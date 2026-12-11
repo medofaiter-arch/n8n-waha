@@ -7952,3 +7952,27 @@ onChatReply = async function (chatId, q, group, extraCtx) {
   return a;
 };
 console.log('[v309] provider guard + ownership + conversion + greeting armed');
+// ===== v310: شات الاختبار توليد بس (مفيش إرسال حقيقي) + إصلاح صيغة المسؤولية =====
+console.log('[app] build: v310-testsim');
+const v310Build = 'v310-testsim';
+const V310_TESTCHAT = '125782546477138@lid';
+const v310Own = 'الرقم ده بتاع محمد، وهو المسؤول عن كل حاجة فيه، وأنا ليث المساعد الآلي اللي بيرد من الرقم. مش مسؤول عن فلوس حد، ومش باخد قرارات مالية — القرار المالي لمحمد.';
+const v310ReplyBase = onChatReply;
+onChatReply = async function (chatId, q, group, extraCtx) {
+  const n = norm(String(q || ''));
+  if (V309_OWNQ && V309_OWNQ.test(n)) {
+    console.log('[v310] ownership answered from code');
+    return v310Own;
+  }
+  return v310ReplyBase(chatId, q, group, extraCtx);
+};
+const v310SendBase = send;
+send = async function (chatId, text, opts) {
+  if (String(chatId || '') === V310_TESTCHAT) {
+    console.log('[v310] test chat sim only: ' + String(text || '').slice(0, 90));
+    try { await v264Log('sim', chatId, text, 'sim-only v310'); } catch (e) {}
+    return { ok: true, sim: true };
+  }
+  return v310SendBase(chatId, text, opts);
+};
+console.log('[v310] test chat sim-only + ownership wording armed');
