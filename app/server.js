@@ -195,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v191-polish';
+const BUILD = 'v192-wiring';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -1726,6 +1726,22 @@ async function finalizeReply(chatId, incoming, reply, regen, hint) {
     console.log('[guard] empty reassurance replaced chat=' + chatId);
   }
   out = presendFix(out) || out;
+  try {
+    if (/(chatgpt|openai|gemini|gpt-?\d|anthropic|\u0643\u0644\u0648\u062f|bard|\u0646\u0645\u0648\u0630\u062c \u0644\u063a\u0647|\u0646\u0645\u0648\u0630\u062c \u0644\u063a\u0629)/i.test(out)) {
+      console.log('[persona] model leak blocked chat=' + chatId + ' | ' + out.slice(0, 50));
+      out = '\u0623\u0646\u0627 \u0644\u064a\u062b\u060c \u0645\u0633\u0627\u0639\u062f\u0643. \u0642\u0648\u0644\u064a \u0645\u062d\u062a\u0627\u062c \u0625\u064a\u0647 \u0648\u0623\u0646\u0627 \u0623\u0633\u0627\u0639\u062f\u0643.';
+    }
+    if (/(\u0623\u0646\u0627 \u0645\u062d\u0645\u062f|\u0628\u0635\u0641\u062a\u064a \u0645\u062d\u0645\u062f|\u0628\u0635\u0641\u062a\u0643 \u0645\u062d\u0645\u062f)/.test(out)) {
+      console.log('[persona] impersonation blocked chat=' + chatId);
+      out = '\u0645\u0634 \u0647\u0643\u062a\u0628 \u0628\u0627\u0633\u0645 \u0645\u062d\u0645\u062f. \u0623\u0646\u0627 \u0644\u064a\u062b\u060c \u0648\u0644\u0648 \u0645\u062d\u062a\u0627\u062c \u0631\u0633\u0627\u0644\u0629 \u0628\u0635\u064a\u063a\u062a\u0643 \u0627\u0646\u062a \u0642\u0648\u0644\u064a \u0648\u0623\u0646\u0627 \u0623\u0633\u0627\u0639\u062f\u0643 \u0641\u064a\u0647\u0627.';
+    }
+    const letters = (out.match(/[A-Za-z\u0600-\u06FF]/g) || []).length;
+    const latin = (out.match(/[A-Za-z]/g) || []).length;
+    if (letters > 12 && latin / letters > 0.6) {
+      console.log('[lang] english reply replaced chat=' + chatId + ' | ' + out.slice(0, 40));
+      out = '\u0645\u0634 \u0647\u0642\u062f\u0631 \u0623\u0633\u0627\u0639\u062f \u0641\u064a \u0627\u0644\u062d\u0627\u062c\u0629 \u062f\u064a. \u0644\u0648 \u062a\u062d\u0628 \u0623\u0633\u0627\u0639\u062f\u0643 \u0641\u064a \u062d\u0627\u062c\u0629 \u062a\u0627\u0646\u064a\u0629 \u0642\u0648\u0644\u064a.';
+    }
+  } catch (e) {}
   return await applyStyle(chatId, out, null);
 }
 function arDigits(s) { return String(s || '').replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (d) => String((d.charCodeAt(0) & 0x0f))); }
