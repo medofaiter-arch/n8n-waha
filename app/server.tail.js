@@ -1466,6 +1466,14 @@ async function ownerAnswer(chatId, text) {
     else if (looksLikeWeatherQ(q)) live = await weatherReply(q, chatId);
     if (live) { console.log('[answer] live-data answered chat=' + chatId); return String(live).slice(0, 2600); }
   } catch (e) { console.log('[answer] live-data failed: ' + e.message); }
+  // سعر/صرف/ذهب/عملة رقمية: نفس واجهة الأسعار اللحظية اللي المسار القديم بيستخدمها، قبل أي بحث
+  try {
+    if (!/(قارن|مقارنة|الفرق بين|أفضل|افضل|أيهما|ايهما|\bvs\b)/.test(norm(q)) && looksLikePriceQuestion(q)) {
+      const lpAns = await livePrice(q, chatId);
+      if (lpAns) { console.log('[answer] live price answered chat=' + chatId); return String(lpAns).slice(0, 2600); }
+      console.log('[answer] live price unavailable -> search chat=' + chatId);
+    }
+  } catch (e) { console.log('[answer] live price failed: ' + e.message); }
   let ans = '';
   try { if (needsWebSearch(q)) ans = await onChatSearchAnswer(chatId, q); } catch (e) { console.log('[answer] search failed: ' + e.message); }
   if (!ans) { try { ans = await onChatReply(chatId, q, false); } catch (e) { console.log('[answer] reply failed: ' + e.message); } }
@@ -1575,7 +1583,7 @@ async function handleMessage(p) {
               let ans0 = '';
               if (isBareNudge(q0)) ans0 = NUDGE_REPLY;
               if (!ans0) ans0 = await withStartLine(chatId, async () => { let r0 = ''; if (needsWebSearch(q0)) r0 = await onChatSearchAnswer(chatId, q0); if (!r0) r0 = await onChatReply(chatId, q0, false); return r0; });
-              if (ans0) { await sendInChat(chatId, String(ans0).slice(0, 2600)); ctxSet(chatId, q0); console.log('[switch] answered him in on-chat ' + chatId); } else { await sendInChat(chatId, EMPTY_FALLBACK); console.log('[empty] fallback sent chat=' + chatId); }
+              if (ans0) { await sendInChat(chatId, String(ans0).slice(0, 2600)); ctxSet(chatId, q0); console.log('[switch] answered him in on-chat ' + chatId); } else { await sendInChat(chatId, EMPTY_FALLBACK, { guard: true }); console.log('[empty] fallback sent chat=' + chatId); }
             }
           } catch (e) { console.log('[switch] reply failed: ' + e.message); }
         }
@@ -1770,7 +1778,7 @@ async function handleMessage(p) {
     if (route === 'context') { await cmdSay(chatId, await contextReply(chatId, text)); return; }
     // v201: كل حاجة مش سياق بتمشي من مكان القرار الواحد — البحث والسعر والتوضيح والجاردات
     const ansSelf = await ownerAnswer(chatId, text);
-    await cmdSay(chatId, ansSelf || EMPTY_FALLBACK);
+    await cmdSay(chatId, ansSelf || EMPTY_FALLBACK, ansSelf ? undefined : { guard: true });
     return;
   }
 
@@ -1803,7 +1811,7 @@ async function handleMessage(p) {
           let ansC = '';
           if (isBareNudge(qC)) ansC = NUDGE_REPLY;
           if (!ansC) ansC = await withStartLine(chatId, async () => { let rC = ''; if (needsWebSearch(qC)) rC = await onChatSearchAnswer(chatId, qC); if (!rC) rC = await onChatReply(chatId, qC, false); return rC; });
-          if (ansC) { await sendInChat(chatId, String(ansC).slice(0, 2600)); ctxSet(chatId, qC); console.log('[switch] answered in on-chat ' + chatId); } else { await sendInChat(chatId, EMPTY_FALLBACK); console.log('[empty] fallback sent chat=' + chatId); }
+          if (ansC) { await sendInChat(chatId, String(ansC).slice(0, 2600)); ctxSet(chatId, qC); console.log('[switch] answered in on-chat ' + chatId); } else { await sendInChat(chatId, EMPTY_FALLBACK, { guard: true }); console.log('[empty] fallback sent chat=' + chatId); }
         }
         await audit(chatId, text.slice(0, 200), 'chat_on_reply', 'chat switch is on').catch(() => {});
       } catch (e) { console.log('[switch] on-chat reply failed: ' + e.message); }
@@ -1821,6 +1829,8 @@ async function handleMessage(p) {
   await schedule(chatId, text);
 }
 
+// مفاتيح الإرسال من المسارات الإدارية: مقفولة افتراضيًا. لازم admin_send=1 في الإعدادات.
+async function adminSendOn() { try { return (await getSetting('admin_send', '0')) === '1'; } catch (e) { return false; } }
 async function wahaJson(path) {
   const r = await fetch(WAHA + path, { headers: { 'X-Api-Key': WAHA_KEY } });
   const t = await r.text();
@@ -2179,19 +2189,6 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ total, count: rows.length, rows }));
     }
-    if (req.method === 'POST' && url.pathname === '/admin/testsend') {
-      if (!ok) { res.writeHead(404); return res.end('not found'); }
-      let raw = '';
-      for await (const chunk of req) raw += chunk;
-      let spec = {};
-      try { spec = JSON.parse(raw || '{}'); } catch (e) {}
-      const to = String(spec.to || selfChatId());
-      if (!OWN_IDS.has(to)) { res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ error: 'own chats only for this test endpoint' })); }
-      const txt = String(spec.text || 'اختبار');
-      const sent = await send(to, txt);
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify({ to, sent, blocked_number: blockedChat(to), simulate: await getSetting('simulate', '0'), paused: await getSetting('paused', '0') }));
-    }
     if (url.pathname === '/admin/outbox') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       if (req.method === 'POST') {
@@ -2247,13 +2244,6 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ q: q, summon: isSummon(q), dismiss: isDismiss(q), squash: squashAr(q) }));
     }
-    if (url.pathname === '/admin/guardcheck') {
-      if (!ok) { res.writeHead(404); return res.end('not found'); }
-      const gc = String(url.searchParams.get('chat') || '201118403712@c.us');
-      const gs = await send(gc, 'guard check - must not be sent');
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify({ chat: gc, sent: gs, expected: 'false for any non-self chat' }));
-    }
     if (url.pathname === '/admin/models') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const list = ['gemini-3.5-pro', 'gemini-3-pro', 'gemini-2.5-pro', 'gemini-3.5-flash', 'gemini-3-flash', 'gemini-2.5-flash'];
@@ -2270,6 +2260,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/admin/say') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
+      if (!(await adminSendOn())) { res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ error: 'admin sending is off; set admin_send=1 in settings' })); }
       const chat = String(url.searchParams.get('chat') || '').trim();
       let text = String(url.searchParams.get('text') || '');
       const why = String(url.searchParams.get('why') || 'manual override').slice(0, 120);
@@ -2684,6 +2675,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/admin/remind') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
+      if (!(await adminSendOn())) { res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ error: 'admin sending is off; set admin_send=1 in settings' })); }
       const t = String(url.searchParams.get('text') || 'فكرني بعد 5 دقايق أشرب ميه');
       const p2 = parseReminder(t);
       let saved = false;
