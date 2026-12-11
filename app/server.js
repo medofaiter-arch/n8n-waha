@@ -195,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v205-intent';
+const BUILD = 'v206-chain';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -2128,6 +2128,7 @@ async function rulesList() {
   return r.rows.map((x) => x.rule);
 }
 const NAME_RULE = 'الاسم الأول بس: اكتب وقول «محمد». ممنوع تكتب أو تقول «محمد شريف إسماعيل» غير لو اللي بيكلمك سأل صراحة عن الاسم بالكامل.';
+const GEMINI_KEY_2 = process.env.GEMINI_API_KEY_2 || '';
 const GROQ_KEY = process.env.GROQ_API_KEY || '';
 const GROQ_MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
 async function askGroq(userText, systemText) {
@@ -2142,11 +2143,31 @@ async function askGroq(userText, systemText) {
   const t = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
   return String(t || '').trim();
 }
+const OPENROUTER_KEY = process.env.OPENROUTER_API_KEY || '';
+const OPENROUTER_MODEL = process.env.OPENROUTER_MODEL || 'openrouter/free';
+async function askOpenRouter(userText, systemText) {
+  if (!OPENROUTER_KEY) throw new Error('openrouter key not set');
+  const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + OPENROUTER_KEY, 'HTTP-Referer': 'https://raqeem-wa.onrender.com', 'X-Title': 'lieth' },
+    body: JSON.stringify({ model: OPENROUTER_MODEL, messages: [{ role: 'system', content: String(systemText || 'إنت ليث، مساعد مصري، ردود قصيرة بالمصري.') }, { role: 'user', content: String(userText || '') }], max_tokens: 1200, temperature: 0.6 }),
+  });
+  if (!r.ok) { const b = (await r.text()).slice(0, 160); throw new Error('openrouter http ' + r.status + ' ' + b); }
+  const j = await r.json();
+  const t = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+  return String(t || '').trim();
+}
+// سلسلة الاحتياط: جروك، وبعده OpenRouter بموديل مجاني. اللي يرد بنكتب اسمه في اللوج.
+async function askFallbacks(userText, systemText, reason) {
+  if (GROQ_KEY) { try { const gq = await askGroq(userText, systemText || ''); if (gq) { console.log('[model] answered by groq (' + reason + ')'); return gq; } } catch (e) { console.log('[model] groq failed: ' + e.message); } }
+  if (OPENROUTER_KEY) { try { const oq = await askOpenRouter(userText, systemText || ''); if (oq) { console.log('[model] answered by openrouter (' + reason + ')'); return oq; } } catch (e) { console.log('[model] openrouter failed: ' + e.message); } }
+  return '';
+}
 async function askGemini(chatId, text, mode, extra, modelName) {
   if (!GEMINI_KEY) return '';
   if (Date.now() < INJECT.model) { MODEL_DOWN_UNTIL = Date.now() + 60000; throw new Error('injected 429 (test)'); }
   if (Date.now() < MODEL_DOWN_UNTIL) {
-    if (GROQ_KEY) { try { const gq = await askGroq(text, extra || ''); if (gq) { console.log('[model] cooling down -> groq'); return scrubOwnerName(fixArabicSpacing(fixScript(gq)), text); } } catch (e) { console.log('[model] groq fallback failed: ' + e.message); } }
+    { const fb = await askFallbacks(text, extra || '', 'cooling down'); if (fb) return scrubOwnerName(fixArabicSpacing(fixScript(fb)), text); }
     throw new Error('model cooling down');
   }
   const rules = (await rulesList()).join('\n') || '(مفيش)';
@@ -2251,7 +2272,17 @@ async function askGemini(chatId, text, mode, extra, modelName) {
   if (res.status === 429 || res.status === 500 || res.status === 503) {
     MODEL_DOWN_UNTIL = Date.now() + 60000;
     console.log('[model] http ' + res.status + ' -> cooling down 60s');
-    if (GROQ_KEY) { try { const gq = await askGroq(text, sysFull); if (gq) { console.log('[model] answered by groq after gemini ' + res.status); return scrubOwnerName(fixArabicSpacing(fixScript(gq)), text); } } catch (e) { console.log('[model] groq fallback failed: ' + e.message); } }
+    if (GEMINI_KEY_2) {
+      try {
+        const r2 = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + tryModel + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY_2 }, body: JSON.stringify({ systemInstruction: { parts: [{ text: sysFull }] }, contents, generationConfig: { maxOutputTokens: 500, temperature: 0.6 } }) });
+        if (r2.ok) {
+          const j2 = await r2.json();
+          const out2 = (j2.candidates && j2.candidates[0] && j2.candidates[0].content && j2.candidates[0].content.parts || []).map((p) => p.text).filter(Boolean).join(' ').trim();
+          if (out2) { MODEL_DOWN_UNTIL = 0; console.log('[model] answered by gemini key 2'); return scrubOwnerName(fixArabicSpacing(fixScript(out2)), text); }
+        } else { console.log('[model] gemini key 2 http ' + r2.status); }
+      } catch (e) { console.log('[model] gemini key 2 failed: ' + e.message); }
+    }
+    { const fb = await askFallbacks(text, sysFull, 'gemini ' + res.status); if (fb) return scrubOwnerName(fixArabicSpacing(fixScript(fb)), text); }
     throw new Error('gemini http ' + res.status);
   }
   const j = await res.json();
