@@ -912,6 +912,16 @@ async function onChatSearchAnswer(chatId, q) {
   await audit(chatId, String(q).slice(0, 120), 'search_reply', 'web search in an on-chat, ' + srcs.length + ' sources').catch(() => {});
   return withSourcesLine(ans, lines);
 }
+const NUDGE_REPLY = 'تحت أمرك، قول.';
+function isBareNudge(t) {
+  let n = norm(t || '');
+  n = n.replace(/[^\u0600-\u06FFa-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!n) return false;
+  n = n.replace(/^(يا|هيا|ي|ه)\s+/, '');
+  n = n.replace(/^(ليثه|ليث)\b/, '').trim();
+  return n.length <= 2;
+}
+const HOOK_SEEN = new Map();
 async function handleGroupMessage(p, chatId, text, fromMe) {
   const d = p._data || {};
   const gname = String(d.subject || d.groupName || (p.group && p.group.subject) || '');
@@ -939,7 +949,8 @@ async function handleGroupMessage(p, chatId, text, fromMe) {
       try {
         const q0 = stripCallWord(rawG);
         let ansG = '';
-        if (needsWebSearch(q0)) { await sendInChat(chatId, START_LINE + ' 🔎'); ansG = await onChatSearchAnswer(chatId, q0); }
+        if (isBareNudge(q0)) ansG = NUDGE_REPLY;
+        if (!ansG && needsWebSearch(q0)) { await sendInChat(chatId, START_LINE + ' 🔎'); ansG = await onChatSearchAnswer(chatId, q0); }
         if (!ansG) ansG = await onChatReply(chatId, q0, true);
         if (ansG) { await sendInChat(chatId, String(ansG).slice(0, 1800)); console.log('[switch] answered him in on-group ' + chatId); }
       } catch (e) { console.log('[group] reply failed: ' + e.message); }
@@ -950,7 +961,8 @@ async function handleGroupMessage(p, chatId, text, fromMe) {
     if (text) {
       try {
         let ansG2 = '';
-        if (needsWebSearch(text)) { await sendInChat(chatId, START_LINE + ' 🔎'); ansG2 = await onChatSearchAnswer(chatId, text); }
+        if (isBareNudge(text)) ansG2 = NUDGE_REPLY;
+        if (!ansG2 && needsWebSearch(text)) { await sendInChat(chatId, START_LINE + ' 🔎'); ansG2 = await onChatSearchAnswer(chatId, text); }
         if (!ansG2) ansG2 = await onChatReply(chatId, text, true);
         if (ansG2) { await sendInChat(chatId, String(ansG2).slice(0, 1800)); console.log('[switch] answered in on-group ' + chatId); }
         await audit(chatId, text.slice(0, 120), 'group_on_reply', 'group switch is on').catch(() => {});
@@ -1374,7 +1386,8 @@ async function handleMessage(p) {
         try {
           const q0 = stripCallWord(text);
           let ans0 = '';
-          if (needsWebSearch(q0)) { await sendInChat(chatId, START_LINE + ' 🔎'); ans0 = await onChatSearchAnswer(chatId, q0); }
+          if (isBareNudge(q0)) ans0 = NUDGE_REPLY;
+          if (!ans0 && needsWebSearch(q0)) { await sendInChat(chatId, START_LINE + ' 🔎'); ans0 = await onChatSearchAnswer(chatId, q0); }
           if (!ans0) ans0 = await onChatReply(chatId, q0, false);
           if (ans0) { await sendInChat(chatId, String(ans0).slice(0, 1800)); console.log('[switch] answered him in on-chat ' + chatId); }
         } catch (e) { console.log('[switch] reply failed: ' + e.message); }
@@ -1583,7 +1596,8 @@ async function handleMessage(p) {
     if (text) {
       try {
         let ansC = '';
-        if (needsWebSearch(text)) { await sendInChat(chatId, START_LINE + ' 🔎'); ansC = await onChatSearchAnswer(chatId, text); }
+        if (isBareNudge(text)) ansC = NUDGE_REPLY;
+        if (!ansC && needsWebSearch(text)) { await sendInChat(chatId, START_LINE + ' 🔎'); ansC = await onChatSearchAnswer(chatId, text); }
         if (!ansC) ansC = await onChatReply(chatId, text, false);
         if (ansC) { await sendInChat(chatId, String(ansC).slice(0, 1800)); console.log('[switch] answered in on-chat ' + chatId); }
         await audit(chatId, text.slice(0, 120), 'chat_on_reply', 'chat switch is on').catch(() => {});
@@ -2596,6 +2610,13 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       if ((body.event !== 'message' && body.event !== 'message.any') || !p.from || !p.id) return;
+      {
+        const kD = String(p.id || '') + '|' + String(p.from || '');
+        const nD = Date.now();
+        for (const [k, ts] of HOOK_SEEN) { if (nD - ts > 120000) HOOK_SEEN.delete(k); }
+        if (HOOK_SEEN.has(kD)) { console.log('[dedupe] same message delivered twice, skipped: ' + kD); return; }
+        HOOK_SEEN.set(kD, nD);
+      }
       handleMessage(p).catch((e) => console.error('[webhook]', e.message));
       return;
     }
