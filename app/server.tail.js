@@ -5478,3 +5478,48 @@ writeReport = async function (topic, sub, sources) {
   console.log('[v253] summary lines=' + doc.summary.length);
   return doc;
 };
+
+// ===== v254: خطوة تفكير داخلية للأسئلة المنطقية/الحسابية/المقارنة + حساب في الكود =====
+console.log('[app] build: v254-think');
+const v254Orig = askGemini;
+const V254_MARK = /(ولا|أم |ام |أفضل|افضل|أيهما|ايهما|لو |يبقى|كام|قد إيه|قد ايه|احسب|نسبة|أروح|اروح|أعمل|اعمل|أختار|اختار|أنفع|انفع|ينفع|أجيب|اجيب)/;
+function v254NeedsThink(s) {
+  const t = String(s || '');
+  if (t.length > 400 || t.length < 6) return false;
+  if (!V254_MARK.test(t)) return false;
+  return /[?؟]/.test(t) || /(ولا|أم |ام |أفضل|افضل|كام|احسب|نسبة)/.test(t);
+}
+const V254_AR = { '٠': '0', '١': '1', '٢': '2', '٣': '3', '٤': '4', '٥': '5', '٦': '6', '٧': '7', '٨': '8', '٩': '9' };
+function v254Digits(s) { return String(s || '').replace(/[٠-٩]/g, (c) => V254_AR[c] || c); }
+function v254Math(text) {
+  const t = v254Digits(text).replace(/[,٬]/g, '');
+  const out = [];
+  let m;
+  const re = /(\d+(?:\.\d+)?)\s*(?:على|÷|\/)\s*(\d+(?:\.\d+)?)/g;
+  while ((m = re.exec(t)) !== null) { const a = Number(m[1]), b = Number(m[2]); if (b) out.push(m[1] + ' ÷ ' + m[2] + ' = ' + (Math.round((a / b) * 100) / 100)); }
+  const re2 = /(\d+(?:\.\d+)?)\s*(?:في|×|\*)\s*(\d+(?:\.\d+)?)/g;
+  while ((m = re2.exec(t)) !== null) { out.push(m[1] + ' × ' + m[2] + ' = ' + (Math.round(Number(m[1]) * Number(m[2]) * 100) / 100)); }
+  const re3 = /(\d+(?:\.\d+)?)\s*(?:\+|زائد|ناقص|-)\s*(\d+(?:\.\d+)?)/g;
+  while ((m = re3.exec(t)) !== null) {
+    const neg = /ناقص|-/.test(m[0]);
+    const a = Number(m[1]), b = Number(m[2]);
+    out.push(m[1] + (neg ? ' - ' : ' + ') + m[2] + ' = ' + (Math.round((neg ? a - b : a + b) * 100) / 100));
+  }
+  return out.slice(0, 3);
+}
+askGemini = async function (chatId, text, mode, extra, modelName) {
+  try {
+    const s = String(text || '');
+    if (v254NeedsThink(s)) {
+      const math = v254Math(s);
+      const think = await v254Orig(chatId, 'السؤال: ' + s + '\nفكّر بصوت عالي: إيه المطلوب بالظبط؟ إيه المعطيات؟ وإيه الاستنتاج؟ متكتبش رد للمستخدم.', mode, 'إنت محلل منطقي. ردك ٣ سطور بالكتير: المطلوب / المعطيات / الاستنتاج. لو السؤال فيه شرط أو نتيجة، اتبع الشرط مش الكلمة الأخيرة.');
+      if (think && think.length > 20) {
+        let ctx = (extra || '') + '\n\nتفكير داخلي (متظهرش للمستخدم، اتبعه ومتخالفهوش):\n' + String(think).slice(0, 700);
+        if (math.length) ctx += '\nحساب محسوب في الكود (استخدمه زي ما هو): ' + math.join(' | ');
+        console.log('[v254] think injected chat=' + chatId + ' math=' + math.length);
+        return await v254Orig(chatId, text, mode, ctx, modelName);
+      }
+    }
+  } catch (e) { console.log('[v254] think failed: ' + String(e.message).slice(0, 70)); }
+  return await v254Orig(chatId, text, mode, extra, modelName);
+};
