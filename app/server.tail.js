@@ -5933,3 +5933,126 @@ send = async function (chatId, text, opts) {
     return false;
   }
 };
+
+// ===== v263: طابور إرسال باسم جدول صح + فحص أعمدة وقت الإقلاع (يفشل بصوت عالي) + build في الـaudit =====
+console.log('[app] build: v263-outbox2');
+const v263Build = 'v263-outbox2';
+const v263Raw = v261SendBase;
+// نوقف فلاشر v262 (كان بيقرأ من جدول غلط)
+v262Flush = async function () {};
+const v263Crypto = v262Crypto;
+const v263Als = v262Als;
+function v263Key(chatId, text) {
+  const st = v263Als.getStore() || {};
+  if (st.id) return 'm:' + st.id;
+  const h = v263Crypto.createHash('sha1').update(String(text || '')).digest('hex').slice(0, 16);
+  return 'h:' + chatId + ':' + Math.floor(Date.now() / (10 * 60 * 1000)) + ':' + h;
+}
+// كل صف في الـaudit لازم يقول أي إصدار كتبه
+audit = async function (chatId, text, kind, reason) {
+  try {
+    await pool.query('insert into audit_log (chat_id, text, kind, reason, build) values ($1,$2,$3,$4,$5)',
+      [String(chatId), String(text).slice(0, 4000), String(kind), reason ? String(reason).slice(0, 300) : null, v263Build]);
+  } catch (e) { console.log('[audit] write failed: ' + e.message); }
+};
+const V263_WANT = {
+  send_outbox: ['id', 'dkey', 'chat_id', 'text', 'attempts', 'created_at', 'last_error'],
+  audit_log: ['id', 'chat_id', 'text', 'kind', 'reason', 'build'],
+};
+async function v263CheckSchema() {
+  const bad = [];
+  for (const t of Object.keys(V263_WANT)) {
+    const r = await pool.query('select column_name from information_schema.columns where table_name=$1', [t]);
+    const have = r.rows.map((x) => x.column_name);
+    const miss = V263_WANT[t].filter((c) => have.indexOf(c) < 0);
+    if (miss.length) bad.push(t + ' ناقصه: ' + miss.join(','));
+  }
+  if (bad.length) {
+    console.log('[v263] SCHEMA CHECK FAILED: ' + bad.join(' | '));
+    console.log('[v263] رافض أشتغل عشان الطابور مش سليم — لازم إصلاح قبل أي إرسال');
+    process.exit(1);
+  }
+  console.log('[v263] schema check ok');
+}
+pool.query('create table if not exists send_outbox (id bigserial primary key, dkey text unique not null, chat_id text not null, text text not null, attempts int not null default 0, created_at timestamptz not null default now(), last_error text)')
+  .then(() => v263CheckSchema())
+  .then(() => pool.query('select count(*)::int as n from send_outbox'))
+  .then((r) => console.log('[v263] send_outbox ready, pending=' + r.rows[0].n))
+  .catch((e) => console.log('[v263] outbox init failed: ' + String(e.message || '').slice(0, 120)));
+async function v263Enqueue(dkey, chatId, text, err) {
+  try {
+    await pool.query('insert into send_outbox (dkey, chat_id, text, attempts, last_error) values ($1,$2,$3,1,$4) on conflict (dkey) do update set attempts = send_outbox.attempts + 1, last_error = excluded.last_error',
+      [dkey, String(chatId), String(text), String(err || '').slice(0, 200)]);
+    console.log('[v263] queued chat=' + chatId + ' key=' + dkey.slice(0, 24));
+  } catch (e) { console.log('[v263] queue write failed: ' + e.message); }
+}
+async function v263Deliver(chatId, text) {
+  const mine = await v261LastMine(chatId);
+  if (mine && mine.length) {
+    const now = Math.floor(Date.now() / 1000);
+    const hit = mine.find((m) => (now - m.ts) < 86400 && v261Same(m.body, text));
+    if (hit) return 'landed';
+  }
+  const ok = await v263Raw(chatId, text, { fast: true });
+  return ok ? 'sent' : 'blocked';
+}
+let v263Flushing = false;
+async function v263Flush() {
+  if (v263Flushing) return;
+  v263Flushing = true;
+  try {
+    const r = await pool.query("select id, dkey, chat_id, text, attempts from send_outbox where created_at < now() - interval '20 seconds' order by id limit 5");
+    for (const row of r.rows) {
+      try {
+        const res = await v263Deliver(row.chat_id, row.text);
+        if (res === 'landed') {
+          await pool.query('delete from send_outbox where id=$1', [row.id]);
+          await audit(row.chat_id, row.text, 'sent', 'v263 delivered earlier, deduped');
+          console.log('[v263] flush: already landed, dropped key=' + String(row.dkey).slice(0, 24));
+        } else if (res === 'sent') {
+          await pool.query('delete from send_outbox where id=$1', [row.id]);
+          console.log('[v263] flush: delivered late key=' + String(row.dkey).slice(0, 24));
+        } else {
+          await pool.query('delete from send_outbox where id=$1', [row.id]);
+          await audit(row.chat_id, row.text, 'failed', 'v263 queue: send refused by guard, dropped');
+          console.log('[v263] flush: refused by guard, dropped key=' + String(row.dkey).slice(0, 24));
+        }
+      } catch (e) {
+        await pool.query('update send_outbox set attempts = attempts + 1, last_error = $2 where id=$1', [row.id, String(e.message || '').slice(0, 200)]).catch(() => {});
+        console.log('[v263] flush attempt failed: ' + String(e.message || '').slice(0, 50));
+      }
+    }
+    const old = await pool.query("select id, chat_id, text from send_outbox where created_at < now() - interval '24 hours' limit 20");
+    for (const row of old.rows) {
+      await pool.query('delete from send_outbox where id=$1', [row.id]);
+      await audit(row.chat_id, row.text, 'failed', 'v263 queue: expired after 24h');
+    }
+    if (old.rows.length) console.log('[v263] pruned ' + old.rows.length + ' expired queued sends');
+  } catch (e) { console.log('[v263] flush error: ' + String(e.message || '').slice(0, 70)); }
+  finally { v263Flushing = false; }
+}
+setInterval(() => { v263Flush().catch(() => {}); }, 15000).unref();
+send = async function (chatId, text, opts) {
+  const dkey = v263Key(chatId, text);
+  try { return await v263Raw(chatId, text, opts); }
+  catch (e) {
+    const msg = String((e && e.message) || '');
+    if (!v261NetErr(msg)) throw e;
+    console.log('[v263] send network error: ' + msg.slice(0, 60) + ' key=' + dkey.slice(0, 24));
+    await v263Enqueue(dkey, chatId, text, msg);
+    const waits = [1500, 4000];
+    for (let i = 0; i < waits.length; i++) {
+      await new Promise((res) => setTimeout(res, waits[i]));
+      const res = await v263Deliver(chatId, text).catch(() => 'err');
+      if (res === 'landed' || res === 'sent') {
+        await pool.query('delete from send_outbox where dkey=$1', [dkey]).catch(() => {});
+        if (res === 'landed') await audit(chatId, text, 'sent', 'v263 confirmed after network error');
+        console.log('[v263] inline retry ' + (i + 1) + ': ' + res);
+        return true;
+      }
+      console.log('[v263] inline retry ' + (i + 1) + ': ' + res);
+    }
+    console.log('[v263] left in queue, background will retry');
+    return false;
+  }
+};
