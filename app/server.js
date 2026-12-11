@@ -195,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v219-dates';
+const BUILD = 'v220-merge';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -1395,7 +1395,8 @@ function noteUserQ(chatId, q) {
   const c = LAST_TURN.get(k) || {};
   const v = String(q || '').trim();
   if (!v) return;
-  LAST_TURN.set(k, Object.assign(c, { q: v.slice(0, 600), lq: v.slice(0, 600), at: Date.now() }));
+  // v220: السؤال الجديد بيكتب q بس — lq بتاع آخر رد حيّ ومحدش يلمسه، وإلا المتابعة بتدمج السؤال في نفسه
+  LAST_TURN.set(k, Object.assign(c, { q: v.slice(0, 600), at: Date.now() }));
 }
 function noteLive(chatId, q) {
   const k = String(chatId);
