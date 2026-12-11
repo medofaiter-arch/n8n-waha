@@ -6588,3 +6588,58 @@ rejoinSplitWords = function (out, incoming) {
   try { s = v271cRejoin(s); } catch (e) { console.log('[v271c] rejoin failed'); }
   return s;
 };
+
+// ===== v273: ممنوع رد مقطوع — فحص قبل الإرسال + إعادة بميزانية أكبر =====
+console.log('[app] build: v273-notrunc');
+const v273Build = 'v273-notrunc';
+function v273EndsOk(t) {
+  const s = String(t || '').replace(/\s+$/g, '');
+  if (!s) return true;
+  const ch = s.slice(-1);
+  if ('.!؟?:…"»)]'.indexOf(ch) >= 0) return true;
+  const cp = ch.codePointAt(0);
+  if (cp > 0x1F000 || (cp >= 0x2600 && cp <= 0x27BF) || cp === 0x200D || cp === 0xFE0F) return true;
+  if (/[0-9٠-٩]/.test(ch)) return true;
+  return false;
+}
+function v273LastFull(t) {
+  const s = String(t || '');
+  const m = s.match(/^([\s\S]*[.!؟?…:])[\s\S]*$/);
+  if (!m) return '';
+  const cut = m[1].replace(/\s+$/g, '');
+  return cut.length >= 30 ? cut : '';
+}
+const v273SendBase = send;
+send = async function (chatId, text, opts) {
+  let t = String(text == null ? '' : text);
+  if (t.length > 60 && !v273EndsOk(t)) {
+    const cut = v273LastFull(t);
+    if (cut && cut.length >= Math.min(40, Math.round(t.length * 0.5))) {
+      console.log('[v273] trimmed a truncated reply to its last full sentence (' + t.length + '->' + cut.length + ')');
+      t = cut;
+    } else {
+      console.log('[v273] REFUSED truncated reply chat=' + chatId + ' | ...' + t.slice(-50).replace(/\n/g, ' '));
+      await audit(chatId, t, 'refused_truncated', 'reply ended mid-sentence, not sent').catch(() => {});
+      return false;
+    }
+  }
+  return v273SendBase(chatId, t, opts);
+};
+const v273AskBase = askGemini;
+askGemini = async function (chatId, text, mode, extra, modelName) {
+  const ans = await v273AskBase(chatId, text, mode, extra, modelName);
+  if (!ans || !OWN_IDS.has(String(chatId))) return ans;
+  if (v273EndsOk(ans)) return ans;
+  console.log('[v273] answer looks truncated, asking for a full short rewrite');
+  try {
+    const again = await geminiText('إنت مساعد مصري. اكتب الرد كامل ومختصر، من غير ما تقطع أي جملة.', 'السؤال: ' + String(text || '').slice(0, 800) + '\nالرد اللي اتقطع: ' + String(ans).slice(0, 600) + '\nاكتب الرد كامل في حدود ٣ جمل.', 1000);
+    const o = String(again || '').trim();
+    if (o && v273EndsOk(o)) { console.log('[v273] rewrite ok'); return o; }
+    if (o) { const c = v273LastFull(o); if (c) { console.log('[v273] rewrite trimmed'); return c; } }
+  } catch (e) { console.log('[v273] rewrite failed: ' + String(e.message || '').slice(0, 50)); }
+  const c2 = v273LastFull(ans);
+  if (c2) return c2;
+  console.log('[v273] no full sentence in answer, sending a safe short line');
+  return 'معلش، هكتبلك الرد تاني بشكل أوضح.';
+};
+console.log('[v273] truncation guard armed');
