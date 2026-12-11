@@ -30,6 +30,11 @@ rep("const HISTORY = Number(process.env.HISTORY || 10);",
     "const HISTORY = Number(process.env.HISTORY || 24);",
     'memory: HISTORY 10 -> 24')
 
+# ٢ب) متخليش الردود الجاهزة تتكرر في التاريخ (الموديل كان بينسخها)
+rep("select role, content from messages where chat_id=$1 and role <> 'stale' order by id desc limit $2",
+    "select role, content from messages where chat_id=$1 and role <> 'stale' and content not like 'معلش، خليني أساعدك%' order by id desc limit $2",
+    'memory: drop canned lines from history')
+
 
 # ٣) شيل سطر بدء البحث (البحث) — رد واحد لكل رسالة
 rep("try { await sendInChat(cid, 'بدور على ده في أكتر من مصدر وهجيبلك الخلاصة والمصادر \U0001F50E').catch(() => {}); console.log('[v302] instant ack sent'); } catch (e) {}",
@@ -111,6 +116,13 @@ rep('''    if (V309_LEAK.test(t)) {
       }
       console.log('[ps] provider leak filtered -> ' + j0.length + ' chars');
       t = j0;
+    }
+    if (t.indexOf('معلش، خليني أساعدك') === 0) {
+      let q1 = '';
+      try { q1 = String(((v335LastUser.get(String(chatId || '')) || {}).t) || ''); } catch (e) { q1 = ''; }
+      const greet1 = q1 && V335_GREET.test(norm(q1));
+      t = greet1 ? V335_GREET_REPLY : 'معاك يا غالي، قولي إيه اللي محتاجه وأنا أساعدك. 🙂';
+      console.log('[ps] canned line replaced (greet=' + !!greet1 + ')');
     }''',
     'leak filter: sentence strip + greeting fallback')
 
