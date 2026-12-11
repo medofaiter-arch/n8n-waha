@@ -2374,6 +2374,7 @@ const server = http.createServer(async (req, res) => {
       if (!OWN_IDS.has(chat)) { res.writeHead(403); return res.end(JSON.stringify({ error: 'only your own chats: 201030703861@c.us or 262921271693459@lid' })); }
       if (!text) { res.writeHead(400); return res.end(JSON.stringify({ error: 'text required' })); }
       const asMe = url.searchParams.get('fromme') !== '0';
+      await audit(chat, text.slice(0, 150), 'inject', 'simulated inbound from admin bearer (fromMe=' + asMe + ')').catch(() => {});
       const id = 'inject-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
       console.log('[inject] simulating inbound chat=' + chat + ' fromMe=' + asMe + ' text=' + text.slice(0, 80));
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
