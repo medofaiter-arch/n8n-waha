@@ -235,6 +235,7 @@ async function weatherReply(text, cid) {
     out += '\nالتوقعات:';
     for (let i = 1; i <= 3; i++) { const dt = String(day.time[i] || '').split('-'); out += '\n' + (dt.length === 3 ? (dt[2] + '/' + dt[1]) : day.time[i]) + ': ' + Math.round(day.temperature_2m_min[i]) + '° – ' + Math.round(day.temperature_2m_max[i]) + '°، مطر ' + (day.precipitation_probability_max[i] == null ? '—' : day.precipitation_probability_max[i] + '%'); }
   }
+  try { noteLive(cid, String(text)); } catch (e) {}
   await audit(cid, String(text).slice(0, 200), 'weather', 'open-meteo ' + c.en);
   return out + '\nالمصدر: Open-Meteo (api.open-meteo.com) — قراءة ' + now + ' بتوقيت القاهرة.';
 }
@@ -672,6 +673,14 @@ async function ruleFirst(incoming, nIn, cid) {
 async function composeDraftRaw(incoming, force, chatId, opts) {
   if (Date.now() < INJECT.compose) { INJECT.compose = 0; throw new Error('injected compose failure (test)'); }
   const cid = chatId || 'admin-compose';
+  // v213: متابعة قصيرة بعد رد حتمي (طقس/صلاة/سعر/تاريخ) بترجع لنفس السؤال وتتنفذ بنفس المسار
+  try {
+    const lt = lastTurn(cid);
+    if (lt && lt.kind === 'live' && lt.lq && isBareFollowUp(incoming)) {
+      const merged = followMerge(lt.lq, incoming);
+      if (merged && merged !== String(incoming)) { console.log('[follow] merged in the legacy path chat=' + cid + ' | ' + merged.slice(0, 60)); incoming = merged; }
+    }
+  } catch (e) { console.log('[follow] legacy merge failed: ' + e.message); }
   const idR = identityReply(incoming);
   if (idR) return idR;
   if (!OWN_IDS.has(cid)) return await applyStyle(cid, (await pickCannedReply(incoming)) || CANNOT_ANSWER, null);
@@ -1881,6 +1890,19 @@ async function handleMessage(p) {
         return;
       }
     }
+    // v213: موافقة على استئذان بحث معلّق — بننفذها هنا قبل أي مسار تاني
+    try {
+      const ps0 = await getPendingSearch(chatId);
+      if (ps0) {
+        const n0 = norm(text);
+        const w0 = n0.split(' ').filter(Boolean);
+        const yes0 = SEARCH_YES.includes(n0) || (w0.length > 1 && w0.length <= 3 && w0.every((w) => SEARCH_YES.includes(w) || YES_WORDS.includes(w)));
+        if (yes0) {
+          const st0 = await searchTurn(chatId, text, { notify: true });
+          if (st0.state === 'searched') { console.log('[search] approved early chat=' + chatId); await cmdSay(chatId, st0.body || CANNOT_ANSWER); return; }
+        }
+      }
+    } catch (e) { console.log('[search] early approval failed: ' + e.message); }
     const cls = await classifyIntent(text);
     console.log('[self] intent=' + cls.intent + ' conf=' + cls.confidence + ' via=' + cls.via);
     if (cls.intent !== 'chat' && cls.confidence >= 0.7) {
