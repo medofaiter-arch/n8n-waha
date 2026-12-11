@@ -6442,3 +6442,80 @@ askGemini = async function (chatId, text, mode, extra, modelName) {
   finally { v267Busy = false; }
   return await v267Base(chatId, text, mode, extra, modelName);
 };
+
+// ===== v268: بديل بحث مجاني (Bing News RSS) + حالة البحث تدخل التحليل =====
+console.log('[app] build: v268-search');
+const v268Build = 'v268-search';
+let v268SearchState = 'unknown';
+const v268BaseTavily = tavilySearch;
+const V268_LIVE = /(سعر|أسعار|اسعار|دولار|ذهب|جنيه|اليوم|النهاردة|دلوقتي|حاليا|حالياً|آخر|اخر|أخبار|اخبار|نتيجة|مباراة|طقس|درجة الحرارة|موعد|ميعاد|صرف|عملة|2026|2025)/;
+function v268Clean(h) {
+  return String(h || '').replace(/<!\[CDATA\[|\]\]>/g, '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+}
+async function v268News(q, n) {
+  try {
+    const u = 'https://www.bing.com/news/search?q=' + encodeURIComponent(q) + '&format=RSS&setlang=ar';
+    const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36' }, signal: AbortSignal.timeout(12000) });
+    if (!r.ok) { console.log('[v268] news rss http ' + r.status); return []; }
+    const x = await r.text();
+    const items = [...x.matchAll(/<item>([\s\S]*?)<\/item>/gi)].slice(0, Math.max(3, n || 5));
+    const out = items.map((m) => {
+      const t = v268Clean((m[1].match(/<title>([\s\S]*?)<\/title>/) || [])[1] || '');
+      const l = ((m[1].match(/<link>([\s\S]*?)<\/link>/) || [])[1] || '').replace(/&amp;/g, '&');
+      const d = v268Clean((m[1].match(/<description>([\s\S]*?)<\/description>/) || [])[1] || '');
+      const pd = v268Clean((m[1].match(/<pubDate>([\s\S]*?)<\/pubDate>/) || [])[1] || '');
+      return { url: l, title: t, text: (t + ' — ' + d + (pd ? ' (' + pd + ')' : '')).slice(0, 1200), via: 'bing-news', when: pd };
+    }).filter((z) => z.title && z.text.length > 40);
+    console.log('[v268] news rss got=' + out.length);
+    return out;
+  } catch (e) { console.log('[v268] news rss failed: ' + String(e.message || '').slice(0, 50)); return []; }
+}
+async function v268Page(u) {
+  try {
+    const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36' }, signal: AbortSignal.timeout(12000) });
+    if (!r.ok) return [];
+    const t = v268Clean(await r.text()).slice(0, 3000);
+    if (t.length < 200) return [];
+    return [{ url: u, title: u, text: t, via: 'page' }];
+  } catch (e) { return []; }
+}
+async function v268Free(q, n) {
+  let got = await v268News(q, n);
+  const urlInQ = String(q || '').match(/https?:\/\/[^\s]+/);
+  if (!got.length && urlInQ) got = await v268Page(urlInQ[0]);
+  if (got.length) {
+    const first = got[0];
+    if (first.url && String(first.text).length < 600) {
+      const p = await v268Page(first.url);
+      if (p.length) got = got.concat(p);
+    }
+  }
+  console.log('[v268] free search via=' + (got.length ? got[0].via : 'none') + ' got=' + got.length);
+  return got;
+}
+tavilySearch = async function (query, maxN, domains) {
+  let got = [];
+  try { got = await v268BaseTavily(query, maxN, domains); } catch (e) { console.log('[v268] tavily threw: ' + String(e.message || '').slice(0, 40)); }
+  if (got && got.length) { v268SearchState = 'ok'; return got; }
+  const free = await v268Free(query, maxN);
+  if (free.length) { v268SearchState = 'ok'; return free; }
+  v268SearchState = 'empty';
+  console.log('[v268] search empty for «' + String(query).slice(0, 50) + '»');
+  return [];
+};
+const v268AskBase = v267Ask;
+v267Ask = async function (s, plan, simple) {
+  const got = await v268AskBase(s, plan, simple);
+  if (got && v268SearchState === 'empty' && V268_LIVE.test(String(s || ''))) got.noSource = true;
+  return got;
+};
+const v268ProblemsBase = v267Problems;
+v267Problems = function (got, s) {
+  const out = v268ProblemsBase(got, s);
+  if (got && got.noSource) {
+    const hedged = /(مش متأكد|مش متأكدة|مش لاقي مصدر|مصادر|مش راجعة|مش عارف|محتاج أتأكد|تحت التحقق|معلومة قديمة|مش محدّث|مش محدث|مش مضمون)/.test(String(got.reply || ''));
+    if (!hedged) out.push('مفيش مصدر موثوق والسؤال محتاج معلومة حديثة — الرد لازم يوضح إنه مش متأكد');
+  }
+  return out;
+};
+console.log('[v268] search fallback armed bing-news-only');
