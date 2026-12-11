@@ -850,8 +850,9 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
     const snip = cleanSnippet(g.sources[0] && g.sources[0].text);
     await audit(cid, srcLines.replace(/\n/g, ' | '), 'web_source', 'fallback line from ' + g.sources.length + ' sources');
     console.log('[search] compose failed -> fallback chat=' + cid + ' snip=' + snip.length);
-    if (snip.length < 80) return 'مش لاقي إجابة واضحة في المصادر اللي فتحتها. دي المصادر اللي لقيتها:\n' + srcLines;
-    return 'مقدرتش أرتّب إجابة كاملة، بس ده أهم اللي لقيته:\n' + snip + '\nالمصادر:\n' + srcLines;
+    const facts = factLines(g.sources, 3);
+    if (facts.length) return 'أقرب حاجة لقيتها في المصادر:\n' + facts.join('\n') + '\nالمصادر:\n' + srcLines;
+    return 'المصادر اللي فتحتها مافيهاش الرقم أو التفصيل اللي بيسأل عنه. دي المصادر اللي لقيتها:\n' + srcLines;
   }
   const weakNote = g.weakTop ? 'أفضل مصدر لقيته ضعيف، خد بالك.\n' : '';
   await audit(cid, srcLines.replace(/\n/g, ' | '), 'web_source', 'answered from ' + g.sources.length + ' web sources');
