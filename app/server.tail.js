@@ -896,9 +896,28 @@ function needsWebSearch(t) {
   return SEARCH_TRIGGER.test(n) || EXPLICIT_SEARCH.test(n);
 }
 async function onChatSearchAnswer(chatId, q) {
-  let g = null;
-  try { g = await gatherSources(q, 5); } catch (e) { console.log('[onchat-search] gather failed: ' + e.message); }
-  const srcs0 = (g && g.sources) || [];
+  // v173: بناء الاستعلام من السؤال بدل ما نبعته خام
+  const qn0 = norm(q || '');
+  const thisYear = new Date().getFullYear();
+  const isPriceQ = /(سعر|بكام|بكم|كام|اسعار|أسعار|price|cost)/.test(qn0);
+  const subject = String(q || '').replace(/^(?:ابحث|ابحث لي|ابحثلي|دور|دور لي|دورلي|هات لي|هاتلي|جيب لي|جيبلي|قولي|عايز اعرف|عايز أعرف|بكام|بكم|كام)\s+/g, '').replace(/\s+/g, ' ').trim() || String(q || '').trim();
+  const queries = isPriceQ ? [subject + ' سعر في مصر ' + thisYear, subject + ' price in USD ' + thisYear] : [subject + ' ' + thisYear, subject];
+  const merged = [];
+  const seenU = new Set();
+  for (const one of queries.slice(0, 3)) {
+    let g1 = null;
+    try { g1 = await gatherSources(one, 5); } catch (e) { console.log('[onchat-search] gather failed: ' + e.message); }
+    for (const s of ((g1 && g1.sources) || [])) { const u = String(s.url || ''); if (!u || seenU.has(u)) continue; seenU.add(u); merged.push(s); }
+  }
+  const hostOf = (u) => { try { return String(new URL(u).hostname).replace(/^www\./, ''); } catch (e) { return ''; } };
+  const junkHost = /(youtube\.com|youtu\.be|facebook\.com|instagram\.com|tiktok\.com|twitter\.com|x\.com|pinterest\.)/i;
+  const datedOld = (s) => { const t = String(s.title || '') + ' ' + String(s.text || '').slice(0, 500); const ys = (t.match(/20(1[0-9]|2[0-5])/g) || []).map(Number); return ys.some((y) => y < thisYear - 1); };
+  let pool = merged.filter((s) => !junkHost.test(hostOf(s.url) + ' ' + String(s.url || '')));
+  if (isPriceQ) { const fresh = pool.filter((s) => !datedOld(s)); if (fresh.length) pool = fresh; }
+  const shopish = (s) => /(amazon\.|jumia\.|noon\.|price|compare|prices|store|shop|متجر|اسعار|أسعار)/i.test(String(s.url || '') + ' ' + String(s.title || ''));
+  pool = pool.map((s, i) => ({ s: s, i: i, b: shopish(s) ? 1 : 0 })).sort((a, b) => (b.b - a.b) || (a.i - b.i)).map((x) => x.s);
+  const srcs0 = pool.slice(0, 8);
+  console.log('[onchat-search] queries=' + queries.length + ' merged=' + merged.length + ' kept=' + srcs0.length + ' priceQ=' + isPriceQ);
   if (!srcs0.length) { console.log('[onchat-search] no sources for: ' + String(q).slice(0, 60)); return ''; }
   // v170: مصر الأول — ترتيب مش استبعاد
   const qN = norm(q || '');
