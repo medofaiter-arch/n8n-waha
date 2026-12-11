@@ -7652,3 +7652,42 @@ onChatSearchAnswer = async function (chatId, q) {
   return res;
 };
 console.log('[v302] two-phase search armed (ack + verified answer)');
+// ===== v303: مفيش سكوت من غير صف + ممنوع بلاسهولدر + البحث على مرحلتين للأخبار =====
+console.log('[app] build: v303-noreply');
+const v303Build = 'v303-noreply';
+const v303HandleBase = handleMessage;
+handleMessage = async function (p) {
+  const chatId = String((p && (p.from || p.to)) || '');
+  const text = String((p && (p.body || p.text)) || '');
+  const fromMe = !!(p && p.fromMe === true);
+  try {
+    return await v303HandleBase(p);
+  } finally {
+    if (!fromMe && chatId && text) {
+      try {
+        const r = await pool.query("select kind from audit_log where chat_id=$1 and created_at > now() - interval '6 seconds' and kind in ('sent','sim','held_risk','injection_blocked','quiet_deferred','stale_skip','no_reply') limit 1", [chatId]);
+        if (!r.rows || !r.rows.length) {
+          await audit(chatId, text, 'no_reply', 'message produced no reply and no hold').catch(() => {});
+          console.log('[v303] no_reply logged chat=' + chatId);
+        }
+      } catch (e) {}
+    }
+  }
+};
+const v303NewsBase = newsReply;
+newsReply = async function (text, cid) {
+  try { await sendInChat(cid, 'بدور على آخر الأخبار من أكتر من مصدر وهجيبلك الخلاصة 🔎').catch(() => {}); console.log('[v303] news ack sent'); } catch (e) {}
+  return v303NewsBase(text, cid);
+};
+const v303SendBase = send;
+send = async function (chatId, text, opts) {
+  let t = String(text == null ? '' : text);
+  try {
+    if (/\[[^\]]{1,60}\]/.test(t)) {
+      console.log('[v303] placeholder in reply, replaced: ' + t.slice(0, 60));
+      t = 'معلش، مش قادر أديك التفاصيل دي دلوقتي — هسيبها لمحمد يرد عليك فيها.';
+    }
+  } catch (e) {}
+  return v303SendBase(chatId, t, opts);
+};
+console.log('[v303] no-reply audit + placeholder guard + news ack armed');
