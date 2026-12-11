@@ -1044,7 +1044,7 @@ function isDismiss(t) {
   return DISMISS_WORDS.test(s);
 }
 const LAST_INCHAT = new Map();
-async function sendInChat(chatId, text) {
+async function sendInChat(chatId, text, opts) {
   // الجدار: مفيش أي إرسال لشات مش شات محمد إلا لو الشات ده متشغّل بكلمة النداء.
   let body = String(text == null ? '' : text).replace(/\*\*/g, '').split('\n').filter((l) => !/^\s*\|/.test(l)).join('\n');
   const ck = String(chatId);
@@ -1055,11 +1055,12 @@ async function sendInChat(chatId, text) {
     return false;
   }
   LAST_INCHAT.set(ck, { text: body.trim(), at: Date.now() });
-  if (!body.trim()) { await audit(chatId, '', 'blocked', 'empty reply, nothing to send').catch(() => {}); console.log('[send] empty reply refused chat=' + chatId); return false; }
-  if (OWN_IDS.has(String(chatId))) return send(chatId, body, { fast: true, conversational: true });
+  if (!body.trim()) { body = 'معلش، مقدرتش أجهز رد دلوقتي. جرّب تاني بعد شوية.'; opts = Object.assign({}, opts || {}, { guard: true }); console.log('[guard] empty reply replaced chat=' + chatId); }
+
+  if (OWN_IDS.has(String(chatId))) return send(chatId, body, Object.assign({ fast: true, conversational: true }, opts || {}));
   const on = await isChatOn(chatId);
   if (!on) { console.log('[switch] blocked send to off chat: ' + chatId); await audit(chatId, body, 'blocked', 'chat switch is off').catch(() => {}); return false; }
-  return send(chatId, body, { approved: true, fast: true, conversational: true });
+  return send(chatId, body, Object.assign({ approved: true, fast: true, conversational: true }, opts || {}));
 }
 function stripCallWord(t) {
   const s = String(t == null ? '' : t).trim();
@@ -1247,8 +1248,10 @@ function reactEmojiFor(text) {
 }
 async function send(chatId, text, opts) {
   // حرس الحدود: مفيش رسالة فاضية تخرج. أي نص فاضي أو مسافات بس بيتبدل بسطر واحد ثابت.
+  let isGuardMsg = false;
   if (!String(text == null ? '' : text).trim()) {
     text = 'معلش، مقدرتش أجهز رد دلوقتي. جرّب تاني بعد شوية.';
+    isGuardMsg = true;
     try { console.log('[guard] empty body replaced chat=' + chatId); } catch (e) {}
   }
   // جدار الحماية: ليث مبيبعتش ولا كلمة في شات حد تاني. الاستثناء الوحيد مسودة موافق عليها هو بنفسه.
@@ -1270,8 +1273,10 @@ async function send(chatId, text, opts) {
   if (S2.kill === '1' && !isConsole(chatId)) { await recordOutbox(chatId, text, true, 'kill switch'); await audit(chatId, text, 'blocked', 'kill switch'); console.log('[kill] all replies stopped by panel switch'); return false; }
   if (extraBlocked(chatId)) { await recordOutbox(chatId, text, true, 'blocked from panel'); await audit(chatId, text, 'blocked', 'blocked from panel'); console.log('[blocked] panel blocklist refused send to ' + chatId); return false; }
   const conversational = !!(opts && (opts.fast === true || opts.conversational === true));
-  if (!conversational && !(await rateOk())) { await recordOutbox(chatId, text, true, 'rate cap'); await audit(chatId, text, 'blocked', 'rate cap'); return false; }
-  if (conversational && !fastCapOk()) { await recordOutbox(chatId, text, true, 'runaway cap'); await audit(chatId, text, 'blocked', 'runaway cap: 240 conversational sends in one hour'); return false; }
+  const guardSend = isGuardMsg || !!(opts && opts.guard === true);
+  if (guardSend) console.log('[rate] cap bypassed for guard message chat=' + chatId);
+  if (!guardSend && !conversational && !(await rateOk())) { await recordOutbox(chatId, text, true, 'rate cap'); await audit(chatId, text, 'blocked', 'rate cap'); return false; }
+  if (!guardSend && conversational && !fastCapOk()) { await recordOutbox(chatId, text, true, 'runaway cap'); await audit(chatId, text, 'blocked', 'runaway cap: 240 conversational sends in one hour'); return false; }
   text = await emojiFix(chatId, text);
   if (S2.prefix_on === '1' && S2.prefix_text && !String(text).startsWith(S2.prefix_text)) text = S2.prefix_text + '\n' + text;
   if (!(opts && opts.fast)) {
@@ -2679,8 +2684,8 @@ async function handlePending(chatId, job) {
   }
 }
 
-async function cmdSay(chatId, text) {
-  const ok = await send(chatId, text);
+async function cmdSay(chatId, text, opts) {
+  const ok = await send(chatId, text, opts);
   await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [chatId, ok ? 'assistant' : 'sim', text]).catch(() => {});
   console.log('[self] reply: ' + String(text).slice(0, 120).replace(/\n/g, ' | '));
 }
