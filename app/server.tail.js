@@ -5523,3 +5523,31 @@ askGemini = async function (chatId, text, mode, extra, modelName) {
   } catch (e) { console.log('[v254] think failed: ' + String(e.message).slice(0, 70)); }
   return await v254Orig(chatId, text, mode, extra, modelName);
 };
+
+// ===== v255: تفكير أقوى — الهدف والقيود وأي خيار يخدمهم، والرد ملزم بالاستنتاج =====
+console.log('[app] build: v255-think2');
+const v255Orig = askGemini;
+askGemini = async function (chatId, text, mode, extra, modelName) {
+  try {
+    const s = String(text || '');
+    if (v254NeedsThink(s)) {
+      const math = v254Math(s);
+      const ask = 'السؤال: ' + s + '\n' +
+        'جاوب في ٤ سطور بالظبط:\n' +
+        '١) الهدف الحقيقي اللي بيسأل عنه إيه؟\n' +
+        '٢) إيه القيود في السؤال اللي بتغيّر الجواب؟ (حاجة لازم تتنقل أو تتعمل، وقت، تكلفة، شرط)\n' +
+        '٣) أي خيار من الخيارات بيخدم الهدف والقيود؟ وليه الخيار التاني غلط؟\n' +
+        '٤) الاستنتاج: جملة واحدة فيها الجواب الصح.\n' +
+        'متحكمش على كلمة واحدة في السؤال — احكم على الموقف كله.';
+      const think = await v255Orig(chatId, ask, mode, 'إنت محلل منطقي دقيق. ممنوع أي رد للمستخدم، ٤ سطور بس بالشكل المطلوب. لو في شرط في السؤال بيقلب المعنى، اتبعه.');
+      if (think && think.length > 20) {
+        let ctx = (extra || '') + '\n\nتحليل داخلي للسؤال (متظهرش للمستخدم):\n' + String(think).slice(0, 800) +
+          '\n\nقاعدة ملزمة: ردك لازم يوافق «الاستنتاج» اللي فوق. لو الرد اللي هتكتبه يعارضه، غيّره قبل ما تكتب. متخالفش التحليل.';
+        if (math.length) ctx += '\nحساب محسوب في الكود (استخدمه زي ما هو): ' + math.join(' | ');
+        console.log('[v255] think injected chat=' + chatId + ' math=' + math.length);
+        return await v255Orig(chatId, text, mode, ctx, modelName);
+      }
+    }
+  } catch (e) { console.log('[v255] think failed: ' + String(e.message).slice(0, 70)); }
+  return await v255Orig(chatId, text, mode, extra, modelName);
+};
