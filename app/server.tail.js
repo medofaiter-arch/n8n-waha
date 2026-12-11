@@ -2625,7 +2625,7 @@ const server = http.createServer(async (req, res) => {
       } catch (e) { out.lastError = e.message; }
       out.messageId = String(msgId || '');
       const cands = [
-        { u: '/api/reaction', b: { session: SESSION, messageId: out.messageId, reaction: emoji } },
+        { u: '/api/reaction', m: 'PUT', b: { session: SESSION, messageId: out.messageId, reaction: emoji } },
         { u: '/api/' + SESSION + '/reaction', b: { session: SESSION, messageId: out.messageId, reaction: emoji } },
         { u: '/api/sendReaction', b: { session: SESSION, messageId: out.messageId, reaction: emoji } },
         { u: '/api/' + SESSION + '/messages/' + encodeURIComponent(out.messageId) + '/reaction', b: { session: SESSION, reaction: emoji } },
@@ -2633,7 +2633,7 @@ const server = http.createServer(async (req, res) => {
       ];
       for (const c of cands) {
         try {
-          const r = await fetch(WAHA + c.u, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY }, body: JSON.stringify(c.b) });
+          const r = await fetch(WAHA + c.u, { method: c.m || 'POST', headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY }, body: JSON.stringify(c.b) });
           const t = (await r.text()).slice(0, 260);
           out.attempts.push({ u: c.u, status: r.status, body: t });
           if (r.ok) { out.ok = c.u; break; }
