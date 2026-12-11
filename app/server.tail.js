@@ -6784,3 +6784,35 @@ setInterval(async () => {
   } catch (e) { console.log('[v275] tick failed: ' + String(e.message || '').slice(0, 50)); }
 }, 5 * 60 * 1000).unref();
 console.log('[v275] log + daily summary armed');
+
+// ===== v276: الرد المحايد للحساس بس — مش لكل رسالة =====
+console.log('[app] build: v276-neutral');
+const v276Build = 'v276-neutral';
+const V276_SENSITIVE_IN = /(دين|ربنا|صلاة|صوم|فتوى|سياسة|انتخابات|رئيس|حكومة|جيش|مرض|دكتور|علاج|دوا|سرطان|عمليت|طلاق|خناقة|بيشتم|ظلم|مشكلة مع حد|حياة حد)/;
+const V276_MONEY = /(سعر|أسعار|اسعار|بكام|تمن|فلوس|جنيه|دولار|دفع|تحويل|قرض|سلف|قسط)/;
+const V276_COMMIT_OUT = /(هعمل|هجيب|هجيلك|هروح|هكلم|هبعت|هحول|هساعد|أوعدك|اوعدك|وعد|اتفقنا|متفقين|أكيد ه|اكيد ه|\d{3,}\s*(?:جنيه|دولار|ريال))/;
+const v276ReplyBase = onChatReply;
+onChatReply = async function (chatId, q, group, extraCtx) {
+  const ans = await v276ReplyBase(chatId, q, group, extraCtx);
+  if (OWN_IDS.has(String(chatId))) return ans;
+  const out = String(ans || '').trim();
+  if (!out) return out;
+  if (V276_SENSITIVE_IN.test(String(q || ''))) {
+    console.log('[v276] sensitive incoming -> neutral chat=' + chatId);
+    return 'الكلام ده محتاج محمد يرد عليه بنفسه — هوصلّهلوه.';
+  }
+  if (V276_MONEY.test(String(q || '')) && V276_MONEY.test(out)) {
+    console.log('[v276] price in reply -> review chat=' + chatId);
+    await audit(chatId, String(q || '').slice(0, 150), 'needs_review', 'رد فيه سعر/فلوس: ' + out.slice(0, 120)).catch(() => {});
+    try { await send(selfChatId(), '⚠️ رد فيه سعر/فلوس في شات ' + (await personLine(chatId, '')).line + ':\n«' + String(q || '').slice(0, 150) + '»\nالرد اللي كان هيتوه:\n«' + out.slice(0, 250) + '»'); } catch (e) {}
+    return 'مش هقدر أتكلم في الأسعار — محمد هو اللي يرد على ده.';
+  }
+  if (V276_COMMIT_OUT.test(out)) {
+    console.log('[v276] commitment in reply -> review chat=' + chatId);
+    await audit(chatId, String(q || '').slice(0, 150), 'needs_review', 'رد فيه التزام: ' + out.slice(0, 120)).catch(() => {});
+    try { await send(selfChatId(), '⚠️ رد فيه التزام في شات ' + (await personLine(chatId, '')).line + ':\n«' + String(q || '').slice(0, 150) + '»\nالرد اللي كان هيتوه:\n«' + out.slice(0, 250) + '»'); } catch (e) {}
+    return 'هوصل الكلام لمحمد وهو يرد عليك.';
+  }
+  return out;
+};
+console.log('[v276] neutral only for sensitive/money/commitment');
