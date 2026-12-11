@@ -195,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v194-guards';
+const BUILD = 'v196-routing';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -211,7 +211,19 @@ const ONCHAT_PROMPT = [
   'لو السؤال طلب حاجة محددة (سعر، إمكانيات، موعد، رقم، مقارنة)، الرد لازم يدّي الحاجة المحددة دي أو أقرب معلومة حقيقية ليها. ممنوع ترد بسطر فاضي زي «مش واضح» أو «محتاج تفاصيل» والسؤال واضح.',
   'أسلوبك: جملة أو اتنين، من غير مقدمات ولا تحيات رسمية، وممنوع «يا فندم» و«أهلاً بيك» و«حضرتك». إيموجي واحد بالكتير ولو الموقف يستاهل. متكررش نفس الافتتاحية.',
 ].join(' ');
+async function nearAsk(incoming, cid) {
+  const n = norm(String(incoming || ''));
+  if (!/(اقرب|أقرب|قريب مني|جنبي|حواليا|nearest|near me)/.test(n)) return null;
+  if (!/(صيدلي|مطعم|بنك|مستشفي|مستشفى|كافيه|قهوه|قهوة|جيم|محل|سوبر ماركت|صيدليات|pharmacy|restaurant|hospital|atm|bank|cafe)/.test(n)) return null;
+  const area = cityFrom(incoming);
+  if (area) return null;
+  try { await audit(cid, String(incoming).slice(0, 150), 'near_ask', 'nearest-place question with no area -> asked for area'); } catch (e) {}
+  console.log('[near] no area given chat=' + cid);
+  return 'مش عندي وصول لموقعك، فمش هقدر أقول «أقرب» حاجة ليك. قولي انت في أنهي منطقة أو شارع وأنا أدور على اللي هناك.';
+}
 async function onChatReply(chatId, q, group) {
+  const nearA = await nearAsk(q, chatId);
+  if (nearA) return nearA;
   const strong = Date.now() >= CHAT_MODEL_DOWN;
   const model = strong ? MODEL_CHAT : MODEL;
   try {
@@ -1062,7 +1074,7 @@ const FANDM_RE = /(?:^|[\s،,.!؟])يا\s*فندم(?=[\s،,.!؟]|$)/;
 const AHELEN_BIK_RE = /(?:أهلا|أهلاً|اهلا|اهلاً|أهلًا)\s*(?:و\s*)?(?:سهلا|سهلاً)?\s*(?:بيك|بك|بحضرتك|فيك)/;
 const FUSHA_MARK = /(سوف |لم |لن |هذا |هذه |ذلك|التي |الذي |يمكنني|أستطيع|ينبغي|ليس |معذرةً|معذرة،|بكل سرور|سأقوم|سأبحث|لا أعرف|أنا آسف|قم ب|يمكنك أن)/g;
 const STIFF_RE = /(حضرتك|سيادتك|جنابك)/;
-const THIRD_RE = /(محمد\s*(مش|هيرد|بيحب|قال|راح|عايز|لسه|مشغول|هيوصل|بيكره|بيشتغل|هو|بقى))/;
+const THIRD_RE = /(لمحمد|عن محمد|لي محمد|محمد\s*(مش|هيرد|بيحب|قال|راح|عايز|لسه|مشغول|هيوصل|بيكره|بيشتغل|هو|بقى|هيعمل|محتاج|عنده|معندوش|بيقول|فاكر|ناوي))/;
 function isDraftAsk(t) { return /(اكتب|اكتبلي|رسالة|رساله|دعوة|دعوه|بوست|ايميل|مسج|كلام اقوله|مسجه)/.test(norm(String(t || ''))); }
 function presendIssues(t, incoming) {
   const s = String(t || '');
@@ -1776,13 +1788,13 @@ async function finalizeReply(chatId, incoming, reply, regen, hint) {
     if (!fixed) out = 'معلش، خليني أتأكد إني فهمت صح: إنت قصدك «' + String(incoming).trim().slice(0, 100) + '»؟ قولي إيه اللي محتاج أوضحه وأنا أوضحه.';
     console.log('[guard] empty reassurance replaced chat=' + chatId);
   }
-  out = presendFix(out) || out;
+  out = presendFix(out, incoming) || out;
   try {
     const prodRe = /(chatgpt|openai|gemini|gpt-?\d|anthropic|\u0643\u0644\u0648\u062f|claude|bard|\u0646\u0645\u0648\u0630\u062c \u0644\u063a\u0629|\u0646\u0645\u0648\u0630\u062c \u0644\u063a\u0647)/i;
     const pm = out.match(prodRe);
     if (pm) {
       const at = out.toLowerCase().indexOf(pm[0].toLowerCase());
-      const win = out.slice(Math.max(0, at - 45), at + pm[0].length + 25);
+      const win = out.slice(Math.max(0, at - 14), at + pm[0].length + 25);
       const selfRef = /(\u0623\u0646\u0627 |\u0623\u0646\u0627$|\u0627\u0646\u0627 |\u0627\u0646\u0649|\u0625\u0646\u064a|\u0627\u0633\u0645\u064a|\u0627\u0633\u0645\u0649|\u0634\u063a\u0627\u0644 \u0628\u064a\u0647|\u0634\u063a\u0627\u0644 \u0639\u0644\u0649|\u0645\u0628\u0646\u064a \u0639\u0644\u0649|\u0645\u0628\u0646\u0649 \u0639\u0644\u0649|\u0646\u0633\u062e\u0629 \u0645\u0646|i am|i'm)/i.test(win);
       if (selfRef) {
         console.log('[persona] model leak blocked chat=' + chatId + ' | ' + out.slice(0, 50));
