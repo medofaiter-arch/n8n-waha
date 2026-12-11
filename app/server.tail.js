@@ -6568,27 +6568,23 @@ rejoinSplitWords = function (out, incoming) {
   return s;
 };
 
-// ===== v271: إصلاح الكلمات المتكسرة اللي الكلمة بتاعتها مش في سؤال المستخدم =====
-console.log('[app] build: v271-words');
-const v271Build = 'v271-words';
-const v271RejoinBase = rejoinSplitWords;
-const V271_STOP = new Set(['ده','دي','دا','دى','إن','أن','ان','او','أو','ايه','إيه','آه','اه','به','له','لي','لك','في','من','ما','لا','هل','لو','عن','مع','كل','هو','هي','زي','بس','يا','على','علي','الى','إلى','إلا','الا','كى','كي','قد','ثم','بل','ولا','كان','شي','حد']);
-function v271Rejoin(t) {
+// ===== v271c: نسخة آمنة من إصلاح الكلمات المتكسرة (من غير تكرار تعریف) =====
+console.log('[app] build: v271c-words');
+const v271cRejoinBase = (typeof v271RejoinBase === 'function') ? v271RejoinBase : rejoinSplitWords;
+const V271C_STOP = new Set(['ده','دي','دا','دى','إن','أن','ان','او','أو','ايه','إيه','آه','اه','به','له','لي','لك','في','من','ما','لا','هل','لو','عن','مع','كل','هو','هي','زي','بس','يا','على','علي','الى','إلى','إلا','الا','كى','كي','قد','ثم','بل','ولا','كان','شي','حد']);
+function v271cRejoin(t) {
   return String(t || '').replace(/([\u0621-\u064A]{3,})\s([\u0621-\u064A]{1,2})(?=[\s،,.!؟:؛)"']|$)/g, (m, a, b) => {
-    if (V271_STOP.has(b)) return m;
+    if (V271C_STOP.has(b)) return m;
     if (b === 'ب' || b === 'ل') return m;
-    // قطعة حرف واحد = مش كلمة
-    if (b.length === 1) { console.log('[v271] rejoin1: ' + a + ' ' + b); return a + b; }
-    // القطعة بتخلص بتاء مربوطة/هاء/ألف مقصورة = مش كلمة مستقلة
-    if (/[ةهى]$/.test(b)) { console.log('[v271] rejoin2: ' + a + ' ' + b); return a + b; }
-    // القطعة بتبدأ بهمزة = غالبًا بداية كلمة مقطوعة
-    if (/^[ءآأإؤئ]/.test(b)) { console.log('[v271] rejoin3: ' + a + ' ' + b); return a + b; }
+    if (b.length === 1) { console.log('[v271c] rejoin1: ' + a + ' ' + b); return a + b; }
+    if (/[ةهى]$/.test(b)) { console.log('[v271c] rejoin2: ' + a + ' ' + b); return a + b; }
+    if (/^[ءآأإؤئ]/.test(b)) { console.log('[v271c] rejoin3: ' + a + ' ' + b); return a + b; }
     return m;
   });
 }
 rejoinSplitWords = function (out, incoming) {
   let s = out;
-  try { s = v271RejoinBase(out, incoming); } catch (e) { console.log('[v271] base rejoin failed: ' + String(e.message || '').slice(0, 40)); }
-  try { s = v271Rejoin(s); } catch (e) { console.log('[v271] rejoin failed: ' + String(e.message || '').slice(0, 40)); }
+  try { s = v271cRejoinBase(out, incoming); } catch (e) { console.log('[v271c] base rejoin failed'); }
+  try { s = v271cRejoin(s); } catch (e) { console.log('[v271c] rejoin failed'); }
   return s;
 };
