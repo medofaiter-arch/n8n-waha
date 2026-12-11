@@ -50,7 +50,7 @@ rep("const V309_ID = 'أنا ليث، المساعد الآلي بتاع محم�
 PROBE = """
 // ===== probe: /admin/model-probe =====
 try {
-  server.on('request', async (req, res) => {
+  server.prependListener('request', async (req, res) => {
     try {
       if (!req.url || req.url.indexOf('/admin/model-probe') !== 0) return;
       const u = new URL(req.url, 'http://x');
