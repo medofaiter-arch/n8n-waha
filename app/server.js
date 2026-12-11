@@ -195,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v186-fast';
+const BUILD = 'v187-react';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -1099,10 +1099,11 @@ async function emojiFix(chatId, t) {
 }
 async function reactTo(chatId, messageId, reaction) {
   if (!messageId || !reaction) return false;
-  const urls = [WAHA + '/api/reaction', WAHA + '/api/sendReaction'];
-  for (const u of urls) {
+  const urls = [[WAHA + '/api/reaction', 'PUT'], [WAHA + '/api/sendReaction', 'POST']];
+  for (const pair of urls) {
+    const u = pair[0];
     try {
-      const r = await fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY }, body: JSON.stringify({ session: SESSION, messageId: messageId, reaction: reaction }) });
+      const r = await fetch(u, { method: pair[1], headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY }, body: JSON.stringify({ session: SESSION, messageId: messageId, reaction: reaction }) });
       if (r.ok) { console.log('[react] ' + reaction + ' on ' + messageId + ' via ' + u); return true; }
       console.log('[react] failed ' + u + ' status=' + r.status);
     } catch (e) { console.log('[react] error ' + u + ' | ' + e.message); }
