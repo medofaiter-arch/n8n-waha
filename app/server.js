@@ -195,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v212-guardfix';
+const BUILD = 'v213-letters';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -1366,6 +1366,21 @@ function dedupeEmoji(t) {
   for (let i = 0; i < 4; i++) { const n = s.replace(re, '$1'); if (n === s) break; s = n; }
   return s;
 }
+function collapseTripledLetters(t) {
+  const src = String(t == null ? '' : t);
+  if (!src) return src;
+  const AR = /[\u0621-\u064A]/;
+  return src.split('\n').map((line) => {
+    if (/https?:\/\//i.test(line)) return line;
+    if (/المصادر|المصدر\s*:/.test(line)) return line;
+    if (/^\s*[\d\u0660-\u0669]/.test(line)) return line;
+    return line.split(/(\s+)/).map((tok) => {
+      if (!tok || !AR.test(tok)) return tok;
+      if (/https?:|www\.|\.com|\.net|\.org|@/i.test(tok)) return tok;
+      return tok.replace(/([\u0621-\u064A])\1{2,}(?=[\u0621-\u064A])/g, '$1');
+    }).join('');
+  }).join('\n');
+}
 async function send(chatId, text, opts) {
   // حرس الحدود: مفيش رسالة فاضية تخرج. أي نص فاضي أو مسافات بس بيتبدل بسطر واحد ثابت.
   let isGuardMsg = false;
@@ -1397,6 +1412,7 @@ async function send(chatId, text, opts) {
   if (guardSend) console.log('[rate] cap bypassed for guard message chat=' + chatId);
   if (!guardSend && !conversational && !(await rateOk(chatId))) { await recordOutbox(chatId, text, true, 'rate cap'); await audit(chatId, text, 'blocked', 'rate cap'); return false; }
   if (!guardSend && conversational && !fastCapOk()) { await recordOutbox(chatId, text, true, 'runaway cap'); await audit(chatId, text, 'blocked', 'runaway cap: 240 conversational sends in one hour'); return false; }
+  try { const fixedL = collapseTripledLetters(text); if (fixedL !== text) { console.log('[letters] collapsed a tripled letter chat=' + chatId); text = fixedL; } } catch (e) {}
   text = await emojiFix(chatId, text);
   if (S2.prefix_on === '1' && S2.prefix_text && !String(text).startsWith(S2.prefix_text)) text = S2.prefix_text + '\n' + text;
   if (!(opts && opts.fast)) {
