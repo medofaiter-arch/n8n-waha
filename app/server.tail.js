@@ -8060,3 +8060,34 @@ try {
   });
   console.log('[v312] waha-raw v2 armed');
 } catch (e) { console.log('[v312] failed: ' + String((e && e.message) || e)); }
+// ===== v313: بروكسي WAHA من غير ما نلمس مستمعي السيرفر =====
+console.log('[app] build: v313-waharaw3');
+const v313Build = 'v313-waharaw3';
+try {
+  server.on('request', async (req, res) => {
+    try {
+      if (!req.url || req.url.indexOf('/admin/waha-raw') !== 0) return;
+      const u = new URL(req.url, 'http://x');
+      if (u.pathname !== '/admin/waha-raw') return;
+      const tok = String(process.env.ADMIN_TOKEN || '');
+      const auth = String(req.headers.authorization || '');
+      if (tok && auth !== 'Bearer ' + tok) { res.writeHead(404); return res.end('not found'); }
+      const p = String(u.searchParams.get('path') || '');
+      if (!p.startsWith('/api/')) { res.writeHead(400); return res.end('bad path'); }
+      const meth = String(u.searchParams.get('method') || 'GET').toUpperCase();
+      let out = null;
+      try {
+        const r = await fetch(WAHA + p, { method: meth, headers: { 'X-Api-Key': WAHA_KEY } });
+        const t = await r.text();
+        out = { path: p, status: r.status, body: t.slice(0, 20000) };
+        console.log('[v313] waha-raw ' + meth + ' ' + p + ' -> ' + r.status);
+      } catch (e) {
+        out = { path: p, error: String((e && e.message) || e) };
+        console.log('[v313] waha-raw FAILED ' + p + ': ' + String((e && e.message) || e));
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify(out));
+    } catch (e) { console.log('[v313] proxy error: ' + String((e && e.message) || e)); try { res.end(); } catch (x) {} }
+  });
+  console.log('[v313] waha-raw listener armed (non-invasive)');
+} catch (e) { console.log('[v313] failed: ' + String((e && e.message) || e)); }
