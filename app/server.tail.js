@@ -4809,3 +4809,34 @@ v239Feed = async function (f, keys) {
     return hit;
   } catch (e) { return []; }
 };
+
+// ===== v246: كاتب التقرير بيكلم جيميني مباشرة (من غير بيرسونا الشات القصيرة) =====
+console.log('[app] build: v246-writer-direct');
+async function v246Gemini(prompt, sys, maxTok) {
+  if (!GEMINI_KEY) return '';
+  try {
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: sys }] },
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0.5, maxOutputTokens: maxTok || 3000 }
+      })
+    });
+    if (!r.ok) { console.log('[v246] gemini http ' + r.status); return ''; }
+    const j = await r.json();
+    const parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
+    return parts.map((p) => p.text || '').join('').trim();
+  } catch (e) { console.log('[v246] gemini failed: ' + String(e.message).slice(0, 60)); return ''; }
+}
+v241Ask = async function (prompt) {
+  let t = await v246Gemini(prompt, V241_SYS, 3000);
+  if (t && t.length > 500) return String(t).replace(/\*\*/g, '').trim();
+  for (let i = 0; i < 2; i++) {
+    try { t = await askGroq(prompt, V241_SYS); } catch (e) { console.log('[v246] groq failed: ' + String(e.message).slice(0, 50)); }
+    if (t && t.length > 500) return String(t).replace(/\*\*/g, '').trim();
+    await new Promise((r) => setTimeout(r, 4000));
+  }
+  return String(t || '').replace(/\*\*/g, '').trim();
+};
