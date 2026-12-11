@@ -274,7 +274,12 @@ async function weatherReply(text, cid) {
   let out = 'الطقس في ' + cityAr(c) + ' دلوقتي: ' + Math.round(cur.temperature_2m) + '° (محسوسة ' + Math.round(cur.apparent_temperature) + '°).\nالنهارده من ' + Math.round(day.temperature_2m_min[0]) + '° لـ ' + Math.round(day.temperature_2m_max[0]) + '°، احتمال المطر ' + (day.precipitation_probability_max[0] == null ? '—' : day.precipitation_probability_max[0] + '%') + '، الرياح ' + Math.round(cur.wind_speed_10m) + ' كم/س.';
   if (threeDay) {
     out += '\nالتوقعات:';
-    for (let i = 1; i <= 3; i++) { const dt = String(day.time[i] || '').split('-'); out += '\n' + (dt.length === 3 ? (dt[2] + '/' + dt[1]) : day.time[i]) + ': ' + Math.round(day.temperature_2m_min[i]) + '° – ' + Math.round(day.temperature_2m_max[i]) + '°، مطر ' + (day.precipitation_probability_max[i] == null ? '—' : day.precipitation_probability_max[i] + '%'); }
+    for (let i = 1; i <= 3; i++) {
+      // v216: المصدر البديل بيرجّع أقل من ٤ أيام — مفيش «NaN°» تطلع لمحمد
+      if (day.time[i] == null || day.temperature_2m_min[i] == null || day.temperature_2m_max[i] == null) continue;
+      const dt = String(day.time[i] || '').split('-');
+      out += '\n' + (dt.length === 3 ? (dt[2] + '/' + dt[1]) : day.time[i]) + ': ' + Math.round(day.temperature_2m_min[i]) + '° – ' + Math.round(day.temperature_2m_max[i]) + '°، مطر ' + (day.precipitation_probability_max[i] == null ? '—' : day.precipitation_probability_max[i] + '%');
+    }
   }
   try { noteLive(cid, String(text)); } catch (e) {}
   await audit(cid, String(text).slice(0, 200), 'weather', wx.label + ' ' + c.en);
