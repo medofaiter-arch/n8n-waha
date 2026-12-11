@@ -1121,7 +1121,7 @@ async function onChatSearchAnswer(chatId, q) {
   }
   try { ans = stripRefs(ans); } catch (e) {}
   try { ans = String(ans).replace(/\*\*/g, '').split('\n').filter((l) => !/^\s*\|/.test(l) && !/^\s*المصدر\s*[:：]/.test(l)).join('\n').replace(/\n{3,}/g, '\n\n').trim(); } catch (e) {}
-  try { ans = await presendPass(chatId, q, ans, async () => ans, { fromSearch: true }); } catch (e) { console.log('[onchat-search] presend skipped: ' + e.message); }
+  try { ans = await presendPass(chatId, q, ans, async () => ans, { fromSearch: true, srcText: ctx }); } catch (e) { console.log('[onchat-search] presend skipped: ' + e.message); }
   await audit(chatId, String(q).slice(0, 120), 'search_reply', 'web search in an on-chat, ' + srcs.length + ' sources').catch(() => {});
   return modelEmpty ? ans : withSourcesLine(ans, lines);
 }
@@ -1175,6 +1175,16 @@ function followMerge(prev, q) {
   const b = String(q || '').trim().replace(/^(?:(?:طب|طيب|و)\s*)+/, ' ').replace(/\s+/g, ' ').trim();
   if (!a) return b;
   if (!b) return a;
+  // v221: «و بكره؟» بعد سؤال عن بكره معناها اليوم اللي بعده، مش نفس اليوم تاني
+  try {
+    const bn = norm(b).replace(/[^\u0600-\u06FFa-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const an = norm(a);
+    if (/^(?:بكره|بعده|بعدها|بعدين)$/.test(bn) && /بكره/.test(an) && !/بعد بكره/.test(an)) {
+      const shifted = a.replace(/بكره/, '').replace(/\s+/g, ' ').trim() + ' بعد بكره';
+      console.log('[follow] day shifted one forward | ' + shifted.slice(0, 60));
+      return shifted;
+    }
+  } catch (e) { console.log('[follow] shift failed: ' + e.message); }
   return (a + ' ' + b).replace(/\s+/g, ' ').trim();
 }
 const VAGUE_RE = /^(?:ابحث|ابحثلي|ابحث لي|دور|دورلي|دور لي|هات|هاتلي|جيب|جيبلي|بكام|بكم|كام|سعر|اسعار|عايز اعرف|قولي|قول|شوف|كمل|وبعدين|يعني|ايه ده|ايه دا|ايه)$/;
