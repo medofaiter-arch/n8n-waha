@@ -195,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v224-num';
+const BUILD = 'v225-weather';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -400,7 +400,7 @@ async function recordOutbox(chatId, text, blocked, reason) {
 const SET_DEF = {
   bot_name: 'ليث', prefix_on: '1', prefix_text: '*ليث:*',
   humor: '2', emoji: '2', reply_len: 'short', max_sources: '4', voice_mode: 'long',
-  human_delay: '1', typing: '1', delay_min: '2', delay_max: '25', delay_per_char: '0.03', rate_hour: '40', rate_day: '300', kill: '0',
+  human_delay: '1', typing: '1', delay_min: '2', delay_max: '10', delay_per_char: '0.03', rate_hour: '40', rate_day: '300', kill: '0',
   call_words: 'يا ليث,ليث,ليثه', call_only: '0', extra_block: '',
   feat_tilawa: '1', feat_adhkar: '1', feat_books: '1', feat_search: '1', feat_prices: '1', feat_news: '1', feat_images: '1', feat_ocr: '1',
   prayer_on: '0', prayer_method: '5', prayer_city: 'المنصورة', prayer_phrases: 'يلا يا {name} قوم صلي {prayer} 🕌|حان الآن وقت صلاة {prayer} يا {name} 🕌|{name}، {prayer} دخلت، قوم صلّي ربنا يبارك فيك 🤍',
