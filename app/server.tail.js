@@ -6840,3 +6840,52 @@ send = async function (chatId, text, opts) {
   return v277SendBase(chatId, text, opts);
 };
 console.log('[v277] stop-aware reporting armed');
+
+// ===== v278: متترميش إجابة + كاشف تقطيع بدليل + fallback حقيقي =====
+console.log('[app] build: v278-keepanswer');
+const v278Build = 'v278-keepanswer';
+const V278_COMMON = new Set(['من','في','ما','لا','هل','او','أو','ان','أن','إن','ال','عن','مع','كل','هو','هي','لي','لك','له','بس','ده','دي','دا','لو','ثم','قد','بل','يا','به','كما','حتى','اذا','إذا','اي','أي','ايه','إيه','على','علي','الى','إلى','هنا','ولا','كان','لم','لن','كي','هيا','إلا','الا','يد','دم','فم','اب','أب','اخ','أخ','ام','أم','بو','شي','بي','حق','جد','عم','خال','روح','يوم','سنة','شهر','بيت','باب','شمس','قمر','نار','ميه','مية','الله','ربنا','بجد','خلاص','تمام','طبعا','طبعاً','اكيد','أكيد','ماشي','اوك','أوك','ok']);
+function v278Truncated(t) {
+  const s = String(t || '').replace(/\s+$/g, '');
+  if (s.length <= 60) return false;
+  const ch = s.slice(-1);
+  if ('.!؟?:…"»)]'.indexOf(ch) >= 0) return false;
+  const cp = ch.codePointAt(0);
+  if (cp > 0x1F000 || (cp >= 0x2600 && cp <= 0x27BF) || cp === 0x200D || cp === 0xFE0F) return false;
+  if (/[0-9٠-٩]/.test(ch)) return false;
+  const last = (s.match(/([^\s]+)$/) || [])[1] || '';
+  const incomplete = (last.length <= 3 && !V278_COMMON.has(last)) || /^(ال|و|ب|ل|ف|ك|ال)$/.test(last) || /(و|ال)$/.test(last);
+  return incomplete;
+}
+askGemini = async function (chatId, text, mode, extra, modelName) {
+  let ans = await v273AskBase(chatId, text, mode, extra, modelName);
+  if (!ans) {
+    console.log('[v278] empty answer, trying groq');
+    try { const g = await askGroq(String(text || ''), String(extra || '')); if (g && String(g).trim()) { console.log('[v278] answered by groq'); return String(g).trim(); } } catch (e) { console.log('[v278] groq failed: ' + String(e.message || '').slice(0, 40)); }
+    try { const g2 = await v249Groq(String(text || ''), String(extra || '')); if (g2 && String(g2).trim()) { console.log('[v278] answered by groq2'); return String(g2).trim(); } } catch (e) {}
+    return ans;
+  }
+  if (!OWN_IDS.has(String(chatId))) return ans;
+  if (!v278Truncated(ans)) return ans;
+  console.log('[v278] truncated by evidence, trying one rewrite');
+  try {
+    const again = await geminiText('إنت مساعد مصري. اكتب الرد كامل ومختصر من غير ما تقطع جملة.', 'السؤال: ' + String(text || '').slice(0, 800) + '\nالرد اللي اتقطع: ' + String(ans).slice(0, 600) + '\nاكتب الرد كامل في حدود ٣ جمل.', 1000);
+    const o = String(again || '').trim();
+    if (o && o.length >= 20) { console.log('[v278] rewrite used'); return o; }
+  } catch (e) { console.log('[v278] rewrite failed: ' + String(e.message || '').slice(0, 40)); }
+  const cut = v273LastFull(ans);
+  if (cut && cut.length >= 40) { console.log('[v278] kept the answer, trimmed to last full sentence'); return cut; }
+  console.log('[v278] keeping the answer as-is (never throwing it away)');
+  return ans;
+};
+const v278SendBase = send;
+send = async function (chatId, text, opts) {
+  const t = String(text == null ? '' : text);
+  if (v278Truncated(t)) {
+    const cut = v273LastFull(t);
+    if (cut && cut.length >= 40) { console.log('[v278] send: trimmed to last full sentence'); return v278SendBase(chatId, cut, opts); }
+    console.log('[v278] send: truncated but nothing better to send, sending as-is');
+  }
+  return v278SendBase(chatId, t, opts);
+};
+console.log('[v278] keep-answer + evidence detector + groq fallback armed');
