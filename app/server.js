@@ -195,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v211-guards';
+const BUILD = 'v212-guardfix';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -1222,11 +1222,11 @@ async function rewriteEgyptian(text, incoming, issues) {
   try { const q = await askGroq(user, sys); if (q && q.trim()) return q.trim(); } catch (e) { console.log('[regen-ar] groq failed: ' + e.message); }
   return '';
 }
-async function presendPass(chatId, incoming, text, regen) {
+async function presendPass(chatId, incoming, text, regen, opts) {
   let out = String(text == null ? '' : text);
   // v211: سؤال أخبار من غير أي مصدر في الرد — ممنوع رد يطمّن من غير مصدر
   try {
-    if (isNewsAsk(incoming) && !replyHasSource(out) && !/مش لاقي مصادر/.test(out)) {
+    if (!(opts && opts.fromSearch) && isNewsAsk(incoming) && !replyHasSource(out) && !/مش لاقي مصادر/.test(out)) {
       console.log('[news] blocked a no-source news reply chat=' + chatId + ' | ' + String(out).slice(0, 50));
       return 'مش لاقي مصادر أخبار أتأكد منها دلوقتي، ومش هقولك حاجة من دماغي. جرّب تسألني تاني بعد شوية.';
     }
@@ -1270,19 +1270,22 @@ function isNewsAsk(t) {
   if (!NEWS_WORD_RE.test(n)) return false;
   return n.split(' ').filter(Boolean).length >= 2;
 }
-const SELF3_RE = /((?:^|[\s،.])هو(?=[\s،.])|عنه|منه|حياته|شغله|فراغه|عنده|دنيته|حاله|بيحبهم)/;
-const HEDGE_RE = /(مش متأكد|مش عارف|معرفش|مش متابع|مش عندي)/;
-const HEDGE_CLAIM_RE = /(بس\s+(?:انت|هو|هي)(?=\s|$)|بس\s+عادة|بس\s+دايمًا|بس\s+دائما)/;
+const SELF3_RE = /((?:^|[\s،.])هو(?=[\s،.])|(?:^|[\s،.])إنه(?=[\s،.])|عنه|منه|حياته|شغله|فراغه|عنده|دنيته|حاله|بيحبهم|أموره|اموره)/;
+const HEDGE_RE = /(مش متأكد|مش عارف|معرفش|مش متابع|مش عندي|مش هقدر أقول|مش هينفع أقول|مش هقدر اقول|مش من حقي أقول)/;
+const HEDGE_CLAIM_RE = /(بس\s+(?:انت|هو|هي)(?=\s|$)|بس\s+عادة|بس\s+دايمًا|بس\s+دائما|بس\s+كل|بس\s+اللي)/;
 function personaClean(out, incoming, ownerChat) {
   let s = String(out || '');
   if (!ownerChat || isDraftAsk(incoming)) return s;
   if (SELF3_RE.test(s)) {
     const before = s;
+    const W = (w) => new RegExp(w + '(?=[\\s،.!؟:؛]|$)', 'g');
     s = s.replace(/(^|[\s،.])هو(?=[\s،.])/g, '$1انت')
-      .replace(/عنه/g, 'عنك').replace(/منه/g, 'منك')
-      .replace(/حياته/g, 'حياتك').replace(/شغله/g, 'شغلك').replace(/فراغه/g, 'فراغك')
-      .replace(/عنده/g, 'عندك').replace(/دنيته/g, 'دنيتك').replace(/حاله/g, 'حالك')
-      .replace(/بيحبهم/g, 'بيحبوك');
+      .replace(/(^|[\s،.])إنه(?=[\s،.])/g, '$1إنك')
+      .replace(/(^|[\s،.])انه(?=[\s،.])/g, '$1انك')
+      .replace(W('عنه'), 'عنك').replace(W('منه'), 'منك')
+      .replace(W('حياته'), 'حياتك').replace(W('شغله'), 'شغلك').replace(W('فراغه'), 'فراغك')
+      .replace(W('عنده'), 'عندك').replace(W('دنيته'), 'دنيتك').replace(W('حاله'), 'حالك')
+      .replace(W('بيحبهم'), 'بيحبوك').replace(W('أموره'), 'أمورك').replace(W('اموره'), 'امورك');
     if (s !== before) console.log('[persona] third person about him -> second person');
   }
   if (HEDGE_RE.test(s) && HEDGE_CLAIM_RE.test(s)) {
@@ -2854,7 +2857,10 @@ async function handlePending(chatId, job) {
 
 async function cmdSay(chatId, text, opts) {
   const ok = await send(chatId, text, opts);
-  await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [chatId, ok ? 'assistant' : 'sim', text]).catch(() => {});
+  // v212: مسودة رسالة لحد مش كلام ليث، فمش بتدخل ذاكرة المحادثة (role=stale مستبعد من التاريخ)
+  let role = ok ? 'assistant' : 'sim';
+  try { const lt = lastTurn(chatId, 5 * 60 * 1000); if (lt && lt.q && isDraftAsk(lt.q)) { role = 'stale'; console.log('[draft] reply kept out of chat memory chat=' + chatId); } } catch (e) {}
+  await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [chatId, role, text]).catch(() => {});
   console.log('[self] reply: ' + String(text).slice(0, 120).replace(/\n/g, ' | '));
 }
 
