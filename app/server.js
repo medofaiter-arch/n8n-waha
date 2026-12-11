@@ -195,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v199-selfremind';
+const BUILD = 'v200-unified';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -2286,13 +2286,10 @@ async function run(chatId) {
     }
     const idAns = identityReply(text);
     if (idAns) { console.log('[identity] answered directly chat=' + chatId); await audit(chatId, String(text).slice(0, 120), 'identity', 'identity question answered directly'); await send(chatId, idAns); return; }
-    const sRules = await styleRules(chatId);
-    const sHint = stylePrompt(sRules);
-    reply = stripOwnerIntro(polishEmoji(await askGemini(chatId, text, 'owner', sHint), text));
-    reply = await finalizeReply(chatId, text, reply, async () => stripOwnerIntro(polishEmoji(await askGemini(chatId, text, 'owner', sHint), text)));
-    // ممنوع أي تعريف بنفسه في شات صاحبه
-    reply = String(reply).split('\n').filter((l) => !/المساعد الشخصي لمحمد|أنا ليث|انا ليث|المساعد الآلي/.test(l)).join('\n').trim();
-    if (!reply) reply = 'الرد المفتوح متوقف مؤقتًا. تقدر تسألني عن سعر مباشر، مواقيت الصلاة، الطقس، أو بحث بمصادر.';
+    // v200: نفس قرار الرد بتاع أي شات — مكان واحد للبحث والسعر والتوضيح والجاردات
+    reply = await ownerAnswer(chatId, text);
+    reply = stripOwnerIntro(reply);
+    if (!reply) reply = EMPTY_FALLBACK;
   }
   else {
     reply = await pickCannedReply(text);
