@@ -186,7 +186,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v173-query';
+const BUILD = 'v174-groq';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -211,7 +211,9 @@ async function onChatReply(chatId, q, group) {
     console.log('[chat] ' + model + ' failed: ' + e.message);
     if (strong) CHAT_MODEL_DOWN = Date.now() + 3600000;
   }
-  try { return await askGemini(chatId, q, 'auto', ONCHAT_PROMPT); } catch (e) { console.log('[chat] fallback failed: ' + e.message); return ''; }
+  try { const a2 = await askGemini(chatId, q, 'auto', ONCHAT_PROMPT); if (a2) return a2; } catch (e) { console.log('[chat] fallback failed: ' + e.message); }
+  try { const a3 = await askGroq(q, ONCHAT_PROMPT); if (a3) { console.log('[chat] answered by groq'); return a3; } } catch (e) { console.log('[chat] groq failed: ' + e.message); }
+  return '';
 }
 const MODEL_DOWN = 'معلش، في مشكلة عندي دلوقتي، هرد عليك حالًا.';
 let MODEL_DOWN_UNTIL = 0;
@@ -1934,6 +1936,20 @@ async function rulesList() {
   return r.rows.map((x) => x.rule);
 }
 const NAME_RULE = 'الاسم الأول بس: اكتب وقول «محمد». ممنوع تكتب أو تقول «محمد شريف إسماعيل» غير لو اللي بيكلمك سأل صراحة عن الاسم بالكامل.';
+const GROQ_KEY = process.env.GROQ_API_KEY || '';
+const GROQ_MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
+async function askGroq(userText, systemText) {
+  if (!GROQ_KEY) throw new Error('groq key not set');
+  const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + GROQ_KEY },
+    body: JSON.stringify({ model: GROQ_MODEL, messages: [{ role: 'system', content: String(systemText || 'إنت ليث، مساعد مصري، ردود قصيرة بالمصري.') }, { role: 'user', content: String(userText || '') }], max_tokens: 600, temperature: 0.6 }),
+  });
+  if (!r.ok) { const b = (await r.text()).slice(0, 160); throw new Error('groq http ' + r.status + ' ' + b); }
+  const j = await r.json();
+  const t = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+  return String(t || '').trim();
+}
 async function askGemini(chatId, text, mode, extra, modelName) {
   if (!GEMINI_KEY) return '';
   if (Date.now() < INJECT.model) { MODEL_DOWN_UNTIL = Date.now() + 60000; throw new Error('injected 429 (test)'); }
