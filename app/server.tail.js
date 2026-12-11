@@ -5551,3 +5551,33 @@ askGemini = async function (chatId, text, mode, extra, modelName) {
   } catch (e) { console.log('[v255] think failed: ' + String(e.message).slice(0, 70)); }
   return await v255Orig(chatId, text, mode, extra, modelName);
 };
+
+// ===== v256: التفكير الداخلي بنداء جيميني مباشر (من غير بيرسونا الشات القصيرة) + لوج للنص =====
+console.log('[app] build: v256-think3');
+const v256Orig = askGemini;
+askGemini = async function (chatId, text, mode, extra, modelName) {
+  try {
+    const s = String(text || '');
+    if (v254NeedsThink(s)) {
+      const math = v254Math(s);
+      const ask = 'السؤال: ' + s + '\n\n' +
+        'جاوب في ٤ سطور بالظبط:\n' +
+        '١) الهدف: هو رايح يعمل إيه بالظبط؟\n' +
+        '٢) القيود: إيه اللي لازم يكون معاه أو يتنقل عشان الهدف يتم؟ (الحاجة نفسها، وقت، تكلفة، شرط)\n' +
+        '٣) المقارنة: كل خيار من الخيارات — هل بيحقق الهدف والقيود؟ اذكر ليه الخيار التاني فاشل.\n' +
+        '٤) الاستنتاج: جملة واحدة = الجواب الصح.\n' +
+        'قاعدة: الجواب لازم يخلّي الهدف يتم. لو خيار بيمنع الهدف، فهو غلط حتى لو كان أسهل أو أقرب.';
+      let think = '';
+      try { think = await v246Gemini(ask, 'إنت محلل منطقي دقيق. ردك ٤ سطور بس بالشكل المطلوب، من غير أي كلام زيادة.', 700); } catch (e) { console.log('[v256] gemini think failed: ' + String(e.message).slice(0, 50)); }
+      if (!think || think.length < 20) { try { think = await v256Orig(chatId, ask, mode, 'إنت محلل منطقي. ٤ سطور بس.'); } catch (e) {} }
+      if (think && think.length > 20) {
+        console.log('[v256] think: ' + String(think).replace(/\s+/g, ' ').slice(0, 220));
+        let ctx = (extra || '') + '\n\nتحليل داخلي للسؤال (متظهرش للمستخدم):\n' + String(think).slice(0, 800) +
+          '\n\nقاعدة ملزمة: ردك لازم يوافق «الاستنتاج» اللي فوق. لو الرد اللي هتكتبه يعارضه، غيّره قبل ما تكتب.';
+        if (math.length) ctx += '\nحساب محسوب في الكود (استخدمه زي ما هو): ' + math.join(' | ');
+        return await v256Orig(chatId, text, mode, ctx, modelName);
+      }
+    }
+  } catch (e) { console.log('[v256] think failed: ' + String(e.message).slice(0, 70)); }
+  return await v256Orig(chatId, text, mode, extra, modelName);
+};
