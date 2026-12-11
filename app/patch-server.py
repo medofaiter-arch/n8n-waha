@@ -210,6 +210,13 @@ ROUTES = """
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ answered: out ? true : false, text: out.slice(0, 200), error: err, ms: Date.now() - t0, groq_configured: !!GROQ_KEY, openrouter_configured: !!OPENROUTER_KEY }));
     }
+    if (url.pathname === '/admin/keyless') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const q = String(url.searchParams.get('q') || '');
+      const out = await v338Keyless(q, 5);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ q, count: out.length, rows: out.map((x) => ({ url: x.url, title: x.title, via: x.via, chars: String(x.text || '').length, head: String(x.text || '').slice(0, 160) })) }));
+    }
     if (url.pathname === '/admin/sumtest') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const cid = String(url.searchParams.get('chat') || 'simA@test');
