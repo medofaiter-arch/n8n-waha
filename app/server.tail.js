@@ -2207,6 +2207,25 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(good ? 200 : 502, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ ok: good, chat: chat, status: st, chars: text.length, wa: wb.slice(0, 160) }));
     }
+    if (url.pathname === '/admin/decide') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const q = String(url.searchParams.get('q') || '');
+      const chat = String(url.searchParams.get('chat') || selfChatId());
+      const c = ctxGet(chat);
+      const vague = isVagueAsk(q);
+      const clar = !vague && !!c && isClarification(q);
+      const merged = clar ? applyClarification(c.subject, q) : q;
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ q: q, vague: vague, vague_reply: vague ? vagueAskReply(q) : null, ctx: c ? { subject: c.subject, model: c.model, market: c.market, age_s: Math.round((Date.now() - c.at) / 1000) } : null, clarification: clar, merged: merged, search: !vague && needsWebSearch(merged) }));
+    }
+    if (url.pathname === '/admin/ctxset') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const chat = String(url.searchParams.get('chat') || selfChatId());
+      const q = String(url.searchParams.get('q') || '');
+      ctxSet(chat, q);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ chat: chat, ctx: ctxGet(chat) }));
+    }
     if (url.pathname === '/admin/onchatsearch') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const q = String(url.searchParams.get('q') || '');
