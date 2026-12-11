@@ -96,16 +96,57 @@ function cityAr(c) { return CITY_AR[c.en] || c.ar || c.en; }
 function stripTashkeel(x) { return String(x || '').replace(/[\u064B-\u0652\u0670]/g, ''); }
 function cityFrom(text) {
   const n = norm(text);
+  const bare = (x) => String(x || '').replace(/^ال/, '');
   const m = n.match(/(?:في|ب|فى)\s+([\u0621-\u064A]{3,}(?:\s+[\u0621-\u064A]{3,})?)/);
   if (m && m[1]) {
     const cand = m[1].trim();
-    for (const k of Object.keys(CITY_EN)) if (cand.startsWith(k) || cand.includes(k)) return { ar: cand, en: CITY_EN[k] };
+    const cb = bare(cand);
+    for (const k of Object.keys(CITY_EN)) {
+      const kb = bare(k);
+      if (cand === k || cand.startsWith(k) || cand.includes(k) || cb === kb || cb.startsWith(kb) || cb.includes(kb)) return { ar: cand, en: CITY_EN[k], named: true };
+    }
+    // v208: اسم مكان اتقال ومش في القايمة — بنقولها صريح بدل ما نرد على المنصورة
+    return { ar: cand, en: null, named: true };
   }
-  return { ar: 'المنصورة', en: 'Mansoura' };
+  return { ar: 'المنصورة', en: 'Mansoura', named: false };
 }
 function looksLikePrayerQ(t) { const n = norm(t); const names = /(الفجر|الظهر|العصر|المغرب|العشاء)/.test(n); const intent = /(صلاه|مواعيد|مواقيت|وقت|امتي|امتي|اذان)/.test(n); return ((intent && names) || /(مواعيد الصلاه|مواقيت الصلاه|وقت الصلاه|الاذان)/.test(n)) && !/(صلاه.*(كم ركعه|ازاي))/.test(n); }
 function looksLikeHijriQ(t) { const n = norm(t); return /(هجري|هجريه|التاريخ الهجري|رمضان|عيد الفطر|عيد الاضحي|العيد|الشهر الهجري)/.test(n); }
 function looksLikeTodayQ(t) { const n = norm(t); return /(النهارده كام|كام النهارده|انهارده كام|تاريخ اليوم|يوم ايه|ايه اليوم|اليوم ايه|احنا في شهر|شهر ايه|الشهر كام|كام التاريخ|تاريخ النهارده)/.test(n); }
+const DATE_MONTHS = [['يناير',1],['فبراير',2],['مارس',3],['ابريل',4],['إبريل',4],['مايو',5],['يونيو',6],['يوليو',7],['اغسطس',8],['أغسطس',8],['سبتمبر',9],['اكتوبر',10],['أكتوبر',10],['نوفمبر',11],['ديسمبر',12]];
+// v208: تاريخ مكتوب صريح — بنحسبه، مش بنرد بتاريخ النهارده
+function explicitDateIn(t) {
+  const s = String(t || '');
+  let m = s.match(/(\d{1,2})\s*[\/\-]\s*(\d{1,2})\s*[\/\-]\s*(\d{4})/);
+  if (m) { const d = +m[1], mo = +m[2], y = +m[3]; if (d >= 1 && d <= 31 && mo >= 1 && mo <= 12) return { d: d, mo: mo, y: y }; }
+  const n = norm(s);
+  const ym = n.match(/(20\d{2})/);
+  if (!ym) return null;
+  for (const pair of DATE_MONTHS) {
+    const mm = n.match(new RegExp('(\\d{1,2})\\s*' + norm(pair[0])));
+    if (mm) { const d = +mm[1]; if (d >= 1 && d <= 31) return { d: d, mo: pair[1], y: +ym[1] }; }
+  }
+  return null;
+}
+async function explicitDateReply(text, cid) {
+  const x = explicitDateIn(text);
+  if (!x) return null;
+  const dt = new Date(Date.UTC(x.y, x.mo - 1, x.d));
+  if (dt.getUTCMonth() !== x.mo - 1 || dt.getUTCDate() !== x.d) return 'التاريخ ده مش موجود في التقويم. راجع اليوم والشهر.';
+  const weekday = new Intl.DateTimeFormat('ar-EG', { timeZone: 'UTC', weekday: 'long' }).format(dt);
+  const dmy = String(x.d).padStart(2, '0') + '-' + String(x.mo).padStart(2, '0') + '-' + x.y;
+  const j = await fetchJson('https://api.aladhan.com/v1/gToH?date=' + dmy, 10000);
+  const h = j && j.data && j.data.hijri;
+  let out = dmy + ' يوافق ' + weekday + '.';
+  if (h) out += '\nبالهجري: ' + h.day + ' ' + stripTashkeel(h.month && h.month.ar) + ' ' + h.year + ' هـ.';
+  await audit(cid, String(text).slice(0, 200), 'explicit-date', 'computed weekday ' + dmy).catch(() => {});
+  console.log('[date] explicit date answered ' + dmy + ' ' + weekday);
+  return out;
+}
+function priceishQ(t) {
+  const n = norm(t || '');
+  return /(سعر|بكام|بكم|اسعار|أسعار|دولار|يورو|ريال|جنيه|درهم|دينار|ذهب|فضه|فضة|بيتكوين|استرليني|price|cost)/.test(n);
+}
 async function todayReply(text, cid) {
   // تاريخ القاهرة النهارده من نفس مصدر الهجري
   const nowParts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date());
@@ -119,11 +160,12 @@ async function todayReply(text, cid) {
   const weekday = new Intl.DateTimeFormat('ar-EG', { timeZone: 'Africa/Cairo', weekday: 'long' }).format(new Date());
   const gMonthAr = new Intl.DateTimeFormat('ar-EG', { timeZone: 'Africa/Cairo', month: 'long' }).format(new Date());
   await audit(cid, String(text).slice(0, 200), 'today', 'aladhan gToH ' + dmy);
-  return 'النهارده ' + weekday + ' ' + Number(g.day) + ' ' + gMonthAr + ' ' + g.year + ' (' + dmy + ').\nبالهجري: ' + h.day + ' ' + stripTashkeel(h.month && h.month.ar) + ' ' + h.year + ' هـ — يعني يوم ' + h.day + ' في الشهر الهجري ويوم ' + Number(g.day) + ' في الشهر الميلادي.\nالمصدر: Aladhan (api.aladhan.com) — قراءة ' + now + ' بتوقيت القاهرة.';
+  return 'النهارده ' + weekday + ' ' + Number(g.day) + ' ' + gMonthAr + ' ' + g.year + ' (' + dmy + ').\nبالهجري: ' + h.day + ' ' + stripTashkeel(h.month && h.month.ar) + ' ' + h.year + ' هـ.\nالمصدر: Aladhan (api.aladhan.com) — قراءة ' + now + ' بتوقيت القاهرة.';
 }
 function looksLikeWeatherQ(t) { const n = norm(t); return /(طقس|الجو|حراره|درجه الحراره|مطر|امطار|رياح|weather)/.test(n); }
 async function prayerReply(text, cid) {
   const c = cityFrom(text);
+  if (!c.en) { console.log('[prayer] unknown place «' + c.ar + '»'); return 'مش عندي مواعيد صلاة لـ«' + c.ar + '». عندي مدن مصر: القاهرة، الإسكندرية، المنصورة، أسوان، الجيزة وغيرها. قولي اسم مدينة مصرية وأنا أجيبها.'; }
   const j = await fetchJson('https://api.aladhan.com/v1/timingsByCity?city=' + encodeURIComponent(c.en) + '&country=Egypt&method=5', 10000);
   const t = j && j.data && j.data.timings;
   if (!t) { console.log('[prayer] aladhan failed for ' + c.en); return 'مش لاقي بيانات الصلاة دلوقتي، جرّب تاني بعد شوية.'; }
@@ -173,12 +215,14 @@ async function hijriReply(text, cid) {
 }
 async function weatherReply(text, cid) {
   const c = cityFrom(text);
-  let latlon = CITY_COORDS[c.en];
+  let latlon = c.en ? CITY_COORDS[c.en] : null;
   if (!latlon) {
-    const g = await fetchJson('https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(c.en) + '&count=1&language=ar', 10000);
+    const g = await fetchJson('https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(c.en || c.ar) + '&count=1&language=ar', 10000);
     const r = g && g.results && g.results[0];
     if (r) latlon = [r.latitude, r.longitude];
   }
+  // v208: مكان متسمّى ومش لاقيينه — نقولها، مش نرد بطقس المنصورة
+  if (!latlon && c.named) { console.log('[weather] unknown place «' + c.ar + '»'); return 'مش لاقي طقس لـ«' + c.ar + '». جرّب اسم مدينة تانية أو اكتبها بالإنجليزي.'; }
   if (!latlon) latlon = CITY_COORDS.Mansoura;
   const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + latlon[0] + '&longitude=' + latlon[1] + '&current=temperature_2m,apparent_temperature,precipitation_probability,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Africa%2FCairo&forecast_days=4';
   const j = await fetchJson(url, 10000);
@@ -906,15 +950,22 @@ const SEARCH_TRIGGER = /(ابحث|دورلي|دور لي|هات لي|هاتلي|
 const FACT_NOUN = /(سعر|اسعار|أسعار|بكام|بكم|اخبار|أخبار|خبر|نتيجه|نتيجة|مباراه|مباراة|ماتش|الجو|جو|الطقس|طقس|درجه الحراره|درجة الحرارة|حراره|حرارة|مطر|تمطر|هتمطر|شمس|رياح|رطوبه|رطوبة|الدولار|اليورو|الريال|الجنيه|الذهب|الفضه|الفضة|الفضاء|البورصه|البورصة|الاسهم|الأسهم|عمله|عملة|بيتكوين|تضخم|فايده|فائدة|رئيس|ملك|امير|أمير|وزير|حكومه|حكومة|برلمان|انتخابات|قانون|قرار|امتحانات|امتحان|الثانويه|الثانوية|الاعداديه|الإعدادية|اجازه|إجازة|عيد|رمضان|مواعيد|ميعاد|تذكره|تذكرة|رحله|رحلة|طيران|قطار|اتوبيس|أتوبيس|بنزين|غاز|كهربا|وظائف|تعيين|اسكان|إسكان|سكان|تعداد|عدد|ايه الجديد|إيه الجديد|نزل|ينزل|اتنشر|أتنشر)/;
 const QUESTION_WORD = /(مين|ايه|إيه|كام|كم|امتى|إمتى|فين|ازاي|إزاي|ليه|ليش|هل|قد ايه|قد إيه|ماذا|لماذا|اتى|إتى)/;
 const TIME_MARK = /(النهارده|النهاردة|بكره|بكرة|امبارح|امبارحه|الشهر ده|السنه دي|السنة دي|2025|2026|2027|دلوقتي|حاليا|حالياً|الاسبوع ده|الأسبوع ده|الشهر الجاي)/;
+const HARD_FACT = /(سعر|اسعار|أسعار|بكام|بكم|اخبار|أخبار|طقس|الطقس|الجو|درجه الحراره|درجة الحرارة|الدولار|اليورو|الريال|الجنيه|الذهب|الفضه|الفضة|البورصه|البورصة|الاسهم|الأسهم|عمله|عملة|بيتكوين|نتيجه|نتيجة|مباراه|مباراة|ماتش|مواعيد|ميعاد|تذكره|تذكرة|طيران|قطار|رئيس|ملك|وزير|حكومه|حكومة|انتخابات|امتحانات|الثانويه|الثانوية|تضخم|فايده|فائدة|عدد السكان)/;
+const SEARCH_VERB = /(ابحث|ابحثلي|دورلي|دور لي|هاتلي|هات لي|جيبلي|جيب لي)/;
 function needsWebSearch(t) {
   const n = norm(t || '');
   if (!n || n.length < 3) return false;
-  if (SEARCH_TRIGGER.test(n) || EXPLICIT_SEARCH.test(n)) return true;
-  if (FACT_NOUN.test(n)) return true;
-  if (QUESTION_WORD.test(n) && TIME_MARK.test(n)) return true;
   const raw = String(t || '');
+  // v207: طلب صريح أو بيانات حقيقية = بحث، مهما كان طول الرسالة
+  if (SEARCH_VERB.test(n) || HARD_FACT.test(n)) return true;
   if (/(price|cost|how much|exchange rate|rate of|worth)/i.test(raw) && /(dollar|usd|euro|eur|gold|silver|bitcoin|btc|eth|egp|aed|sar|gbp)/i.test(raw)) return true;
   if (/(latest news|breaking news|news today|weather|temperature|forecast)/i.test(raw)) return true;
+  // v207: رسالة طويلة من غير طلب بيانات = كلام شخصي، مش نية بحث
+  if (raw.length > 120) return false;
+  // v207: بيسأل رأيي أو بيحكي عن نفسه = كلام، مش بحث
+  if (/(رأيك|رايك|حاسس|زعلان|مبسوط|تعبان|مرهق|قلقان|محتار|مش قادر|دنيا)/.test(n)) return false;
+  if (SEARCH_TRIGGER.test(n) || EXPLICIT_SEARCH.test(n)) return true;
+  if (QUESTION_WORD.test(n) && TIME_MARK.test(n)) return true;
   if (/(who is|what is|when is|where is|how much is)/i.test(raw) && /(president|minister|price|rate|weather|news|today|tomorrow|egypt|cairo|2025|2026)/i.test(raw)) return true;
   return false;
 }
@@ -931,9 +982,17 @@ async function onChatSearchAnswer(chatId, q) {
   const merged = [];
   const seenU = new Set();
   const withDeadline = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r(null), ms))]);
-  const gathered = await Promise.all(queries.slice(0, 2).map((one) => withDeadline(gatherSources(one, 5).catch((e) => { console.log('[onchat-search] gather failed: ' + e.message); return null; }), 7000)));
-  for (const g1 of gathered) {
-    for (const s of ((g1 && g1.sources) || [])) { const u = String(s.url || ''); if (!u || seenU.has(u)) continue; seenU.add(u); merged.push(s); }
+  // v207: استعلام واحد الأول — التاني بس لو الأول ماجابش حاجة كفاية
+  const runOne = async (one) => withDeadline(gatherSources(one, 5).catch((e) => { console.log('[onchat-search] gather failed: ' + e.message); return null; }), 7000);
+  const first = await runOne(queries[0]);
+  for (const s of ((first && first.sources) || [])) { const u = String(s.url || ''); if (!u || seenU.has(u)) continue; seenU.add(u); merged.push(s); }
+  if (merged.length < 3 && queries[1]) {
+    console.log('[onchat-search] second query fires (first gave ' + merged.length + ')');
+    const second = await runOne(queries[1]);
+    for (const s of ((second && second.sources) || [])) { const u = String(s.url || ''); if (!u || seenU.has(u)) continue; seenU.add(u); merged.push(s); }
+    console.log('[onchat-search] two deep searches ran, merged=' + merged.length);
+  } else {
+    console.log('[onchat-search] one deep search only (first gave ' + merged.length + ')');
   }
   const hostOf = (u) => { try { return String(new URL(u).hostname).replace(/^www\./, ''); } catch (e) { return ''; } };
   const junkHost = /(youtube\.com|youtu\.be|facebook\.com|instagram\.com|tiktok\.com|twitter\.com|x\.com|pinterest\.)/i;
@@ -1450,12 +1509,15 @@ async function multiMarketPrice(text, cid) {
   if (!/(دولار|dollar|usd)/.test(n)) return null;
   const seen = new Set(); const picks = [];
   for (const m of MARKET_CUR) { if (n.includes(m[0]) && !seen.has(m[1])) { seen.add(m[1]); picks.push(m); } }
-  if (picks.length < 2) return null;
+  // v208: سوق متسمّى ومش عندنا — نقولها بدل ما نرد بسعر مصر
+  const OTHER_MKT = /(اليابان|الصين|المانيا|ألمانيا|فرنسا|بريطانيا|امريكا|أمريكا|كندا|الهند|باكستان|روسيا|البرازيل|المغرب|تونس|الجزائر|ليبيا|السودان)/;
+  if (!picks.length && OTHER_MKT.test(n)) { console.log('[price] unknown market asked'); return 'مش عندي سعر السوق ده دلوقتي. عندي مصر والسعودية والإمارات والكويت وقطر والبحرين وعمان والأردن وتركيا. قولي واحد منهم.'; }
+  if (picks.length < 2 && !(picks.length === 1 && picks[0][1] !== 'EGP')) return null;
   const j = await fetchJson('https://open.er-api.com/v6/latest/USD', 9000);
   const rates = j && j.rates;
   if (!rates) { console.log('[price] multi-market api failed'); return null; }
   const lines = picks.map((m) => 'دولار في ' + m[0] + ': ' + fmtNum(rates[m[1]]) + ' ' + m[2]).filter((x) => x.indexOf('undefined') < 0);
-  if (lines.length < 2) return null;
+  if (!lines.length) return null;
   console.log('[price] multi-market ' + picks.map((m) => m[1]).join(','));
   return 'سعر الدولار دلوقتي (open.er-api):\n' + lines.join('\n');
 }
@@ -1482,7 +1544,8 @@ async function ownerAnswer(chatId, text) {
     if (writingAsk || longMsg) { console.log('[answer] live-data skipped writingAsk=' + writingAsk + ' long=' + longMsg); }
     else {
       let live = '';
-      if (looksLikeTodayQ(q)) live = await todayReply(q, chatId);
+      if (explicitDateIn(q)) live = (await explicitDateReply(q, chatId)) || '';
+      else if (looksLikeTodayQ(q) && !priceishQ(q)) live = await todayReply(q, chatId);
       else if (looksLikePrayerQ(q)) live = await prayerReply(q, chatId);
       else if (looksLikeHijriQ(q)) live = await hijriReply(q, chatId);
       else if (looksLikeWeatherQ(q)) live = await weatherReply(q, chatId);
