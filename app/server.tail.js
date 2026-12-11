@@ -1000,7 +1000,7 @@ function isVagueAsk(t) {
 function vagueAskReply(t) {
   return /(بكام|بكم|كام|سعر|اسعار)/.test(norm(String(t || ''))) ? 'بكام إيه؟' : 'أبحث عن إيه؟';
 }
-const CLARIFY_RE = /^(?:قصدي|لأ|لا |ده |دي |دا |طب |وكمان|وال|وفي |غالي|رخيص)/;
+const CLARIFY_RE = /^(?:قصدي|لأ|لا |ده |دي |دا |طب |وكمان|وال|وفي |غالي|رخيص|وبكام|وكام|بكام في|وكمان في)/;
 function isClarification(t) {
   const s = norm(String(t || '')).replace(/\s+/g, ' ').trim();
   if (!s) return false;
