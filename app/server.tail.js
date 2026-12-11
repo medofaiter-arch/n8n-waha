@@ -1757,18 +1757,9 @@ async function handleMessage(p) {
     const route = await routeQuestion(text);
     console.log('[route] ' + route + ' | ' + String(text).slice(0, 60));
     if (route === 'context') { await cmdSay(chatId, await contextReply(chatId, text)); return; }
-    if (route === 'quick') {
-      const q = await composeDraft(text, true, chatId, { notify: false, approved: true, fast: true });
-      await cmdSay(chatId, (q && q !== SEARCH_ASK) ? q : CANNOT_ANSWER);
-      return;
-    }
-    if (route === 'research') {
-      const gate = await composeDraft(text, true, chatId, { notify: false });
-      if (gate === SEARCH_ASK) { await cmdSay(chatId, SEARCH_ASK); return; }
-      if (gate && gate !== CANNOT_ANSWER) { await cmdSay(chatId, gate); return; }
-    }
-    console.log('[self] not a command -> AI reply');
-    await schedule(chatId, text);
+    // v201: كل حاجة مش سياق بتمشي من مكان القرار الواحد — البحث والسعر والتوضيح والجاردات
+    const ansSelf = await ownerAnswer(chatId, text);
+    await cmdSay(chatId, ansSelf || EMPTY_FALLBACK);
     return;
   }
 
