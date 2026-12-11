@@ -4303,3 +4303,81 @@ fetchPages = async function (list) {
   }
   return out;
 };
+
+// ===== v240: كتابة التقرير على أقسام — مخطط صغير، كل قسم بمصادره، والملخص من الأقسام =====
+console.log('[app] build: v240-sections');
+const V240_PLAN_DEFAULT = ['الإطار العام والسياق', 'الأرقام الرسمية والمؤشرات', 'الأثر على التمويل والتشغيل', 'القطاعات والفئات الأكثر تأثراً', 'المقارنة الإقليمية والدولية', 'التوقعات والمخاطر'];
+function v240Keys(t) {
+  const out = [];
+  for (const w of String(t || '').toLowerCase().split(/[^\u0600-\u06FFa-zA-Z0-9]+/)) {
+    if (!w || w.length < 4 || V239_STOP.indexOf(w) >= 0) continue;
+    if (out.indexOf(w) < 0) out.push(w);
+  }
+  return out;
+}
+function v240Score(s, keys) {
+  const blob = (String(s.title || '') + ' ' + String(s.text || '').slice(0, 2500)).toLowerCase();
+  let n = 0;
+  for (const k of keys) if (blob.indexOf(k) >= 0) n++;
+  return n;
+}
+function v240Pick(sources, keys, n) {
+  const scored = sources.map((s, i) => ({ s: s, i: i, k: v240Score(s, keys) }));
+  scored.sort((a, b) => (b.k - a.k) || (a.i - b.i));
+  const out = [];
+  for (const x of scored) { if (out.length >= n) break; out.push(x.s); }
+  return out;
+}
+function v240Prompt(topic, head, picks, minWords) {
+  const lines = picks.map((s, i) => '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 110) + ' — ' + s.url + '\n' + String(s.text || '').slice(0, 700)).join('\n\n');
+  return 'الموضوع: ' + topic + '\nالقسم المطلوب: ' + head + '\n' +
+    'اكتب ' + minWords + ' كلمة على الأقل في 3 إلى 5 فقرات، كل فقرة سطر منفصل، من المصادر اللي تحت بس. كل رقم جنبه [رقم المصدر]. ممنوع ** وممنوع عناوين فرعية وممنوع جداول. اللي مش مدعوم بمصدر متكتبهوش، ولو المصادر مش كفاية اكتب أقصر.\n\nالمصادر:\n' + lines;
+}
+async function v240Ask(prompt, sys) {
+  let t = '';
+  try { t = await askGemini('research', prompt, 'auto', sys); } catch (e) { console.log('[v240] gemini failed: ' + String(e.message).slice(0, 70)); }
+  if (!t || t.length < 80) { try { t = await askGroq(prompt, sys); } catch (e) { console.log('[v240] groq failed: ' + String(e.message).slice(0, 70)); } }
+  if (!t || t.length < 80) {
+    await new Promise((r) => setTimeout(r, 4000));
+    try { t = await askGroq(prompt, sys); } catch (e) { console.log('[v240] groq retry failed: ' + String(e.message).slice(0, 70)); }
+  }
+  return String(t || '').replace(/\*\*/g, '').trim();
+}
+writeReport = async function (topic, sub, sources) {
+  const sys = 'إنت باحث مصري. بتكتب من المصادر اللي تحت بس. ممنوع أي رقم مش موجود في المصادر، وكل رقم جنبه [رقم المصدر]. ممنوع ** وممنوع جداول ماركداون وممنوع أي كلام عن نفسك.';
+  const tkeys = v240Keys(topic);
+  let heads = V240_PLAN_DEFAULT.slice(0, 6);
+  try {
+    const planTxt = await v240Ask('الموضوع: ' + topic + '\nاكتب 5 عناوين أقسام عربية قصيرة (٣-٦ كلمات) لتقرير عن الموضوع ده، كل عنوان في سطر، من غير ترقيم ومن غير أي كلام تاني.', 'إنت محرر تقارير عربي. ردك عناوين بس، سطر لكل عنوان.');
+    const lines = String(planTxt || '').split('\n').map((x) => x.replace(/^[-•*\d.\s]+/, '').replace(/^#+\s*/, '').trim()).filter((x) => x.length >= 6 && x.length <= 60);
+    if (lines.length >= 4) { heads = lines.slice(0, 6); console.log('[v240] plan sections=' + heads.length); }
+  } catch (e) { console.log('[v240] plan failed: ' + String(e.message).slice(0, 60)); }
+  const writeOne = async (head, idx) => {
+    const keys = v240Keys(head).concat(tkeys).slice(0, 12);
+    let picks = v240Pick(sources, keys, 3).filter(Boolean);
+    if (!picks.length) picks = sources.slice(idx % Math.max(1, sources.length), (idx % Math.max(1, sources.length)) + 3);
+    let txt = await v240Ask(v240Prompt(topic, head, picks, 200), sys);
+    if (!txt || txt.length < 220) {
+      console.log('[v240] retry section with 2 sources: ' + String(head).slice(0, 28));
+      txt = await v240Ask(v240Prompt(topic, head, picks.slice(0, 2), 130), sys);
+    }
+    const paras = String(txt || '').split('\n').map((x) => x.replace(/^#+\s*/, '').replace(/^[-•*]\s+/, '').trim()).filter((x) => x.length > 60 && !/^\[?\d+\]?\s*$/.test(x));
+    return { h: head, p: paras.slice(0, 6), b: [] };
+  };
+  const out = [];
+  for (let i = 0; i < heads.length; i += 2) {
+    const pair = heads.slice(i, i + 2);
+    const res = await Promise.all(pair.map((h, k) => writeOne(h, i + k).catch((e) => ({ h: h, p: [], b: [] }))));
+    for (const r of res) out.push(r);
+    console.log('[v240] sections with text=' + out.filter((x) => x.p.length).length + '/' + heads.length);
+  }
+  const doc = { title: String(topic).slice(0, 120), summary: [], sections: out.filter((x) => x.p.length) };
+  if (!doc.sections.length) { console.log('[v240] nothing written'); return null; }
+  const joined = doc.sections.map((s) => s.h + ': ' + s.p.join(' ').slice(0, 300)).join('\n');
+  const sumTxt = await v240Ask('الموضوع: ' + topic + '\nاكتب خمس جمل كملخص تنفيذي، كل جملة في سطر، من غير أي رقم جديد. استخدم الأرقام اللي في النص ده بس وكل رقم جنبه [رقم المصدر] زي ما هو:\n' + joined, sys);
+  let sum = String(sumTxt || '').split('\n').map((x) => x.replace(/^[-•*]\s*/, '').replace(/^#+\s*/, '').trim()).filter((x) => x.length > 40).slice(0, 5);
+  if (!sum.length) sum = doc.sections[0].p.slice(0, 2);
+  doc.summary = sum;
+  console.log('[v240] doc sections=' + doc.sections.length + ' summary=' + doc.summary.length);
+  return doc;
+};
