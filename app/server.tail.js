@@ -1050,7 +1050,7 @@ async function onChatSearchAnswer(chatId, q) {
   }
   try { ans = stripRefs(ans); } catch (e) {}
   try { ans = String(ans).replace(/\*\*/g, '').split('\n').filter((l) => !/^\s*\|/.test(l) && !/^\s*المصدر\s*[:：]/.test(l)).join('\n').replace(/\n{3,}/g, '\n\n').trim(); } catch (e) {}
-  try { ans = await presendPass(chatId, q, ans, async () => ans); } catch (e) { console.log('[onchat-search] presend skipped: ' + e.message); }
+  try { ans = await presendPass(chatId, q, ans, async () => ans, { fromSearch: true }); } catch (e) { console.log('[onchat-search] presend skipped: ' + e.message); }
   await audit(chatId, String(q).slice(0, 120), 'search_reply', 'web search in an on-chat, ' + srcs.length + ' sources').catch(() => {});
   return modelEmpty ? ans : withSourcesLine(ans, lines);
 }
@@ -1555,18 +1555,19 @@ async function ownerAnswer(chatId, text) {
     return reminderAck(rem);
   }
   let q = t;
-  try { const prev = ctxGet(chatId); if (prev && prev.subject && isClarification(q)) { q = applyClarification(prev.subject, q); console.log('[answer] clarification merged chat=' + chatId); } } catch (e) { console.log('[answer] ctx failed: ' + e.message); }
   try { noteUserQ(chatId, t); } catch (e) {}
-  // v210: متابعة قصيرة بتترجع لآخر رد فعلًا — مش لموضوع أقدم
+  // v212: المتابعة القصيرة بتتحل من آخر رد فعلًا، قبل ما دمج التوضيح ياخدها لموضوع أقدم
   let followCtx = '';
+  let followMerged = false;
   try {
     const lt = lastTurn(chatId);
-    if (lt && isBareFollowUp(q)) {
-      if (lt.kind === 'live' && lt.lq) { q = followMerge(lt.lq, q); console.log('[follow] merged with last live question chat=' + chatId + ' | ' + String(q).slice(0, 60)); }
+    if (lt && isBareFollowUp(t)) {
+      if (lt.kind === 'live' && lt.lq) { q = followMerge(lt.lq, t); followMerged = true; console.log('[follow] merged with last live question chat=' + chatId + ' | ' + String(q).slice(0, 60)); }
       followCtx = '\n\nآخر تبادل في الشات ده: سؤاله كان «' + String(lt.q || '').slice(0, 200) + '» وردّك عليه كان «' + String(lt.a || '').slice(0, 400) + '». رسالته الجديدة متابعة قصيرة على الرد ده، مش على موضوع أقدم. جاوب على نفس الموضوع اللي في ردّك الأخير. ولو مش باين هو بيسأل عن إيه بالظبط، اسأله سؤال قصير واحد بس من غير ما تخمّن موضوع تاني.';
       console.log('[follow] context attached chat=' + chatId + ' kind=' + (lt.kind || 'model'));
     }
   } catch (e) { console.log('[follow] failed: ' + e.message); }
+  if (!followMerged) { try { const prev = ctxGet(chatId); if (prev && prev.subject && isClarification(q)) { q = applyClarification(prev.subject, q); console.log('[answer] clarification merged chat=' + chatId); } } catch (e) { console.log('[answer] ctx failed: ' + e.message); } }
   // طلب كتابة أو رسالة طويلة فيها سؤال مدفون: مش سؤال بيانات حيّة، ومش هنختصر على أول كلمة
   const nQ = norm(q);
   const writingAsk = /(اكتب|اكتبلي|اكتب لي|صيغ|صياغه|حرر|حررلي|اعمل لي|اعمللي|جهز لي|جهزلي|الف لي)/.test(nQ);
@@ -1581,7 +1582,7 @@ async function ownerAnswer(chatId, text) {
       else if (looksLikePrayerQ(q)) live = await prayerReply(q, chatId);
       else if (looksLikeHijriQ(q)) live = await hijriReply(q, chatId);
       else if (looksLikeWeatherQ(q)) live = await weatherReply(q, chatId);
-      if (live) { try { noteLive(chatId, q); } catch (e) {} console.log('[answer] live-data answered chat=' + chatId); return String(live).slice(0, 2600); }
+      if (live) { try { noteLive(chatId, q); ctxSet(chatId, q); } catch (e) {} console.log('[answer] live-data answered chat=' + chatId); return String(live).slice(0, 2600); }
     }
   } catch (e) { console.log('[answer] live-data failed: ' + e.message); }
   // سعر/صرف/ذهب/عملة رقمية: نفس واجهة الأسعار اللحظية اللي المسار القديم بيستخدمها، قبل أي بحث
@@ -1594,13 +1595,21 @@ async function ownerAnswer(chatId, text) {
         return 'الأسعار اللي عندي لحظية، يعني سعر دلوقتي بس. مش عندي سعر امبارح من نفس المصدر، ومش هخمّن رقم. لو تحب أقولك سعر النهارده قولي.';
       }
       const mmAns = await multiMarketPrice(q, chatId);
-      if (mmAns) { try { noteLive(chatId, q); } catch (e) {} console.log('[answer] multi-market price answered chat=' + chatId); return String(mmAns).slice(0, 2600); }
+      if (mmAns) { try { noteLive(chatId, q); ctxSet(chatId, q); } catch (e) {} console.log('[answer] multi-market price answered chat=' + chatId); return String(mmAns).slice(0, 2600); }
       const lpAns = await livePrice(q, chatId);
-      if (lpAns) { try { noteLive(chatId, q); } catch (e) {} console.log('[answer] live price answered chat=' + chatId); return String(lpAns).slice(0, 2600); }
+      if (lpAns) { try { noteLive(chatId, q); ctxSet(chatId, q); } catch (e) {} console.log('[answer] live price answered chat=' + chatId); return String(lpAns).slice(0, 2600); }
       console.log('[answer] live price unavailable -> search chat=' + chatId);
     }
   } catch (e) { console.log('[answer] live price failed: ' + e.message); }
   let ans = '';
+  // v212: سؤال أخبار -> مسار الأخبار المخصص (بيستنى المصادر ويرجّعها معاها)
+  try {
+    if (!writingAsk && looksLikeNewsQ(q)) {
+      const nr = await newsReply(q, chatId);
+      if (nr) { try { noteLive(chatId, q); ctxSet(chatId, q); } catch (e) {} console.log('[news] answered from the news path chat=' + chatId); return String(nr).slice(0, 2600); }
+      console.log('[news] no results, falling through to general search');
+    }
+  } catch (e) { console.log('[news] path failed: ' + e.message); }
   try { if (needsWebSearch(q)) ans = await onChatSearchAnswer(chatId, q); } catch (e) { console.log('[answer] search failed: ' + e.message); }
   if (!ans) { try { ans = await onChatReply(chatId, q, false, followCtx); } catch (e) { console.log('[answer] reply failed: ' + e.message); } }
   if (ans) { try { ans = await presendPass(chatId, q, ans, async () => ans); } catch (e) { console.log('[answer] presend failed, keeping original: ' + e.message); } }
