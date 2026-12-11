@@ -195,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v218-prayer';
+const BUILD = 'v218-guard';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -1128,28 +1128,52 @@ function replyHasSource(t) {
   return /(المصادر|المصدر\s*:|api\.|https?:\/\/|open\.er-api|aladhan|open-meteo|tavily|xe\.com|binance)/i.test(String(t || ''));
 }
 const NUM_CLAIM = /(\d[\d,\.]*\s*(?:جنيه|ج\.م|دولار|ريال|درهم|دينار|يورو|ليره|شيكل))|(?:\d+(?:\.\d+)?\s*%)|(?:\d+\s*(?:°|درجه|درجة))/;
-const NUM_TIME = /(?:\d{1,2}:\d{2})|(?:[\u0660-\u0669]{1,2}:[\u0660-\u0669]{2})/;
+// v218: الأرقام بتتحاسب واحدة واحدة — مين اللي جابها، والسؤال نفسه فيه إيه
+const CLAIM_RE = /(?:\d[\d,\.]*\s*(?:جنيه|ج\.م|دولار|ريال|درهم|دينار|يورو|ليره|شيكل))|(?:\d+(?:\.\d+)?\s*%)|(?:\d+\s*(?:°|درجه|درجة))/;
+const TIME_RE = /\d{1,2}:\d{2}/;
+function asciiDigits(s) {
+  return String(s == null ? '' : s).replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660));
+}
+function numTokens(s) {
+  const out = new Set();
+  const m = asciiDigits(s).match(/\d[\d.,:\/]*/g) || [];
+  for (const t of m) {
+    const v = t.replace(/[.,:\/]+$/, '');
+    if (v) out.add(v);
+    for (const part of v.split(/[:\/.]/)) if (part) out.add(part);
+  }
+  return out;
+}
 function softenUnsourcedNumbers(t, opts) {
   const _mk = maskUrls(t);
-  const s = String(_mk.m || '');
+  const raw = String(_mk.m || '');
+  if (!raw) return unmaskUrls(raw, _mk.urls);
   const o = opts || {};
-  if (!s) return unmaskUrls(s, _mk.urls);
-  // v217: رد الهاندلر مصدره معروف — مش بنلمس أرقامه
-  if (o.sourced || replyHasSource(s)) return unmaskUrls(s, _mk.urls);
-  const claim = (ln) => NUM_CLAIM.test(ln) || (o.dataAsk && NUM_TIME.test(ln));
-  if (!claim(s)) return unmaskUrls(s, _mk.urls);
-  const kept = [];
-  for (const ln of s.split('\n')) {
-    if (!claim(ln)) { kept.push(ln); continue; }
-    const parts = (ln.match(/[^.!\u061F?]+[.!\u061F?]?/g) || []).map((x) => x.trim()).filter(Boolean);
-    const keep = parts.filter((x) => !claim(x));
-    if (keep.length) kept.push(keep.join(' '));
+  if (replyHasSource(raw)) return unmaskUrls(raw, _mk.urls);
+  const dataAsk = !!o.dataAsk;
+  const claimIn = (x) => CLAIM_RE.test(asciiDigits(x)) || (dataAsk && TIME_RE.test(asciiDigits(x)));
+  if (!claimIn(raw)) return unmaskUrls(raw, _mk.urls);
+  // أرقامه هو وأرقام الهاندلر معروفة — أي رقم تاني محتاج مصدره
+  const known = new Set();
+  for (const v of numTokens(o.userText || '')) known.add(v);
+  for (const v of numTokens(o.handlerText || '')) known.add(v);
+  const keep = [];
+  for (const ln of raw.split('\n')) {
+    if (!claimIn(ln)) { keep.push(ln); continue; }
+    const parts = (ln.match(/[^.!?\u061F]+[.!?\u061F]?/g) || []).map((x) => x.trim()).filter(Boolean);
+    const okParts = parts.filter((p) => {
+      if (!claimIn(p)) return true;
+      const toks = [...numTokens(p)];
+      if (!toks.length) return true;
+      return toks.every((v) => known.has(v));
+    });
+    if (okParts.length) keep.push(okParts.join(' '));
   }
-  const body = kept.join('\n').trim();
-  // v217: مفيش عرض بحث في رد مالوش علاقة بالأسعار
-  const note = 'مش هأكد أرقام من غير مصدر.';
-  if (body.length < 15) return unmaskUrls(note, _mk.urls);
-  return unmaskUrls(body + '\n' + note, _mk.urls);
+  const body = keep.join('\n').trim();
+  const letters = body.replace(/[^\u0621-\u064A]/g, '').length;
+  // v218: بنشيل الأرقام الغريبة وبنسيب الكلام — ممنوع نستبدل رد حقيقي برفض
+  if (letters >= 8) return unmaskUrls(body, _mk.urls);
+  return unmaskUrls('مش هأكد أرقام من غير مصدر.', _mk.urls);
 }
 function presendIssues(t, incoming) {
   const s = String(t || '');
@@ -1266,11 +1290,12 @@ async function presendPass(chatId, incoming, text, regen, opts) {
     if (!out) out = b4;
   }
   // v217: الحارس بيسأل: السؤال ده سؤال بيانات؟ والرد جه من هاندلر بمصدره؟
-  let dataAsk = false, srcLabel = null;
+  let dataAsk = false, srcInfo = null;
   try { dataAsk = !!(looksLikeWeatherQ(incoming) || looksLikePrayerQ(incoming) || looksLikeHijriQ(incoming) || looksLikeTodayQ(incoming) || looksLikePriceQuestion(incoming) || looksLikeNewsQ(incoming)); } catch (e) {}
-  try { srcLabel = sourcedTurn(chatId); } catch (e) {}
+  try { srcInfo = sourcedTurn(chatId); } catch (e) {}
+  const numOpts = { dataAsk: dataAsk, userText: String(incoming || ''), handlerText: (srcInfo && srcInfo.text) || '' };
   const bad = presendIssues(out, incoming);
-  if (!bad.length) return softenUnsourcedNumbers(out, { dataAsk: dataAsk, sourced: !!srcLabel });
+  if (!bad.length) return softenUnsourcedNumbers(out, numOpts);
   console.log('[presend] issues chat=' + chatId + ' ' + bad.join(','));
   const hard = bad.filter((x) => x === 'fusha' || x === 'english' || x === 'third-person' || x === 'stiff' || x === 'build-leak' || x === 'currency');
   let base = out;
@@ -1284,7 +1309,7 @@ async function presendPass(chatId, incoming, text, regen, opts) {
   const after = (fixed && fixed !== base) ? fixed : base;
   if (fixed && fixed !== base) console.log('[presend] cleaned chat=' + chatId);
   // v208: مفيش رقم سعر أو نسبة من غير مصدر
-  const softened = softenUnsourcedNumbers(after, { dataAsk: dataAsk, sourced: !!srcLabel });
+  const softened = softenUnsourcedNumbers(after, numOpts);
   if (softened !== after) { console.log('[numbers] unsourced figure removed chat=' + chatId + ' | ' + String(after).slice(0, 50)); return softened; }
   return after;
 }
@@ -1385,14 +1410,14 @@ function noteFail(chatId) {
 }
 // v217: الرد اللي جه من هاندلر بمصدره بيتمسك بحقيقته، مش بشكل نصه
 const SOURCED_TURNS = new Map();
-function noteSourced(chatId, label) { SOURCED_TURNS.set(String(chatId), { at: Date.now(), label: String(label || 'handler') }); }
+function noteSourced(chatId, label, text) { SOURCED_TURNS.set(String(chatId), { at: Date.now(), label: String(label || 'handler'), text: String(text == null ? '' : text).slice(0, 4000) }); }
 function sourcedTurn(chatId) {
   const c = SOURCED_TURNS.get(String(chatId));
   if (!c) return null;
   // v217: العلم بيتقرا مرة واحدة — أي رد تاني في نفس الشات بيمشي على الحارس عادي
   SOURCED_TURNS.delete(String(chatId));
   if (Date.now() - c.at > 3 * 60 * 1000) return null;
-  return c.label;
+  return { label: c.label, text: c.text || '' };
 }
 const LIVE_FAIL_RE = /^(?:مش لاقي بيانات|مش لاقي طقس|مش لاقي التاريخ|مش لاقي مواعيد|مش عندي سعر|مش لاقي سعر|مش لاقي مصادر|مقدرتش أجيب)/;
 function isLiveFail(t) { return LIVE_FAIL_RE.test(String(t == null ? '' : t).trim()); }
