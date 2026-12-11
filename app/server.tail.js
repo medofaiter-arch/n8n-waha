@@ -926,9 +926,13 @@ async function onChatSearchAnswer(chatId, q) {
     } catch (e) {}
   }
   if (!ans) {
-    const sn = (function () { try { return cleanSnippet(srcs[0].text || ''); } catch (e) { return ''; } })();
-    ans = sn ? ('أقرب حاجة لقيتها: ' + sn) : 'لقيت مصادر على الموضوع ده، شوف اللينكات تحت.';
-    console.log('[onchat-search] model empty, answered from the first source');
+    await new Promise((r) => setTimeout(r, 2500));
+    try { ans = await askGemini(chatId, 'السؤال: ' + q + '\n\nالمصادر:\n' + ctx, 'auto', prompt); } catch (e) { console.log('[onchat-search] retry failed: ' + e.message); }
+    ans = String(ans || '').trim();
+  }
+  if (!ans) {
+    ans = 'مش لاقي إجابة واضحة في المصادر دلوقتي، دي أقرب مصادر لقيتها.';
+    console.log('[onchat-search] model empty after one retry, sources only');
   }
   try { ans = stripRefs(ans); } catch (e) {}
   try { ans = await presendPass(chatId, q, ans, async () => ans); } catch (e) { console.log('[onchat-search] presend skipped: ' + e.message); }
