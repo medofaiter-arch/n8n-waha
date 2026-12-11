@@ -5444,3 +5444,37 @@ writeReport = async function (topic, sub, sources) {
   console.log('[v252] dropped against summary=' + dropped + ' sections=' + doc.sections.length + ' words=' + words);
   return doc;
 };
+
+// ===== v253: الملخص ٤ جمل قصيرة متمايزة، كل واحدة بمرجعها، ومفيش تكرار جوّاه =====
+console.log('[app] build: v253-shortsummary');
+const v253Prev = writeReport;
+writeReport = async function (topic, sub, sources) {
+  const doc = await v253Prev(topic, sub, sources);
+  if (!doc) return doc;
+  const raw = (doc.summary || []).join(' ');
+  const sents = String(raw).split(/(?<=[.!؟])\s+/).map((x) => x.replace(/\s+/g, ' ').trim()).filter((x) => x.length > 25);
+  const kept = [];
+  for (const s of sents) {
+    const words = s.split(/\s+/);
+    const short = words.length > 22 ? words.slice(0, 22).join(' ') + ' ' + ((s.match(/\[[0-9]+\]/) || [''])[0]) : s;
+    const sh = v250Shingles(short);
+    const head = v248Norm(short).split(' ').slice(0, 5).join(' ');
+    let dup = false;
+    for (const k of kept) {
+      if (k.head === head) { dup = true; break; }
+      let inter = 0;
+      for (const y of sh) if (k.sh.has(y)) inter++;
+      if (sh.size && inter / sh.size >= 0.35) { dup = true; break; }
+    }
+    if (dup) continue;
+    kept.push({ sh: sh, head: head, text: short });
+    if (kept.length >= 4) break;
+  }
+  if (kept.length) doc.summary = kept.map((k) => k.text);
+  else if (doc.sections && doc.sections[0] && doc.sections[0].b.length) {
+    doc.summary = [String(doc.sections[0].b[0]).split(/\s+/).slice(0, 20).join(' ')];
+    console.log('[v253] summary fell back to one line');
+  }
+  console.log('[v253] summary lines=' + doc.summary.length);
+  return doc;
+};
