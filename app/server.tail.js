@@ -7823,3 +7823,34 @@ send = async function (chatId, text, opts) {
   return v306SendBase(chatId, t, opts);
 };
 console.log('[v306] gender-aware address armed');
+// ===== v307: تحويل صريح لما المبلغ بعملة غير الجنيه =====
+console.log('[app] build: v307-convert');
+const v307Build = 'v307-convert';
+const V307_CUR = { 'دولار': 'USD', 'يورو': 'EUR', 'ريال': 'SAR', 'درهم': 'AED', 'دينار': 'KWD', 'استرليني': 'GBP', 'فرنك': 'CHF' };
+const v307ReplyBase = onChatReply;
+onChatReply = async function (chatId, q, group, extraCtx) {
+  const a = await v307ReplyBase(chatId, q, group, extraCtx);
+  try {
+    const raw = String(q || '');
+    const n = norm(raw);
+    if (!/(جنيه|مصري)/.test(n)) {
+      const numM = raw.match(/([0-9٠-٩][0-9٠-٩.,]*)\s*(دولار|يورو|ريال|درهم|دينار|استرليني|فرنك)/);
+      if (numM) {
+        const arDigits = (s) => s.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+        const amt = Number(arDigits(numM[1]).replace(/,/g, ''));
+        const code = V307_CUR[numM[2]];
+        if (amt > 0 && code) {
+          const er = await fetchJson('https://open.er-api.com/v6/latest/' + code, 9000);
+          const rate = er && er.rates && Number(er.rates.EGP);
+          if (rate) {
+            const egp = Math.round(amt * rate);
+            console.log('[v307] conversion appended ' + amt + ' ' + code + ' -> ' + egp + ' EGP');
+            return String(a || '') + '\n\n' + amt + ' ' + numM[2] + ' = حوالي ' + fmtNum(egp) + ' جنيه مصري (سعر الصرف من open.er-api، وقت القراءة ' + cairoStamp(Date.now()) + ').';
+          }
+        }
+      }
+    }
+  } catch (e) { console.log('[v307] conversion failed: ' + String(e && e.message).slice(0, 50)); }
+  return a;
+};
+console.log('[v307] explicit currency conversion armed');
