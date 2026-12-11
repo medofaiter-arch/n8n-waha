@@ -144,6 +144,13 @@ rep('''  const out = (j.candidates && j.candidates[0] && j.candidates[0].content
   try { await v342Bump('gemini'); } catch (e) {}''',
     'usage: count chat-path model calls')
 
+
+# ١٢) عدّاد: احسب كل محاولة نداء للمزوّد الأساسي
+rep('''async function askGemini(chatId, text, mode, extra, modelName) {''',
+    '''async function askGemini(chatId, text, mode, extra, modelName) {
+  try { await v342Bump('gemini'); } catch (e) {}''',
+    'usage: count gemini attempts')
+
 # ٦) endpoint تشخيص الموديلات
 PROBE = """
 // ===== probe: /admin/model-probe =====
