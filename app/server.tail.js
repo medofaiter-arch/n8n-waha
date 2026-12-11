@@ -6724,3 +6724,63 @@ send = async function (chatId, text, opts) {
   return v274SendBase(chatId, t === '' ? text : t, opts);
 };
 console.log('[v274] people path + sanitizer armed');
+
+// ===== v275: سجل تفاعل + ملخص يومي ٩ بالليل على واتساب محمد + تنبيه مستعجل =====
+console.log('[app] build: v275-log');
+const v275Build = 'v275-log';
+pool.query('create table if not exists interactions (chat_id text primary key, name text, last_at timestamptz not null default now(), last_text text, topic text, msg_count int not null default 0, needs_review boolean not null default false)')
+  .then(() => console.log('[v275] interactions ready'))
+  .catch((e) => console.log('[v275] interactions failed: ' + String(e.message || '').slice(0, 80)));
+async function v275Touch(chatId, name, incoming, outgoing, review) {
+  try {
+    const topic = String(incoming || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    await pool.query('insert into interactions (chat_id, name, last_at, last_text, topic, msg_count, needs_review) values ($1,$2,now(),$3,$4,1,$5) on conflict (chat_id) do update set name=coalesce(nullif(excluded.name,\'\'), interactions.name), last_at=now(), last_text=excluded.last_text, topic=excluded.topic, msg_count=interactions.msg_count+1, needs_review=(interactions.needs_review or excluded.needs_review)',
+      [String(chatId), String(name || ''), String(outgoing || '').slice(0, 300), topic, !!review]);
+  } catch (e) { console.log('[v275] touch failed: ' + String(e.message || '').slice(0, 50)); }
+}
+const v275ReplyBase = onChatReply;
+onChatReply = async function (chatId, q, group, extraCtx) {
+  const ans = await v275ReplyBase(chatId, q, group, extraCtx);
+  if (!OWN_IDS.has(String(chatId))) {
+    let nm = '';
+    try { nm = (await personLine(chatId, '')).line; } catch (e) {}
+    const review = /محتاج محمد يرد/.test(String(ans || ''));
+    await v275Touch(chatId, nm, q, ans, review);
+  }
+  return ans;
+};
+const V275_CAIRO = (d) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric', hour12: false }).format(d || new Date());
+async function v275Summary() {
+  try {
+    const r = await pool.query("select chat_id, name, last_at, topic, msg_count, needs_review from interactions where last_at > now() - interval '24 hours' order by last_at desc limit 30");
+    if (!r.rows.length) { console.log('[v275] no interactions in 24h, no summary'); return 0; }
+    const lines = [];
+    const review = [];
+    for (const x of r.rows) {
+      const nm = String(x.name || x.chat_id).replace(/\s*\+\d{6,}\s*/g, '').trim();
+      const t = v275CairoTime(x.last_at);
+      lines.push('• ' + nm + ' — ' + t + ' — ' + String(x.topic || '').slice(0, 80) + ' (' + x.msg_count + ' رد)');
+      if (x.needs_review) review.push('• ' + nm + ' — ' + String(x.topic || '').slice(0, 80));
+    }
+    const body = '📋 ملخص تفاعل ليث النهاردة (' + lines.length + ' شات):\n' + lines.join('\n') + (review.length ? '\n\n⚠️ محتاج رأيك:\n' + review.join('\n') : '');
+    await send(selfChatId(), body);
+    console.log('[v275] summary sent, chats=' + lines.length + ' review=' + review.length);
+    return lines.length;
+  } catch (e) { console.log('[v275] summary failed: ' + String(e.message || '').slice(0, 60)); return 0; }
+}
+function v275CairoTime(d) {
+  try { return new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(d)); } catch (e) { return ''; }
+}
+setInterval(async () => {
+  try {
+    const now = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    if (!(now >= '21:00' && now <= '21:04')) return;
+    const last = await getSetting('v275_summary_day', '');
+    if (last === day) return;
+    const n = await v275Summary();
+    await setSetting('v275_summary_day', day);
+    if (!n) console.log('[v275] empty day, nothing sent');
+  } catch (e) { console.log('[v275] tick failed: ' + String(e.message || '').slice(0, 50)); }
+}, 5 * 60 * 1000).unref();
+console.log('[v275] log + daily summary armed');
