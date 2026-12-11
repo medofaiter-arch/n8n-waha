@@ -93,6 +93,15 @@ ROUTES = """
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ count: rows.length, rows }, null, 1));
     }
+    if (url.pathname === '/admin/sumtest') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const cid = String(url.searchParams.get('chat') || 'simA@test');
+      const topic = String(url.searchParams.get('topic') || 'food');
+      const n = Number(url.searchParams.get('n') || 20);
+      const out = await v333SumTest(cid, topic, n);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify(out));
+    }
     if (url.pathname === '/admin/service-state') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const out = { service_on: String(await getSetting('service_on', '0')), service_pending_at: String(await getSetting('service_pending_at', '')), service_last_msg_at: String(await getSetting('service_last_msg_at', '')) };
