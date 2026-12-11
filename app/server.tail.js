@@ -898,14 +898,33 @@ function needsWebSearch(t) {
 async function onChatSearchAnswer(chatId, q) {
   let g = null;
   try { g = await gatherSources(q, 4); } catch (e) { console.log('[onchat-search] gather failed: ' + e.message); }
-  const srcs = (g && g.sources) || [];
+  const srcs0 = (g && g.sources) || [];
+  if (!srcs0.length) { console.log('[onchat-search] no sources for: ' + String(q).slice(0, 60)); return ''; }
+  // v170: مصر الأول — ترتيب مش استبعاد
+  const qN = norm(q || '');
+  const wantsOther = /(السعودية|الامارات|الإمارات|الاردن|الأردن|الكويت|قطر|البحرين|عمان|تركيا|امريكا|أمريكا|اوروبا|أوروبا|دبي)/.test(qN);
+  const scoreOf = (s) => {
+    const t = (String(s.title || '') + ' ' + String(s.text || '').slice(0, 800) + ' ' + String(s.url || '')).toLowerCase();
+    const eg = /(مصر|جنيه|egp|ج\.م|\.eg(\/|$)|القاهرة|الاسكندرية|الإسكندرية)/.test(t) ? 2 : 0;
+    const foreign = /(دينار|درهم|ريال|jod|aed|sar|kwd|qar|\.jo(\/|$)|\.sa(\/|$)|\.ae(\/|$))/.test(t) ? 2 : 0;
+    return wantsOther ? 0 : (eg - foreign);
+  };
+  const srcs = srcs0.map((s, i) => ({ s: s, i: i, sc: scoreOf(s) })).sort((a, b) => (b.sc - a.sc) || (a.i - b.i)).map((x) => x.s);
+  console.log('[onchat-search] country rank: ' + srcs.map((s) => scoreOf(s)).join(','));
   if (!srcs.length) { console.log('[onchat-search] no sources for: ' + String(q).slice(0, 60)); return ''; }
   const lines = srcs.slice(0, 4).map((s, i) => '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 90) + ' — ' + s.url).join('\n');
   const ctx = srcs.slice(0, 4).map((s, i) => '[' + (i + 1) + '] ' + String(s.title || '') + '\n' + String(s.text || '').slice(0, 1200)).join('\n\n');
-  const prompt = 'إنت ليث. رد على سؤال المستخدم اعتمادًا على المصادر اللي تحت بس. ممنوع تقول «محمد مش متأكد» أو تتكلم عن محمد بصيغة الغائب أو تحوّل الكلام له — إنت اللي بترد. لو المصادر مفيهاش إجابة واضحة قول بصراحة إنك مش لاقي المعلومة ومتخترعش أرقام. مصري بسيط، من غير تحيات رسمية ولا «يا فندم» ولا «أهلاً بيك» ولا «حضرتك»، ومتكتبش أرقام المراجع زي [1] جوه النص.';
+  const prompt = 'إنت ليث. رد على سؤال المستخدم اعتمادًا على المصادر اللي تحت بس. ممنوع تقول «محمد مش متأكد» أو تتكلم عن محمد بصيغة الغائب أو تحوّل الكلام له — إنت اللي بترد. مصري بسيط، من غير تحيات رسمية ولا «يا فندم» ولا «أهلاً بيك» ولا «حضرتك»، ومتكتبش أرقام المراجع زي [1] جوه النص. قواعد صارمة: (1) لو السؤال عن سعر، أول جملة فيها الرقم وبالجنيه المصري، ومتبدأش بـ«المصادر المتاحة» ولا أي تحفّظ — الرقم الأول وبعدين التفاصيل. (2) لو مفيش سعر في المصادر، قول باختصار إنك مش لاقي سعر وأقرب حاجة لقيتها، من غير لف. (3) لو السؤال حدد موديل أو إصدار أو منتج معين، جاوب على نفس الحاجة بالظبط أو قول إنك مش لاقيها؛ ممنوع تجاوب عن موديل تاني أو موديل متوقع أو بلد تانية. (4) المصادر المصرية الأول، ولو استخدمت مصدر من بلد تاني قول البلد صراحة. (5) متخترعش أرقام. (6) اكتب «أقدر» و«أكيد» بالهمزة.';
   let ans = '';
   try { ans = await askGemini(chatId, 'السؤال: ' + q + '\n\nالمصادر:\n' + ctx, 'auto', prompt); } catch (e) { console.log('[onchat-search] model failed: ' + e.message); }
   ans = String(ans || '').trim();
+  if (/(سعر|بكام|بكم|كام|اسعار|أسعار)/.test(norm(q || '')) && ans) {
+    try {
+      const parts = ans.split(/(?<=[.!؟\n])\s+/).filter((x) => String(x).trim());
+      const iN = parts.findIndex((x) => /[0-9٠-٩]/.test(x));
+      if (iN > 0) { const lead = parts.splice(iN, 1)[0]; ans = lead.trim() + ' ' + parts.join(' ').trim(); console.log('[onchat-search] moved the priced sentence to the front'); }
+    } catch (e) {}
+  }
   if (!ans) {
     const sn = (function () { try { return cleanSnippet(srcs[0].text || ''); } catch (e) { return ''; } })();
     ans = sn ? ('أقرب حاجة لقيتها: ' + sn) : 'لقيت مصادر على الموضوع ده، شوف اللينكات تحت.';
