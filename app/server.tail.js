@@ -97,16 +97,33 @@ function stripTashkeel(x) { return String(x || '').replace(/[\u064B-\u0652\u0670
 function cityFrom(text) {
   const n = norm(text);
   const bare = (x) => String(x || '').replace(/^ال/, '');
-  const m = n.match(/(?:في|ب|فى)\s+([\u0621-\u064A]{3,}(?:\s+[\u0621-\u064A]{3,})?)/);
-  if (m && m[1]) {
-    const cand = m[1].trim();
+  const knownEn = (cand) => {
     const cb = bare(cand);
-    for (const k of Object.keys(CITY_EN)) {
-      const kb = bare(k);
-      if (cand === k || cand.startsWith(k) || cand.includes(k) || cb === kb || cb.startsWith(kb) || cb.includes(kb)) return { ar: cand, en: CITY_EN[k], named: true };
-    }
+    for (const k of Object.keys(CITY_EN)) { if (cand === k || cb === bare(k)) return CITY_EN[k]; }
+    return null;
+  };
+  // v225: «لأ قصدي أسوان» — التصحيح بيكسب على المدينة اللي قبله
+  const corr = n.match(/قصدي\s+([\u0621-\u064A]{3,})/);
+  if (corr && corr[1]) {
+    const c2 = corr[1].trim();
+    const e2 = knownEn(c2);
+    if (e2) return { ar: c2, en: e2, named: true };
+    if (/^(مصر|بلدي|هنا)$/.test(c2)) return { ar: 'القاهرة', en: 'Cairo', named: false };
+    return { ar: c2, en: null, named: true };
+  }
+  const m = n.match(/(?:في|ب|فى)\s+([\u0621-\u064A]{3,})(?:\s+([\u0621-\u064A]{3,}))?/);
+  if (m && m[1]) {
+    const one = m[1].trim();
+    const two = m[2] ? (one + ' ' + m[2].trim()) : '';
+    const e2w = two ? knownEn(two) : null;
+    if (e2w) return { ar: two, en: e2w, named: true };
+    const e1w = knownEn(one);
+    if (e1w) return { ar: one, en: e1w, named: true };
+    // v225: كلمات مش أماكن — «في مصر والتاني» مكانتش مدينة
+    if (/^(مصر|بلدي|هنا|مكاني)$/.test(one)) return { ar: 'القاهرة', en: 'Cairo', named: false };
+    if (/^(الطقس|الجو|الحراره|درجه|سعر|الدولار|اليوم|النهارده|بكره|بكره|بعد|الصلاة|مواعيد|التوقعات|الاسبوع)$/.test(one)) return null;
     // v208: اسم مكان اتقال ومش في القايمة — بنقولها صريح بدل ما نرد على المنصورة
-    return { ar: cand, en: null, named: true };
+    return { ar: one, en: null, named: true };
   }
   return { ar: 'المنصورة', en: 'Mansoura', named: false };
 }
@@ -285,11 +302,24 @@ async function weatherReply(text, cid) {
   const cur = wx && wx.cur, day = wx && wx.day;
   if (!cur || !day) { console.log('[weather] every weather source failed'); try { noteFail(cid); } catch (e) {} return 'مش لاقي بيانات الطقس دلوقتي، جرّب تاني بعد شوية.'; }
   const now = cairoStamp(Date.now());
-  const threeDay = /(٣|3|تلات|ثلاث|توقعات|بكره|بكرة|الاسبوع)/.test(norm(text));
-  let out = 'الطقس في ' + cityAr(c) + ' دلوقتي: ' + Math.round(cur.temperature_2m) + '° (محسوسة ' + Math.round(cur.apparent_temperature) + '°).\nالنهارده من ' + Math.round(day.temperature_2m_min[0]) + '° لـ ' + Math.round(day.temperature_2m_max[0]) + '°، احتمال المطر ' + (day.precipitation_probability_max[0] == null ? '—' : day.precipitation_probability_max[0] + '%') + '، الرياح ' + Math.round(cur.wind_speed_10m) + ' كم/س.';
+  const nt = norm(text);
+  const threeDay = /(٣|3|تلات|ثلاث|توقعات|بكره|بكرة|الاسبوع)/.test(nt);
+  // v225: اليوم اللي اتسأل عنه هو اللي بيتقال الأول، مش «دلوقتي» كل مرة
+  const wantDay = /بعد بكره/.test(nt) ? 2 : (/بكره|بكره/.test(nt) ? 1 : 0);
+  const dstr = (i) => { const dt = String((day.time && day.time[i]) || '').split('-'); return dt.length === 3 ? (dt[2] + '/' + dt[1]) : ''; };
+  const dayLine = (i) => 'من ' + Math.round(day.temperature_2m_min[i]) + '° لـ ' + Math.round(day.temperature_2m_max[i]) + '°، مطر ' + (day.precipitation_probability_max[i] == null ? '—' : day.precipitation_probability_max[i] + '%');
+  const tIdx = (wantDay > 0 && day.temperature_2m_min[wantDay] != null && day.temperature_2m_max[wantDay] != null) ? wantDay : 0;
+  let out;
+  if (tIdx > 0) {
+    out = 'الطقس في ' + cityAr(c) + ' ' + (tIdx === 1 ? 'بكره' : 'بعد بكره') + (dstr(tIdx) ? ' (' + dstr(tIdx) + ')' : '') + ': ' + dayLine(tIdx) + '.';
+    out += '\nدلوقتي: ' + Math.round(cur.temperature_2m) + '° (محسوسة ' + Math.round(cur.apparent_temperature) + '°)، والنهارده من ' + Math.round(day.temperature_2m_min[0]) + '° لـ ' + Math.round(day.temperature_2m_max[0]) + '°.';
+  } else {
+    out = 'الطقس في ' + cityAr(c) + ' دلوقتي: ' + Math.round(cur.temperature_2m) + '° (محسوسة ' + Math.round(cur.apparent_temperature) + '°).\nالنهارده من ' + Math.round(day.temperature_2m_min[0]) + '° لـ ' + Math.round(day.temperature_2m_max[0]) + '°، احتمال المطر ' + (day.precipitation_probability_max[0] == null ? '—' : day.precipitation_probability_max[0] + '%') + '، الرياح ' + Math.round(cur.wind_speed_10m) + ' كم/س.';
+  }
   if (threeDay) {
     out += '\nالتوقعات:';
     for (let i = 1; i <= 3; i++) {
+      if (i === tIdx) continue;
       // v216: المصدر البديل بيرجّع أقل من ٤ أيام — مفيش «NaN°» تطلع لمحمد
       if (day.time[i] == null || day.temperature_2m_min[i] == null || day.temperature_2m_max[i] == null) continue;
       const dt = String(day.time[i] || '').split('-');
