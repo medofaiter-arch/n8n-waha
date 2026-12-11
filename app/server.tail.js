@@ -3692,7 +3692,7 @@ async function gatherMany(queries) {
   const batch = 3;
   for (let i = 0; i < queries.length; i += batch) {
     const slice = queries.slice(i, i + batch);
-    const res = await Promise.all(slice.map((q) => gatherSources(q, 5).catch((e) => { console.log('[research] gather failed: ' + e.message); return null; })));
+    const res = await Promise.all(slice.map((q) => gatherSources(q, 8).catch((e) => { console.log('[research] gather failed: ' + e.message); return null; })));
     for (const r of res) for (const s of ((r && r.sources) || [])) all.push(s);
     console.log('[research] gathered ' + all.length + ' so far (' + (i + slice.length) + '/' + queries.length + ' queries)');
   }
@@ -3728,8 +3728,42 @@ async function writeReport(topic, sub, sources) {
   return doc;
 }
 
+// v227: لو الموديل رجّع JSON مكسور، بنطلب التقرير نص عادي بأقسام «## » وبنقسّمه
+async function writeReportPlain(topic, sub, sources) {
+  const lines = sources.map((s, i) => '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 120) + ' — ' + s.url + '\n' + String(s.text || '').slice(0, 1200)).join('\n\n');
+  const sys = 'إنت باحث مصري. اكتب تقرير عربي منظم من المصادر اللي تحت بس. ممنوع أي رقم مش موجود في المصادر، وكل رقم جنبه [رقم المصدر]. ممنوع ** وممنوع جداول ماركداون.';
+  const ask = 'الموضوع: ' + topic + '\n' + (sub && sub.length ? 'الأسئلة الفرعية: ' + sub.join(' | ') + '\n' : '') +
+    'اكتب التقرير كده بالظبط:\nالسطر الأول: العنوان\nثم «## الملخص التنفيذي» ثم 4 جمل كل واحدة في سطر.\nثم 5 إلى 7 أقسام، كل قسم يبدأ بسطر «## عنوان القسم» وبعده فقرات، وكل فقرة سطر منفصل.\n\nالمصادر:\n' + lines;
+  let txt = '';
+  try { txt = await askGemini('research', ask, 'auto', sys); } catch (e) { console.log('[research] plain write failed: ' + e.message); }
+  if (!txt && GROQ_KEY) { try { txt = await askGroq(ask, sys); } catch (e) { console.log('[research] plain groq failed: ' + e.message); } }
+  txt = String(txt || '').replace(/\*\*/g, '').trim();
+  if (!txt) return null;
+  const out = { title: '', summary: [], sections: [] };
+  let cur = null, first = true;
+  for (const raw of txt.split('\n')) {
+    const ln = raw.trim();
+    if (!ln) continue;
+    if (ln.startsWith('##')) {
+      const h = ln.replace(/^#+\s*/, '').trim();
+      if (/الملخص/.test(h)) { cur = { h: 'الملخص التنفيذي', p: [], b: [] }; out.sections.push(cur); }
+      else { cur = { h: h, p: [], b: [] }; out.sections.push(cur); }
+      continue;
+    }
+    if (first && !cur) { out.title = ln; first = false; continue; }
+    first = false;
+    if (!cur) { cur = { h: 'نظرة عامة', p: [], b: [] }; out.sections.push(cur); }
+    if (/^[-•*]\s+/.test(ln)) cur.b.push(ln.replace(/^[-•*]\s+/, ''));
+    else cur.p.push(ln);
+  }
+  if (!out.title) out.title = topic;
+  if (!out.sections.length) return null;
+  return out;
+}
+
 async function researchReport(topic, cid) {
-  try { await send(cid, 'تمام، بجهز تقرير عن «' + String(topic).slice(0, 80) + '» — بجمع المصادر وأكتبه، هستغرق شوية وهتلاقي الملف هنا.', { fast: true }); } catch (e) { console.log('[research] ack failed: ' + e.message); }
+  try { await send(cid, 'تمام، بجهز تقرير عن «' + String(topic).slice(0, 80) + '» — بجمع المصادر وأكتبه، هستغرق شوية وهتلاقي الملف هنا.', { fast: true }); }
+  catch (e) { console.log('[research] ack failed: ' + e.message); try { await new Promise((r) => setTimeout(r, 1500)); await send(cid, 'تمام، بجهز التقرير — هستغرق شوية والملف هيوصلك هنا.', { fast: true }); } catch (e2) { console.log('[research] ack retry failed: ' + e2.message); } }
   const plan = await researchQueries(topic);
   console.log('[research] topic «' + topic.slice(0, 60) + '» queries=' + plan.queries.length);
   const sources = await gatherMany(plan.queries);
@@ -3737,6 +3771,7 @@ async function researchReport(topic, cid) {
   if (sources.length < 4) return 'مش لاقي مصادر كفاية للموضوع ده دلوقتي. جرّب تصيغه أوسع شوية وأنا أعيد.';
   const top = sources.slice(0, 22);
   let doc = await writeReport(topic, plan.sub, top);
+  if (!doc || !doc.sections || !doc.sections.length) { console.log('[research] json writer failed, plain fallback'); doc = await writeReportPlain(topic, plan.sub, top); }
   if (!doc || !doc.sections || !doc.sections.length) return 'جمعت المصادر بس مش قادر أكتب التقرير دلوقتي، جرّب تاني بعد شوية.';
   // تحقق: كل رقم لازم يكون في مصدر مذكور
   const dropped = [];
