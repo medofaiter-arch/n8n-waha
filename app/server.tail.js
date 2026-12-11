@@ -7691,3 +7691,58 @@ send = async function (chatId, text, opts) {
   return v303SendBase(chatId, t, opts);
 };
 console.log('[v303] no-reply audit + placeholder guard + news ack armed');
+// ===== v304: تنضيف التقرير — بلا تكرار، ٣ سطور لكل محادثة، وأسماء جروبات =====
+console.log('[app] build: v304-reportclean');
+const v304Build = 'v304-reportclean';
+v301Report = async function () {
+  const out = [];
+  try {
+    const r = await pool.query("select chat_id, count(*)::int as n from audit_log where kind in ('inbound','incoming') and created_at > now() - interval '12 hours' group by chat_id order by n desc limit 8");
+    let i = 0;
+    for (const row of (r.rows || [])) {
+      i++;
+      const cid = String(row.chat_id);
+      let who = cid.slice(0, 16);
+      if (/@g\.us$/.test(cid)) {
+        who = 'جروب غير معروف';
+        try { const g = await groupName(cid); if (g) who = 'جروب «' + g + '»'; } catch (e) {}
+      } else {
+        try { const p = await personLine(cid, ''); if (p && p.line) who = p.line; } catch (e) {}
+      }
+      const seen = new Set();
+      const ins = [];
+      for (const x of (await pool.query("select text from audit_log where chat_id=$1 and kind in ('inbound','incoming') order by id desc limit 6", [cid])).rows) {
+        const t = String(x.text || '').replace(/\s+/g, ' ').trim();
+        if (!t || seen.has(t)) continue;
+        seen.add(t);
+        ins.push('«' + t.slice(0, 80) + '»');
+        if (ins.length >= 3) break;
+      }
+      const outs = [];
+      const seenO = new Set();
+      for (const x of (await pool.query("select text, kind from audit_log where chat_id=$1 and kind in ('sent','sim') order by id desc limit 4", [cid])).rows) {
+        const t = String(x.text || '').replace(/\s+/g, ' ').trim();
+        if (!t || seenO.has(t)) continue;
+        seenO.add(t);
+        outs.push('«' + t.slice(0, 80) + '»');
+        if (outs.length >= 2) break;
+      }
+      const held = [];
+      const seenH = new Set();
+      for (const x of (await pool.query("select kind, left(coalesce(text,''),60) as text from audit_log where chat_id=$1 and kind in ('held_risk','injection_blocked','quiet_deferred','stale_skip','no_reply') order by id desc limit 4", [cid])).rows) {
+        const t = String(x.text || '').replace(/\s+/g, ' ').trim();
+        const k = t + '|' + x.kind;
+        if (seenH.has(k)) continue;
+        seenH.add(k);
+        held.push('«' + t.slice(0, 55) + '» (' + x.kind + ')');
+        if (held.length >= 2) break;
+      }
+      const drafts = (await pool.query("select count(*)::int as n from drafts where chat_id=$1 and status='pending'", [cid])).rows[0].n;
+      if (drafts) held.push(drafts + ' مسودة مستنية موافقتك');
+      out.push(i + ') ' + who + '\n   عايز إيه: ' + (ins.length ? ins.join(' ') : 'مفيش') + '\n   اللي اترد: ' + (outs.length ? outs.join(' ') : 'مفيش') + '\n   محتاج رأيك: ' + (held.length ? held.join(' | ') : 'مفيش'));
+    }
+  } catch (e) { console.log('[v304] report failed: ' + String(e && e.message).slice(0, 60)); }
+  if (!out.length) return '📋 *تقرير آخر ١٢ ساعة*\nمفيش رسايل.';
+  return '📋 *تقرير آخر ١٢ ساعة* — ' + out.length + ' محادثة\n\n' + out.join('\n\n');
+};
+console.log('[v304] report cleaned: no repeats, 3 lines per chat, group names');
