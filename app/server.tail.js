@@ -4896,3 +4896,84 @@ writeReport = async function (topic, sub, sources) {
   console.log('[v247] sections=' + doc.sections.length + ' words=' + words);
   return doc;
 };
+
+// ===== v249: كل قسم نقاط مرقّمة بمرجع، والملخص من العناوين والنقاط =====
+console.log('[app] build: v249-bullets');
+function v248Norm(t) {
+  return String(t || '').toLowerCase().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[^\u0600-\u06FFa-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+async function v249Groq(prompt, sys) {
+  if (!GROQ_KEY) return '';
+  try {
+    const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + GROQ_KEY },
+      body: JSON.stringify({ model: GROQ_MODEL, messages: [{ role: 'system', content: sys }, { role: 'user', content: prompt }], max_tokens: 1600, temperature: 0.5, frequency_penalty: 0.6, presence_penalty: 0.3 })
+    });
+    if (!r.ok) { console.log('[v249] groq http ' + r.status); return ''; }
+    const j = await r.json();
+    return String((j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '').trim();
+  } catch (e) { return ''; }
+}
+async function v249Ask(prompt, maxTok) {
+  let t = await v246Gemini(prompt, V241_SYS, maxTok || 2000);
+  if (t && t.length > 200) return String(t).replace(/\*\*/g, '').trim();
+  t = await v249Groq(prompt, V241_SYS);
+  if (t && t.length > 200) return String(t).replace(/\*\*/g, '').trim();
+  await new Promise((r) => setTimeout(r, 4000));
+  t = await v249Groq(prompt, V241_SYS);
+  return String(t || '').replace(/\*\*/g, '').trim();
+}
+const V249_HEADS = ['الإطار العام والسياق', 'الأرقام الرئيسية', 'قرارات البنك المركزي', 'الأثر على تمويل المشروعات', 'القطاعات الأكثر تأثراً', 'المقارنة الإقليمية', 'التوقعات والمخاطر', 'ما يجب متابعته', 'خلافات وتحديات التطبيق', 'خلاصة القطاع المصرفي'];
+writeReport = async function (topic, sub, sources) {
+  const tkeys = v240Keys(topic);
+  const pool = v243Pool(sources);
+  let heads = V249_HEADS.slice(0, 8);
+  try {
+    const planTxt = await v249Ask('الموضوع: ' + topic + '\nاكتب 10 عناوين أقسام عربية قصيرة (٣-٦ كلمات) لتقرير عن الموضوع ده، كل عنوان في سطر، من غير ترقيم ومن غير أي كلام تاني.', 800);
+    const lines = String(planTxt || '').split('\n').map((x) => x.replace(/^[-•*\d.\s]+/, '').replace(/^#+\s*/, '').trim()).filter((x) => x.length >= 6 && x.length <= 60);
+    if (lines.length >= 6) heads = lines.slice(0, 10);
+  } catch (e) {}
+  console.log('[v249] heads=' + heads.length);
+  const writeOne = async (head, idx) => {
+    const keys = v240Keys(head).concat(tkeys).slice(0, 14);
+    let picks = v240Pick(sources, keys, 4).filter(Boolean);
+    if (picks.length < 2) picks = sources.slice(idx % Math.max(1, sources.length), (idx % Math.max(1, sources.length)) + 4).filter(Boolean);
+    const secPool = v243Pool(picks);
+    const lines = picks.map((s, i) => '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 110) + ' — ' + s.url + '\n' + String(s.text || '').slice(0, 800)).join('\n\n');
+    const ask = 'الموضوع: ' + topic + '\nالقسم: ' + head + '\n' +
+      'اكتب من ٦ إلى ٨ نقاط مرقّمة عن القسم ده. كل نقطة سطر لوحده، تبدأ بـ«١. » و«٢. » وهكذا، ومكونة من جملة أو جملتين بس، وفي آخرها المرجع [رقم المصدر]. ممنوع تكتب نفس الفكرة مرتين، وممنوع أي مقدمة أو خاتمة أو عنوان. النقطة اللي مش لاقي لها سند في المصادر متكتبهاش. ممنوع أي رقم مش موجود في المصادر.\n\nالمصادر:\n' + lines;
+    let txt = await v249Ask(ask, 1600);
+    let pts = String(txt || '').split('\n').map((x) => x.replace(/^#+\s*/, '').trim())
+      .filter((x) => x.length > 40)
+      .map((x) => x.replace(/^[-•*]\s*/, '').replace(/^[0-9\u0660-\u0669]+\s*[.)\-]\s*/, '').trim())
+      .filter((x) => x.length > 40 && v243NumOk(x, secPool));
+    const uniq = [];
+    const seen = new Set();
+    for (const p of pts) {
+      const k = v248Norm(p).split(' ').slice(0, 10).join(' ');
+      if (seen.has(k)) continue;
+      seen.add(k);
+      uniq.push(p);
+    }
+    return { h: head, p: [], b: uniq.slice(0, 8) };
+  };
+  const out = [];
+  for (let i = 0; i < heads.length; i += 2) {
+    const pair = heads.slice(i, i + 2);
+    const res = await Promise.all(pair.map((h, k) => writeOne(h, i + k).catch(() => ({ h: h, p: [], b: [] }))));
+    for (const r of res) out.push(r);
+    console.log('[v249] done ' + out.filter((x) => x.b.length).length + '/' + heads.length);
+  }
+  const doc = { title: String(topic).slice(0, 120), summary: [], sections: out.filter((x) => x.b.length) };
+  if (!doc.sections.length) return null;
+  const points = doc.sections.map((s) => s.h + ': ' + s.b.slice(0, 2).join(' ').slice(0, 220)).join('\n');
+  const sumTxt = await v249Ask('الموضوع: ' + topic + '\nمن النقاط دي اكتب خمس جمل كملخص تنفيذي، كل جملة سطر، من غير أي رقم خالص ومن غير تكرار، كل جملة عن فكرة مختلفة:\n' + points, 800);
+  let sum = String(sumTxt || '').split('\n').map((x) => x.replace(/^[-•*]\s*/, '').replace(/^#+\s*/, '').trim()).filter((x) => x.length > 40 && !/[0-9]/.test(x)).slice(0, 5);
+  if (!sum.length) sum = doc.sections[0].b.slice(0, 2);
+  doc.summary = sum;
+  const words = doc.sections.reduce((n, s) => n + s.b.join(' ').split(/\s+/).filter(Boolean).length, 0);
+  console.log('[v249] sections=' + doc.sections.length + ' points=' + doc.sections.reduce((n, s) => n + s.b.length, 0) + ' words=' + words);
+  return doc;
+};
