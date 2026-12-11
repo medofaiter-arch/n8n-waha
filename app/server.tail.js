@@ -403,9 +403,10 @@ function cairoStamp(d) {
 // سؤال عن سعر عملة أو ذهب أو عملة رقمية؟
 function looksLikePriceQuestion(t) {
   const n = norm(t);
-  const hasAsset = /(دولار|يورو|ريال|درهم|جنيه|دينار|استرليني|فرنك|ذهب|دهب|فضه|فضة|بيتكوين|ايثيريوم|سولانا|دوج|ريبل|بينانس|كريبتو|عملات رقميه)/.test(n);
+  const rawT = String(t || '');
+  const hasAsset = /(دولار|يورو|ريال|درهم|جنيه|دينار|استرليني|فرنك|ذهب|دهب|فضه|فضة|بيتكوين|ايثيريوم|سولانا|دوج|ريبل|بينانس|كريبتو|عملات رقميه)/.test(n) || /(dollar|usd|euro|eur|gold|silver|bitcoin|btc|ethereum|eth|egp|aed|sar|gbp|crypto)/i.test(rawT);
   if (!hasAsset) return false;
-  return /(سعر|بكام|بكم|كام|اسعار|صرف|يساوي|تساوي|بقى|بقت|عامل|دلوقتي|النهارده|اليوم|حاليا|الان)/.test(n);
+  return /(سعر|بكام|بكم|كام|اسعار|صرف|يساوي|تساوي|بقى|بقت|عامل|دلوقتي|النهارده|اليوم|حاليا|الان)/.test(n) || /(price|cost|rate|how much|worth|exchange)/i.test(rawT);
 }
 // سعر العملة الرقمية بالدولار: CoinGecko الأول، وبعده Binance وبعده Coinbase
 const COIN_SYMS = { bitcoin: 'BTCUSDT', ethereum: 'ETHUSDT', solana: 'SOLUSDT', dogecoin: 'DOGEUSDT', ripple: 'XRPUSDT', binancecoin: 'BNBUSDT' };
@@ -717,16 +718,17 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
     console.log('[draft] smart mode off, using canned reply as draft (no model sees the message)');
     return (await pickCannedReply(incoming)) || CANNOT_ANSWER;
   }
-  const facts = await factsList();
-  let out = CANNOT_ANSWER;
-  if (facts.length && GEMINI_KEY) out = await composeFromFacts(incoming, facts, cid);
-  else console.log('[draft] no facts stored -> fixed safe reply chat=' + cid);
-  if (out !== CANNOT_ANSWER) return out;
-  // بيانات مباشرة: صلاة / هجري / طقس
+  const nearQ = await nearAsk(incoming, cid);
+  if (nearQ) return nearQ;
   if (looksLikeTodayQ(incoming)) return await todayReply(incoming, cid);
   if (looksLikePrayerQ(incoming)) return await prayerReply(incoming, cid);
   if (looksLikeHijriQ(incoming)) return await hijriReply(incoming, cid);
   if (looksLikeWeatherQ(incoming)) return await weatherReply(incoming, cid);
+  const facts = await factsList();
+  let out = CANNOT_ANSWER;
+  if (facts.length && GEMINI_KEY && !needsWebSearch(incoming)) out = await composeFromFacts(incoming, facts, cid);
+  else if (!facts.length) console.log('[draft] no facts stored -> fixed safe reply chat=' + cid);
+  if (out !== CANNOT_ANSWER) return out;
   // سعر/صرف/ذهب/عملة رقمية: واجهة لحظية قبل أي بحث، ولو وقعت نرجع للبحث ونقول إن الرقم مش لحظي
   let priceFailed = false;
   const cmpQ = /(قارن|مقارنة|الفرق بين|أفضل|افضل|أيهما|ايهما|\bvs\b)/.test(nIn);
@@ -905,9 +907,15 @@ function needsWebSearch(t) {
   if (SEARCH_TRIGGER.test(n) || EXPLICIT_SEARCH.test(n)) return true;
   if (FACT_NOUN.test(n)) return true;
   if (QUESTION_WORD.test(n) && TIME_MARK.test(n)) return true;
+  const raw = String(t || '');
+  if (/(price|cost|how much|exchange rate|rate of|worth)/i.test(raw) && /(dollar|usd|euro|eur|gold|silver|bitcoin|btc|eth|egp|aed|sar|gbp)/i.test(raw)) return true;
+  if (/(latest news|breaking news|news today|weather|temperature|forecast)/i.test(raw)) return true;
+  if (/(who is|what is|when is|where is|how much is)/i.test(raw) && /(president|minister|price|rate|weather|news|today|tomorrow|egypt|cairo|2025|2026)/i.test(raw)) return true;
   return false;
 }
 async function onChatSearchAnswer(chatId, q) {
+  const nearS = await nearAsk(q, chatId);
+  if (nearS) return nearS;
   // v173: بناء الاستعلام من السؤال بدل ما نبعته خام
   const qn0 = norm(q || '');
   const thisYear = new Date().getFullYear();
@@ -947,7 +955,7 @@ async function onChatSearchAnswer(chatId, q) {
   const pickMix = (() => { const eg2 = srcs.filter((s) => scoreOf(s) > 0); const other2 = srcs.filter((s) => scoreOf(s) <= 0); const out2 = eg2.slice(0, 3).concat(other2.slice(0, 2)); for (const s of srcs) { if (out2.length >= 5) break; if (out2.indexOf(s) < 0) out2.push(s); } return out2.length ? out2 : srcs.slice(0, 5); })();
   const lines = pickMix.map((s, i) => '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 90) + ' — ' + s.url).join('\n');
   const ctx = pickMix.map((s, i) => '[' + (i + 1) + '] ' + String(s.title || '') + '\n' + String(s.text || '').slice(0, 1200)).join('\n\n');
-  const prompt = 'إنت ليث. رد على سؤال المستخدم اعتمادًا على المصادر اللي تحت بس. ممنوع تقول «محمد مش متأكد» أو تتكلم عن محمد بصيغة الغائب أو تحوّل الكلام له — إنت اللي بترد. مصري بسيط، من غير تحيات رسمية ولا «يا فندم» ولا «أهلاً بيك» ولا «حضرتك»، ومتكتبش أرقام المراجع زي [1] جوه النص. قواعد صارمة: (1) لو السؤال عن سعر، أول جملة فيها رقم سعر — ولو مفيش سعر للسوق اللي سأل عنه، ابدأ بأقرب سعر متاح في المصادر وقول هو من أنهي بلد وبعمله إيه، وبعدها بس قول إن سوقه هو مش موجود في المصادر. ممنوع تبدأ بـ«معنديش» ولا «المصادر المتاحة» ولا أي تحفّظ. (2) اعرض كذا سعر من كذا سوق، كل سعر مع بلده وعملته، ومصر الأول لو موجود، وبعدين الخليج والدولار العالمي — بس من اللي المصادر قالته فعلًا. (3) لو مصدر فيه سعر من غير سوق واضح، قول إنه من المصدر الفلاني بدل ما تخمّن البلد. (4) لو السؤال حدد موديل، جاوب على نفس الموديل أو قول إنك مش لاقيه؛ ولو اللي في المصادر موديل متوقع أو مسرّب بس، قول كده في جملة قصيرة. (5) متخترعش سعر ولا بلد. (6) اكتب «أقدر» و«أكيد» بالهمزة. (7) ممنوع جداول ماركداون وممنوع ** وممنوع تكتب «المصدر» أو أي رقم مرجع جوه النص — المصادر بتتحط تحت لوحدها.';
+  const prompt = 'إنت ليث. رد على سؤال المستخدم اعتمادًا على المصادر اللي تحت بس. ممنوع تقول «محمد مش متأكد» أو تتكلم عن محمد بصيغة الغائب أو تحوّل الكلام له — إنت اللي بترد. مصري بسيط، من غير تحيات رسمية ولا «يا فندم» ولا «أهلاً بيك» ولا «حضرتك»، ومتكتبش أرقام المراجع زي [1] جوه النص. قواعد صارمة: (1) لو السؤال عن سعر، أول جملة فيها رقم سعر — ولو مفيش سعر للسوق اللي سأل عنه، ابدأ بأقرب سعر متاح في المصادر وقول هو من أنهي بلد وبعمله إيه، وبعدها بس قول إن سوقه هو مش موجود في المصادر. ممنوع تبدأ بـ«معنديش» ولا «المصادر المتاحة» ولا أي تحفّظ. (2) اعرض كذا سعر من كذا سوق، كل سعر مع بلده وعملته، ومصر الأول لو موجود، وبعدين الخليج والدولار العالمي — بس من اللي المصادر قالته فعلًا. (3) لو مصدر فيه سعر من غير سوق واضح، قول إنه من المصدر الفلاني بدل ما تخمّن البلد. (4) لو السؤال حدد موديل، جاوب على نفس الموديل أو قول إنك مش لاقيه؛ ولو اللي في المصادر موديل متوقع أو مسرّب بس، قول كده في جملة قصيرة. (5) متخترعش سعر ولا بلد. (6) اكتب «أقدر» و«أكيد» بالهمزة. (7) ممنوع جداول ماركداون وممنوع ** وممنوع تكتب «المصدر» أو أي رقم مرجع جوه النص — المصادر بتتحط تحت لوحدها. (8) لو السؤال عن «أقرب» مكان: متقولش «أقرب» ولا «قريب منك» — إنت مش عارف هو فين — وسمّي البلد والمنطقة بوضوح عشان يبقى عارف النتيجة منين.';
   let ans = '';
   try { ans = await askGemini(chatId, 'السؤال: ' + q + '\n\nالمصادر:\n' + ctx, 'auto', prompt); } catch (e) { console.log('[onchat-search] model failed: ' + e.message); }
   ans = String(ans || '').trim();
