@@ -93,6 +93,29 @@ ROUTES = """
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ count: rows.length, rows }, null, 1));
     }
+    if (url.pathname === '/admin/model-probe') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const model = String(url.searchParams.get('model') || 'gemini-3.8-flash');
+      const q = String(url.searchParams.get('q') || 'قول تمام بس');
+      const key = String(process.env.GEMINI_API_KEY || '');
+      let status = 0, body = '';
+      try {
+        const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: q }] }], generationConfig: { maxOutputTokens: 40 } }) });
+        status = r.status;
+        body = String(await r.text()).split(key).join('***').slice(0, 700);
+      } catch (e) { body = 'ERR ' + String((e && e.message) || e); }
+      console.log('[probe] ' + model + ' -> ' + status);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ model, status, body }));
+    }
+    if (url.pathname === '/admin/chain-test') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const t0 = Date.now();
+      let out = '', err = '';
+      try { out = String(await askFallbacks('قول تمام بس', 'إنت مساعد، رد بكلمة واحدة.', 'manual-chain-test') || ''); } catch (e) { err = String((e && e.message) || e); }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ answered: out ? true : false, text: out.slice(0, 200), error: err, ms: Date.now() - t0, groq_configured: !!GROQ_KEY, openrouter_configured: !!OPENROUTER_KEY }));
+    }
     if (url.pathname === '/admin/sumtest') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const cid = String(url.searchParams.get('chat') || 'simA@test');
