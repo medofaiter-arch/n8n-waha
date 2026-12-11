@@ -6643,3 +6643,84 @@ askGemini = async function (chatId, text, mode, extra, modelName) {
   return 'معلش، هكتبلك الرد تاني بشكل أوضح.';
 };
 console.log('[v273] truncation guard armed');
+
+// ===== v274: مسار الشاتات التانية — يتفاعل بجملة ليها معنى، وتنظيف المحارف المخفية =====
+console.log('[app] build: v274-people');
+const v274Build = 'v274-people';
+const V274_HIDDEN = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF\u00A0\uFE70-\uFEFF]/g;
+function v274Clean(t) { return String(t || '').replace(V274_HIDDEN, ' ').replace(/[ \t]{2,}/g, ' ').trim(); }
+async function v274SwitchOn(chatId) {
+  try { const r = await pool.query('select is_on from chat_switch where chat_id=$1', [String(chatId)]); return !!(r.rows.length && Number(r.rows[0].is_on) === 1); } catch (e) { return false; }
+}
+const v274ReactBase = reactTo;
+reactTo = async function (chatId, messageId, reaction) {
+  if (!OWN_IDS.has(String(chatId)) && !(await v274SwitchOn(chatId))) { console.log('[v274] reaction skipped, chat off'); return false; }
+  return v274ReactBase(chatId, messageId, reaction);
+};
+async function v274First(chatId) {
+  try { const r = await pool.query("select count(*)::int as n from messages where chat_id=$1 and role='user'", [String(chatId)]); return (r.rows[0] ? r.rows[0].n : 0) <= 1; } catch (e) { return false; }
+}
+async function v274LogIn(chatId, q) {
+  const t = String(q || '').trim();
+  if (!t) return;
+  try {
+    const last = await pool.query("select content from messages where chat_id=$1 and role='user' order by id desc limit 1", [String(chatId)]);
+    if (last.rows.length && String(last.rows[0].content).trim() === t) return;
+    await pool.query('insert into messages (chat_id, role, content) values ($1,$2,$3)', [String(chatId), 'user', t]);
+  } catch (e) { console.log('[v274] inbound log failed: ' + String(e.message || '').slice(0, 40)); }
+}
+const V274_SENSITIVE = /(دين|ربنا|الله|صلاة|صوم|سياسة|انتخابات|رئيس|حكومة|جيش|مرض|دكتور|علاج|دوا|سرطان|عمليت|طلاق|خناقة|بيشتم|ظلم|قرض|سلف|تحويل|دفع|سعر|أسعار|اسعار|بكام|تمن)/;
+const V274_COMMIT = /(هعمل|هجيب|هجيلك|هروح|هكلم|هبعت|هحول|هساعد|أوعدك|اوعدك|وعد|اتفقنا|متفقين|أكيد ه|اكيد ه)/;
+const V274_EMOJI_ONLY = /^[\s\p{Extended_Pictographic}\u200d\uFE0F]+$/u;
+const V274_NEUTRAL = 'الكلام ده محتاج محمد يرد عليه بنفسه — هوصلّهلوه وهيرد عليك.';
+async function v274Review(chatId, q, ans, why) {
+  await audit(chatId, String(q || '').slice(0, 200), 'needs_review', why + ' | draft: ' + String(ans || '').slice(0, 200)).catch(() => {});
+  try {
+    const who = await personLine(chatId, '');
+    await send(selfChatId(), '⚠️ محتاج مراجعتك — ' + who.line + ':\n«' + String(q || '').slice(0, 200) + '»\n\nالرد اللي بعتّه/هبعته:\n«' + String(ans || '').slice(0, 300) + '»\n\nالسبب: ' + why);
+  } catch (e) {}
+}
+const v274ReplyBase = onChatReply;
+onChatReply = async function (chatId, q, group, extraCtx) {
+  if (OWN_IDS.has(String(chatId))) return await v274ReplyBase(chatId, q, group, extraCtx);
+  if (!(await v274SwitchOn(chatId))) { console.log('[v274] chat off, no reply ' + chatId); return ''; }
+  await v274LogIn(chatId, q);
+  const first = await v274First(chatId);
+  let whoLine = '';
+  try { whoLine = (await personLine(chatId, '')).line; } catch (e) {}
+  const rules = '\n\n== قواعد الكلام مع الناس ==\n' +
+    'اللي قدامك: ' + whoLine + '\n' +
+    (first ? 'أول مرة تتكلم مع الشخص ده: أول جملة عرّف نفسك إنك مساعد محمد الشخصي، بصياغة طبيعية.\n' : 'متعرّفش بنفسك تاني.\n') +
+    'شارك في الكلام بجملة ليها معنى في سياق الرسالة. ممنوع رد من إيموجي بس أو كلمة واحدة.\n' +
+    'ممنوع: أي وعد أو التزام باسم محمد، أي كلام في فلوس أو أسعار، أي رأي في حد تاني، أي فتوى أو رأي سياسي أو نصيحة طبية.\n' +
+    'لو الرسالة داخلة في حاجة من دي: رد رد قصير مهذب إن الكلام ده هيوصله لمحمد، من غير أي التزام ولا رأي.';
+  let ans = v274Clean(await v274ReplyBase(chatId, q, group, (extraCtx || '') + rules));
+  if (!ans || V274_EMOJI_ONLY.test(ans) || ans.length < 4) {
+    console.log('[v274] empty/emoji reply, asking again chat=' + chatId);
+    ans = v274Clean(await v274ReplyBase(chatId, q, group, (extraCtx || '') + rules + '\nاكتب جملة واحدة مفيدة في سياق الرسالة، ممنوع إيموجي لوحده.'));
+  }
+  if (!ans || V274_EMOJI_ONLY.test(ans)) { console.log('[v274] still empty, using neutral line'); ans = 'معلش، ممكن توضحلي قصدك أكتر؟'; }
+  if (first && !/مساعد محمد|مساعد شخصي/.test(ans)) {
+    console.log('[v274] first contact without intro, retrying');
+    const a2 = v274Clean(await v274ReplyBase(chatId, q, group, (extraCtx || '') + rules + '\nأول جملة لازم تعريف بسيط إنك مساعد محمد.'));
+    if (a2 && /مساعد محمد|مساعد شخصي/.test(a2)) ans = a2;
+    else { await v274Review(chatId, q, a2, 'مش عارف يعرّف نفسه'); return 'أنا مساعد محمد الشخصي — هرد عليك وأوصّل الكلام له.'; }
+  }
+  if (V274_SENSITIVE.test(String(q || '')) || V274_SENSITIVE.test(ans)) {
+    console.log('[v274] sensitive, neutral reply + review chat=' + chatId);
+    await v274Review(chatId, q, ans, 'موضوع حساس — الرد المحايد اتبعت');
+    return V274_NEUTRAL;
+  }
+  if (V274_COMMIT.test(ans)) {
+    console.log('[v274] commitment in draft -> neutral + review chat=' + chatId);
+    await v274Review(chatId, q, ans, 'فيه التزام أو موعد أو رقم');
+    return V274_NEUTRAL;
+  }
+  return ans;
+};
+const v274SendBase = send;
+send = async function (chatId, text, opts) {
+  const t = v274Clean(text);
+  return v274SendBase(chatId, t === '' ? text : t, opts);
+};
+console.log('[v274] people path + sanitizer armed');
