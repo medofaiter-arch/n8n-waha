@@ -6995,3 +6995,49 @@ send = async function (chatId, text, opts) {
   return v281SendBase(chatId, t2, opts);
 };
 console.log('[v281] clock-before-search + label cleanup armed');
+// ===== v282: مفيش سكوت بسبب فلتر + الحساب قبل سعر العملة + تاريخ كام =====
+console.log('[app] build: v282-nosilence');
+const v282Build = 'v282-nosilence';
+const v282EndsOkBase = v273EndsOk;
+v273EndsOk = function (t) {
+  const s = String(t || '').trim();
+  if (!s) return true;
+  const stripped = s.replace(/[\s\u200D\uFE0F\u{1F000}-\u{1FAFF}\u2600-\u27BF\u2B00-\u2BFF!؟?….,،:;)"'»]+$/gu, '');
+  if (stripped !== s && stripped.length >= 12) return true;
+  return v282EndsOkBase(t);
+};
+const v282SendBase = send;
+send = async function (chatId, text, opts) {
+  const t = String(text == null ? '' : text);
+  let r;
+  try { r = await v282SendBase(chatId, t, opts); } catch (e) { r = false; console.log('[v282] send threw: ' + String(e && e.message).slice(0, 60)); }
+  if (r === false && t.trim()) {
+    console.log('[v282] filter refused, sending anyway (never silent)');
+    try { return await v273SendBase(chatId, t, opts); } catch (e) { console.log('[v282] raw resend failed: ' + String(e && e.message).slice(0, 60)); return false; }
+  }
+  return r;
+};
+const v282PriceBase = looksLikePriceQuestion;
+looksLikePriceQuestion = function (t) {
+  const n = norm(String(t || ''));
+  if (/(اقسم|نقسم|قسط|قسمهم|احسب|احسبلي|النسبه|نسبه|ضرب|طرح|جمع|طرحهم|ضربهم)/.test(n)) return false;
+  if (/[0-9٠-٩]\s*[+\-*×÷\/]\s*[0-9٠-٩]/.test(String(t || ''))) return false;
+  return v282PriceBase(t);
+};
+const v282SearchBase = needsWebSearch;
+needsWebSearch = function (t) {
+  const n = norm(String(t || ''));
+  const newsish = /(اخبار|خبر|احداث|نتائج|اسعار|سعر|مباراه|مباريات|بورصه|دولار|يورو|ذهب)/.test(n);
+  const localQ = /(تاريخ كام|كام التاريخ|تاريخ اليوم|تاريخ النهارده|كام الساعه|الساعه كام|الوقت كام|كام يوم|كام شهر|كام سنه)/.test(n);
+  if (localQ && !newsish) { console.log('[v282] local time/date question, no web search'); return false; }
+  return v282SearchBase(t);
+};
+const v282ReplyBase = onChatReply;
+onChatReply = async function (chatId, q, group, extraCtx) {
+  const a = await v282ReplyBase(chatId, q, group, extraCtx);
+  if (a && String(a).trim()) return a;
+  try { if (typeof v274SwitchOn === 'function' && !(await v274SwitchOn(chatId))) return a; } catch (e) { return a; }
+  console.log('[v282] empty answer, sending a fallback instead of silence');
+  return 'معلش، مقدرتش أجاوب على ده دلوقتي. جرّب تسألني تاني بعد شوية.';
+};
+console.log('[v282] no-silence + math-first + date fixes armed');
