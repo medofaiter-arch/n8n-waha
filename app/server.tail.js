@@ -5631,3 +5631,61 @@ askGemini = async function (chatId, text, mode, extra, modelName) {
   finally { v258Busy = false; }
   return await v258Base(chatId, text, mode, extra, modelName);
 };
+
+// ===== v259: نداء واحد JSON فيه الاستنتاج والرد + تحقق من الاتساق + fallback للتحليل =====
+console.log('[app] build: v259-jsonthink');
+const v259Base = v254Orig;
+let v259Busy = false;
+async function v259Think(s) {
+  const ask = 'السؤال: ' + s + '\n\nفكّر الأول: إيه الهدف؟ إيه القيود اللي لازم تتحقق؟ أي خيار بيحققهم؟\n' +
+    'بعدين رد على السؤال بالمصري.\n' +
+    'ردّك JSON بس بالشكل ده: {"conclusion":"الاستنتاج في جملة واحدة","reply":"الرد النهائي للمستخدم في جملة أو اتنين بالمصري"}';
+  const sys = 'إنت محلل منطقي ومساعد مصري. ردّك JSON صحيح بس، من غير أي كلام براه. الرد لازم يوافق الاستنتاج.';
+  let t = '';
+  try { t = await v246Gemini(ask, sys, 800); } catch (e) { console.log('[v259] gemini think failed: ' + String(e.message).slice(0, 50)); }
+  if (!t || t.indexOf('{') < 0) {
+    try { t = await v249Groq(ask, sys); } catch (e) { console.log('[v259] groq think failed: ' + String(e.message).slice(0, 50)); }
+  }
+  if (!t || t.indexOf('{') < 0) return null;
+  const m = String(t).match(/\{[\s\S]*\}/);
+  if (!m) return null;
+  try {
+    const j = JSON.parse(m[0]);
+    const c = String(j.conclusion || '').trim();
+    const r = String(j.reply || '').trim();
+    if (!c || !r) return null;
+    return { conclusion: c, reply: r };
+  } catch (e) { console.log('[v259] json parse failed'); return null; }
+}
+function v259Negates(reply, conclusion) {
+  const r = v248Norm(reply);
+  const c = v248Norm(conclusion);
+  const pairs = [['بالعربية', 'مشي'], ['بالعربيه', 'مشي'], ['مشي', 'بالعربية'], ['مشي', 'بالعربيه']];
+  for (const p of pairs) {
+    if (c.indexOf(p[0]) >= 0 && r.indexOf(p[1]) >= 0 && r.indexOf(p[0]) < 0) return true;
+  }
+  return false;
+}
+askGemini = async function (chatId, text, mode, extra, modelName) {
+  const s = String(text || '');
+  if (v259Busy || !v254NeedsThink(s)) return await v259Base(chatId, text, mode, extra, modelName);
+  try {
+    v259Busy = true;
+    const math = v254Math(s);
+    let got = await v259Think(s);
+    if (got && math.length) got.conclusion += ' | حساب: ' + math.join(' | ');
+    if (got && !v259Negates(got.reply, got.conclusion)) {
+      console.log('[v259] json ok, reply follows conclusion');
+      return got.reply;
+    }
+    if (got) console.log('[v259] reply contradicts conclusion, retrying once');
+    const forced = 'السؤال: ' + s + '\n\nردك لازم يوافق الاستنتاج ده: ' + (got ? got.conclusion : 'الجواب لازم يخلّي الهدف يتم') +
+      '\nاكتب الرد النهائي بالمصري في جملة أو اتنين، وممنوع تقول العكس.' + (math.length ? '\nحساب بالكود: ' + math.join(' | ') : '');
+    const second = await v259Base(chatId, forced, mode, extra, modelName);
+    if (second && !v259Negates(second, got ? got.conclusion : '')) return second;
+    console.log('[v259] analysis ignored after two tries');
+    return got ? got.reply : await v259Base(chatId, text, mode, extra, modelName);
+  } catch (e) { console.log('[v259] think failed: ' + String(e.message).slice(0, 50)); }
+  finally { v259Busy = false; }
+  return await v259Base(chatId, text, mode, extra, modelName);
+};
