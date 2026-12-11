@@ -4442,3 +4442,138 @@ writeReport = async function (topic, sub, sources) {
   console.log('[v241] doc sections=' + doc.sections.length + ' summary=' + doc.summary.length + ' words=' + doc.sections.reduce((n, s) => n + s.p.join(' ').split(/\s+/).length, 0));
   return doc;
 };
+
+// ===== v242: الأرقام والأقواس بتترسم كوحدات LTR كاملة (متقسمة runs حسب النص) + فحص سلامة الرسم + فلتر خلاصات على العنوان =====
+console.log('[app] build: v242-numerals');
+pdfTokensEngine = function () {
+  const PDFDocument = require('pdfkit');
+  const PAGE_W = 595.28, PAGE_H = 841.89, M = 48, CW = PAGE_W - 2 * M, SPACE = 3.2;
+  const RE_AR = /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/;
+  const RE_LAT = /[0-9A-Za-z\u0660-\u0669\u06F0-\u06F9]/;
+  function runsOfToken(tok) {
+    const chars = Array.from(String(tok));
+    const out = [];
+    let cur = '', kind = null;
+    const flush = () => { if (cur) { out.push({ s: cur, ar: kind === 'ar' }); cur = ''; } };
+    for (const ch of chars) {
+      let k;
+      if (RE_AR.test(ch)) k = 'ar';
+      else if (RE_LAT.test(ch)) k = 'lat';
+      else k = kind === null ? 'lat' : kind;
+      if (kind === null) { kind = k; cur = ch; continue; }
+      if (k === kind) { cur += ch; continue; }
+      flush(); kind = k; cur = ch;
+    }
+    flush();
+    return out;
+  }
+  function visualRuns(toks) {
+    const out = [];
+    for (let i = toks.length - 1; i >= 0; i--) {
+      const rs = runsOfToken(toks[i]);
+      for (let k = rs.length - 1; k >= 0; k--) out.push(rs[k]);
+    }
+    return out;
+  }
+  function checkLine(toks) {
+    const want = toks.map((t) => Array.from(String(t))).reduce((a, b) => a.concat(b), []);
+    const got = visualRuns(toks).map((r) => Array.from(r.s)).reduce((a, b) => a.concat(b), []).reverse();
+    if (got.length !== want.length) throw new Error('bidi length mismatch');
+    for (let i = 0; i < want.length; i++) if (got[i] !== want[i]) throw new Error('bidi order mismatch at ' + i);
+  }
+  return async function build(fontBuffer, blocks) {
+    const doc = new PDFDocument({ size: 'A4', margin: M, autoFirstPage: true, bufferPages: true });
+    doc.registerFont('ar', fontBuffer);
+    let y = M;
+    const bottom = PAGE_H - M - 18;
+    const ensure = (h) => { if (y + h > bottom) { doc.addPage(); y = M; } };
+    const tokensOf = (line) => {
+      const raw = String(line).trim().split(/\s+/).filter(Boolean);
+      const out = [];
+      for (const w of raw) {
+        if (out.length && /^[،.:؛؟!]$/.test(w)) { out[out.length - 1] += w; continue; }
+        out.push(w);
+      }
+      return out;
+    };
+    const widthOfRuns = (runs, size) => {
+      doc.font('ar').fontSize(size);
+      let w = 0;
+      for (const r of runs) w += doc.widthOfString(r.s);
+      return w + SPACE * Math.max(0, runs.length - 1);
+    };
+    const wrap = (text, size) => {
+      const toks = tokensOf(text);
+      const lines = [];
+      let cur = [];
+      for (const t of toks) {
+        const cand = cur.concat([t]);
+        if (!cur.length || widthOfRuns(visualRuns(cand), size) <= CW) cur = cand;
+        else { lines.push(cur); cur = [t]; }
+      }
+      if (cur.length) lines.push(cur);
+      return lines;
+    };
+    const drawLine = (toks, size) => {
+      doc.font('ar').fontSize(size);
+      checkLine(toks);
+      const runs = visualRuns(toks);
+      const widths = runs.map((r) => doc.widthOfString(r.s));
+      const total = widths.reduce((a, b) => a + b, 0) + SPACE * Math.max(0, runs.length - 1);
+      let x = M + CW - total;
+      for (let i = 0; i < runs.length; i++) {
+        doc.text(runs[i].s, x, y, { lineBreak: false });
+        x += widths[i] + SPACE;
+      }
+      y += size * 1.72;
+    };
+    const para = (text, size, gap) => {
+      for (const ln of wrap(text, size)) { ensure(size * 1.72); drawLine(ln, size); }
+      y += gap == null ? 4 : gap;
+    };
+    for (const b of blocks) {
+      if (b.type === 'title') { y += 6; ensure(40); para(b.text, 19, 10); }
+      else if (b.type === 'h2') { y += 8; ensure(30); para(b.text, 13.5, 4); }
+      else if (b.type === 'p') para(b.text, 11.5, 5);
+      else if (b.type === 'li') para('- ' + b.text, 11.5, 2);
+      else if (b.type === 'src') para(b.text, 8.5, 1);
+      else if (b.type === 'space') y += (b.h || 6);
+      else if (b.type === 'pagebreak') { doc.addPage(); y = M; }
+    }
+    const range = doc.bufferedPageRange();
+    for (let i = 0; i < range.count; i++) {
+      doc.switchToPage(range.start + i);
+      doc.font('ar').fontSize(8).fillColor('#666');
+      const label = 'صفحة ' + (i + 1) + ' من ' + range.count;
+      const w = doc.widthOfString(label);
+      doc.text(label, M + (CW - w) / 2, PAGE_H - M - 8, { lineBreak: false });
+      doc.fillColor('#000');
+    }
+    const chunks = [];
+    const done = new Promise((resolve, reject) => {
+      doc.on('data', (c) => chunks.push(c));
+      doc.on('end', () => resolve(Buffer.concat(chunks)));
+      doc.on('error', reject);
+    });
+    doc.end();
+    return done;
+  };
+};
+v239Feed = async function (f, keys) {
+  try {
+    const xml = await fetchText(f.url, 12000);
+    if (!xml) return [];
+    const items = v239Items(xml, 20);
+    const hit = [];
+    for (const s of items) {
+      const title = String(s.title || '').toLowerCase();
+      let n = 0;
+      for (const k of keys) if (title.indexOf(k) >= 0) n++;
+      if (keys.length >= 3 && n < 2) continue;
+      if (keys.length < 3 && keys.length && n < 1) continue;
+      hit.push(s);
+    }
+    if (hit.length) console.log('[v242] feed ' + hostOfUrl(f.url) + ' matched=' + hit.length);
+    return hit;
+  } catch (e) { return []; }
+};
