@@ -6889,3 +6889,44 @@ send = async function (chatId, text, opts) {
   return v278SendBase(chatId, t, opts);
 };
 console.log('[v278] keep-answer + evidence detector + groq fallback armed');
+
+// ===== v279: إلغاء الطابور القديم + حارس الأرقام + باج «انت» =====
+console.log('[app] build: v279-fixes');
+const v279Build = 'v279-fixes';
+pool.query('alter table send_outbox add column if not exists cancelled boolean not null default false')
+  .then(() => console.log('[v279] send_outbox.cancelled ready'))
+  .catch((e) => console.log('[v279] alter failed: ' + String(e.message || '').slice(0, 60)));
+// ١) الطابور: أي حاجة أقدم من ساعة تتلغي (تتعلّم cancelled، مش بتتمسح)
+const v279FlushBase = v264Flush;
+v264Flush = async function () {
+  try {
+    const r = await pool.query("update send_outbox set cancelled=true, last_error='cancelled: older than 1h' where cancelled=false and created_at < now() - interval '1 hour'");
+    if (r.rowCount) console.log('[v279] cancelled ' + r.rowCount + ' stale queued sends');
+  } catch (e) {}
+  return v279FlushBase();
+};
+// ٢) حارس الأرقام: ميتدخلش غير لو فيه أرقام فعلية أو طلب حساب صريح
+const v279NeedsBase = v265Needs;
+v265Needs = function (s) {
+  const t = String(s || '');
+  const hasDigits = /[0-9٠-٩]/.test(t);
+  const explicit = /(احسب|احسبلي|كام يساوي|المجموع|النسبة|نسبة|ضرب|قسمة|طرح|جمع)/.test(t);
+  if (!hasDigits && !explicit) {
+    const noMath = v279NeedsBase(t);
+    if (noMath && /(كام|نسبة|احسب)/.test(t) && !hasDigits) return false;
+    return noMath;
+  }
+  return v279NeedsBase(t) || explicit;
+};
+// ٣) باج «انت»: ممنوع استبدال «محمد» وسط جملة عادية
+const v279SecondBase = secondPerson;
+secondPerson = function (s) {
+  let t = String(s || '');
+  t = t.replace(/(^|[.!؟\n]\s*)محمد(\s|$)/g, '$1انت$2');
+  const V = [['بيحب','بتحب'],['قال','قلت'],['راح','رحت'],['بقى','بقيت'],['هيرد','هترد'],['هيوصل','هتوصل'],['بيكره','بتكره'],['بيشتغل','بتشتغل'],['هيعمل','هتعمل'],['عنده','عندك'],['معندوش','معندكش'],['بيقول','بتقول']];
+  for (const [a, b] of V) t = t.replace(new RegExp('محمد\\s+' + a, 'g'), 'انت ' + b);
+  t = t.replace(/صاحبك\s+محمد/g, 'صاحبك');
+  t = t.replace(/لمحمد/g, 'لك');
+  return t;
+};
+console.log('[v279] queue cancel + number guard + second-person fix armed');
