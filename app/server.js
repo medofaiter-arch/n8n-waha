@@ -195,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v213-letters';
+const BUILD = 'v214-sources';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -3378,10 +3378,12 @@ async function tavilySearch(query, maxN, domains) {
 // ===== ترتيب جودة المصادر — عدّل الجداول هنا وبس =====
 const SOURCE_QUALITY = {
   tier1: ['who.int', 'worldbank.org', 'un.org', 'imf.org', 'oecd.org', 'reuters.com', 'apnews.com', 'bbc.com', 'bbc.co.uk',
+    'bloomberg.com', 'ft.com', 'wsj.com', 'cnbc.com', 'afp.com',
     'aljazeera.net', 'aljazeera.com', 'ahram.org.eg', 'youm7.com', 'shorouknews.com', 'masrawy.com', 'enterprise.press',
     'nature.com', 'sciencedirect.com', 'springer.com', 'arxiv.org', 'nih.gov', 'cdc.gov', 'ecb.europa.eu', 'github.com',
     'docs.python.org', 'developer.mozilla.org', 'nodejs.org', 'w3.org'],
-  tier2: ['theverge.com', 'arstechnica.com', 'wired.com', 'techcrunch.com', 'cnet.com', 'zdnet.com', 'engadget.com',
+  tier2: ['ground.news', 'maspero.eg', 'euronews.com', 'dw.com', 'france24.com', 'alhurra.com', 'alarabiya.net', 'skynewsarabia.com',
+    'theverge.com', 'arstechnica.com', 'wired.com', 'techcrunch.com', 'cnet.com', 'zdnet.com', 'engadget.com',
     'theguardian.com', 'nytimes.com', 'cnn.com', 'washingtonpost.com', 'economist.com', 'forbes.com', 'hbr.org',
     'proton.me', 'mawdoo3.com', 'almasryalyoum.com', 'elwatannews.com', 'mubasher.info', 'wuzzuf.net', 'btech.com',
     'jumia.com.eg', 'noon.com', 'amazon.eg', 'diffen.com', 'investopedia.com', 'statista.com',
@@ -3406,7 +3408,8 @@ function tierOf(url) {
   if (/(^|\.)edu(\.[a-z]{2})?$/.test(h) || /\.edu\./.test(h)) return { score: sc.edu, tier: 1, weak: false };
   if (h.endsWith('.org')) return { score: sc.org, tier: 2, weak: false };
   if (/(^|\.)wikipedia\.org$/.test(h)) return { score: sc.wiki, tier: 2, weak: false };
-  return { score: sc.unknown, tier: 3, weak: true };
+  // v214: مصدر مش في القوايم مش معناه إنه ضعيف — بينزل في الترتيب بس، ومبيتلبسش لافتة
+  return { score: sc.unknown, tier: 3, weak: false };
 }
 const AR_MONTHS = { 'يناير': 0, 'فبراير': 1, 'مارس': 2, 'أبريل': 3, 'ابريل': 3, 'مايو': 4, 'يونيو': 5, 'يوليو': 6, 'أغسطس': 7, 'اغسطس': 7, 'سبتمبر': 8, 'أكتوبر': 9, 'اكتوبر': 9, 'نوفمبر': 10, 'ديسمبر': 11 };
 function dateOf(when) {
