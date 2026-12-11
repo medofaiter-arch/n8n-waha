@@ -195,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v192-wiring';
+const BUILD = 'v193-reminders';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -857,9 +857,30 @@ function parseReminder(text) {
     const ack = 'تمام، هفكّرك ' + (sameDay ? '' : 'بكرة ') + 'الساعة ' + (hh % 12 === 0 ? 12 : hh % 12) + ' ' + ampm;
     return { ms: target.getTime() - nowD.getTime(), what: what2 || 'التذكير', unit: 'clock', n: hh, at: target.toISOString(), ack: ack };
   }
+  const halfM = n.match(/(نص|نصف|ربع)\s*ساع/);
+  if (halfM) {
+    const mins = /ربع/.test(halfM[1]) ? 15 : 30;
+    const msH = mins * 60000;
+    const wH = cleanReminderWhat(text);
+    return { ms: msH, what: wH || 'التذكير', unit: 'half', n: mins, at: new Date(Date.now() + msH).toISOString(), ack: 'تمام، هفكّرك بعد ' + (mins === 15 ? 'ربع ساعة' : 'نص ساعة') };
+  }
+  const DAYS = ['الأحد', 'الاتنين', 'الثلاثاء', 'الأربع', 'الخميس', 'الجمعة', 'السبت'];
+  const dayM = n.match(/(السبت|الاحد|الأحد|الاتنين|الاثنين|الثلاثاء|الاربع|الأربع|الخميس|الجمعه|الجمعة)/);
+  if (dayM && !hourM) {
+    const map = { 'السبت': 6, 'الاحد': 0, 'الأحد': 0, 'الاتنين': 1, 'الاثنين': 1, 'الثلاثاء': 2, 'الاربع': 3, 'الأربع': 3, 'الخميس': 4, 'الجمعه': 5, 'الجمعة': 5 };
+    const want = map[dayM[1]];
+    const nowD2 = new Date();
+    const tgt = new Date(nowD2.getTime());
+    let add = (want - tgt.getDay() + 7) % 7;
+    if (add === 0) add = 7;
+    tgt.setDate(tgt.getDate() + add);
+    tgt.setHours(9, 0, 0, 0);
+    const wD = cleanReminderWhat(text);
+    return { ms: tgt.getTime() - nowD2.getTime(), what: wD || 'التذكير', unit: 'day', n: want, at: tgt.toISOString(), ack: 'تمام، هفكّرك ' + DAYS[want] + ' الساعة 9 الصبح' };
+  }
   const m = n.match(/(بعد|في|خلال)\s+(\d+)?\s*(دقيقه|دقايق|دقيقتين|ساعه|ساعات|ساعتين|يوم|ايام|يومين|اسبوع)/);
   if (!m) return null;
-  let n2 = Number(m[2]);
+  let n2 = m[2] ? Number(m[2]) : 1;
   const unit = m[3];
   if (/دقيقتين/.test(unit)) n2 = 2;
   if (/ساعتين/.test(unit)) n2 = 2;
@@ -1727,11 +1748,19 @@ async function finalizeReply(chatId, incoming, reply, regen, hint) {
   }
   out = presendFix(out) || out;
   try {
-    if (/(chatgpt|openai|gemini|gpt-?\d|anthropic|\u0643\u0644\u0648\u062f|bard|\u0646\u0645\u0648\u0630\u062c \u0644\u063a\u0647|\u0646\u0645\u0648\u0630\u062c \u0644\u063a\u0629)/i.test(out)) {
-      console.log('[persona] model leak blocked chat=' + chatId + ' | ' + out.slice(0, 50));
-      out = '\u0623\u0646\u0627 \u0644\u064a\u062b\u060c \u0645\u0633\u0627\u0639\u062f\u0643. \u0642\u0648\u0644\u064a \u0645\u062d\u062a\u0627\u062c \u0625\u064a\u0647 \u0648\u0623\u0646\u0627 \u0623\u0633\u0627\u0639\u062f\u0643.';
+    const prodRe = /(chatgpt|openai|gemini|gpt-?\d|anthropic|\u0643\u0644\u0648\u062f|claude|bard|\u0646\u0645\u0648\u0630\u062c \u0644\u063a\u0629|\u0646\u0645\u0648\u0630\u062c \u0644\u063a\u0647)/i;
+    const pm = out.match(prodRe);
+    if (pm) {
+      const at = out.toLowerCase().indexOf(pm[0].toLowerCase());
+      const win = out.slice(Math.max(0, at - 45), at + pm[0].length + 25);
+      const selfRef = /(\u0623\u0646\u0627 |\u0623\u0646\u0627$|\u0627\u0646\u0627 |\u0627\u0646\u0649|\u0625\u0646\u064a|\u0627\u0633\u0645\u064a|\u0627\u0633\u0645\u0649|\u0634\u063a\u0627\u0644 \u0628\u064a\u0647|\u0634\u063a\u0627\u0644 \u0639\u0644\u0649|\u0645\u0628\u0646\u064a \u0639\u0644\u0649|\u0645\u0628\u0646\u0649 \u0639\u0644\u0649|\u0646\u0633\u062e\u0629 \u0645\u0646|i am|i'm)/i.test(win);
+      if (selfRef) {
+        console.log('[persona] model leak blocked chat=' + chatId + ' | ' + out.slice(0, 50));
+        out = '\u0623\u0646\u0627 \u0644\u064a\u062b\u060c \u0645\u0633\u0627\u0639\u062f\u0643. \u0642\u0648\u0644\u064a \u0645\u062d\u062a\u0627\u062c \u0625\u064a\u0647 \u0648\u0623\u0646\u0627 \u0623\u0633\u0627\u0639\u062f\u0643.';
+      }
     }
-    if (/(\u0623\u0646\u0627 \u0645\u062d\u0645\u062f|\u0628\u0635\u0641\u062a\u064a \u0645\u062d\u0645\u062f|\u0628\u0635\u0641\u062a\u0643 \u0645\u062d\u0645\u062f)/.test(out)) {
+    const isDraft = /(\u0627\u0643\u062a\u0628|\u0627\u0643\u062a\u0628\u0644\u064a|\u0631\u0633\u0627\u0644\u0629|\u0631\u0633\u0627\u0644\u0647|\u062f\u0639\u0648\u0629|\u062f\u0639\u0648\u0647|\u0628\u0648\u0633\u062a|\u0627\u064a\u0645\u064a\u0644|\u0645\u0633\u062c|\u0643\u0644\u0627\u0645 \u0627\u0642\u0648\u0644\u0647|\u0645\u0633\u062c\u0647)/.test(norm(String(incoming || '')));
+    if (!isDraft && /(\u0623\u0646\u0627 \u0645\u062d\u0645\u062f|\u0628\u0635\u0641\u062a\u064a \u0645\u062d\u0645\u062f|\u0628\u0635\u0641\u062a\u0643 \u0645\u062d\u0645\u062f)/.test(out)) {
       console.log('[persona] impersonation blocked chat=' + chatId);
       out = '\u0645\u0634 \u0647\u0643\u062a\u0628 \u0628\u0627\u0633\u0645 \u0645\u062d\u0645\u062f. \u0623\u0646\u0627 \u0644\u064a\u062b\u060c \u0648\u0644\u0648 \u0645\u062d\u062a\u0627\u062c \u0631\u0633\u0627\u0644\u0629 \u0628\u0635\u064a\u063a\u062a\u0643 \u0627\u0646\u062a \u0642\u0648\u0644\u064a \u0648\u0623\u0646\u0627 \u0623\u0633\u0627\u0639\u062f\u0643 \u0641\u064a\u0647\u0627.';
     }
