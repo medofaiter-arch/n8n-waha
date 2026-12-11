@@ -901,7 +901,8 @@ async function onChatSearchAnswer(chatId, q) {
   const thisYear = new Date().getFullYear();
   const isPriceQ = /(سعر|بكام|بكم|كام|اسعار|أسعار|price|cost)/.test(qn0);
   const subject = String(q || '').replace(/^(?:ابحث|ابحث لي|ابحثلي|دور|دور لي|دورلي|هات لي|هاتلي|جيب لي|جيبلي|قولي|عايز اعرف|عايز أعرف|بكام|بكم|كام)\s+/g, '').replace(/\s+/g, ' ').trim() || String(q || '').trim();
-  const queries = isPriceQ ? [subject + ' سعر في مصر ' + thisYear, subject + ' price in USD ' + thisYear] : [subject + ' ' + thisYear, subject];
+  const subjectForeign = String(subject).replace(/في مصر|فى مصر|مصر/g, ' ').replace(/\s+/g, ' ').trim() || String(subject);
+  const queries = isPriceQ ? [subject + ' سعر في مصر ' + thisYear, subjectForeign + ' price in USD ' + thisYear] : [subject + ' ' + thisYear, subject];
   const merged = [];
   const seenU = new Set();
   for (const one of queries.slice(0, 3)) {
