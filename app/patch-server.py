@@ -28,6 +28,17 @@ rep("const HISTORY = Number(process.env.HISTORY || 10);",
     "const HISTORY = Number(process.env.HISTORY || 24);",
     'memory: HISTORY 10 -> 24')
 
+
+# ٣) شيل سطر بدء البحث (البحث) — رد واحد لكل رسالة
+rep("try { await sendInChat(cid, 'بدور على ده في أكتر من مصدر وهجيبلك الخلاصة والمصادر \U0001F50E').catch(() => {}); console.log('[v302] instant ack sent'); } catch (e) {}",
+    "console.log('[ps] search ack removed (one reply per message)');",
+    'ack: search start line removed')
+
+# ٤) شيل سطر بدء الأخبار
+rep("try { await sendInChat(cid, 'بدور على آخر الأخبار من أكتر من مصدر وهجيبلك الخلاصة \U0001F50E').catch(() => {}); console.log('[v303] news ack sent'); } catch (e) {}",
+    "console.log('[ps] news ack removed');",
+    'ack: news start line removed')
+
 io.open(F, 'w', encoding='utf-8').write(src)
 print('[ps] applied %d edits: %s' % (len(edits), ', '.join(edits)))
 print('[ps] size %d -> %d bytes' % (len(orig.encode('utf-8')), len(src.encode('utf-8'))))
