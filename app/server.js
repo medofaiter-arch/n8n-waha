@@ -186,7 +186,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v169-search-solid';
+const BUILD = 'v170-egypt-first';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -1020,6 +1020,8 @@ function presendFix(t) {
   let s = String(t || '');
   s = stripRefs(s);
   s = s.replace(/أنا مساعده الموجود عشانه[،,.]?\s*/g, '');
+  s = s.replace(/(^|[\s،])(?:اقدر|أقدر)(?=[\s،.!؟]|$)/g, '$1أقدر');
+  s = s.replace(/(^|[\s،])اكيد(?=[\s،.!؟]|$)/g, '$1أكيد');
   s = s.replace(/(?:^|[\s،,.!؟])يا\s*فندم(?=[\s،,.!؟]|$)/g, ' ');
   s = s.replace(AHELEN_BIK_RE, ' ');
   const m = s.match(/^([^\n]{0,90}?)([،,.\n])\s*/);
