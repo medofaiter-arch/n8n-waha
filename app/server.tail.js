@@ -7233,3 +7233,61 @@ handleMessage = async function (p) {
   }
 };
 console.log('[v287] test chat now goes through the policy gate');
+// ===== v288: الـboot sweep ميبعتش «ابعتلي تاني» لرسالة البوابة حجزتها =====
+console.log('[app] build: v288-sweepquiet');
+const v288Build = 'v288-sweepquiet';
+const v288SendInChatBase = sendInChat;
+sendInChat = async function (chatId, text, opts) {
+  const t = String(text || '');
+  if (t.indexOf('وقت ما كنت واقف') >= 0) {
+    try {
+      const r = await pool.query("select kind from audit_log where chat_id=$1 and kind in ('held_risk','injection_blocked','quiet_deferred','stale_skip') and created_at > now() - interval '10 minutes' order by id desc limit 1", [chatId]);
+      if (r.rows && r.rows.length) {
+        console.log('[v288] sweep line suppressed, message was held by the gate (' + r.rows[0].kind + ')');
+        return true;
+      }
+    } catch (e) {}
+  }
+  return v288SendInChatBase(chatId, text, opts);
+};
+console.log('[v288] boot sweep stays quiet for gate-held messages');
+
+// ===== v289: شات الاختبار يولّد ويسجل من غير ما يبعت =====
+console.log('[app] build: v289-testsim');
+const v289Build = 'v289-testsim';
+const V289_TEST_CHAT = '125782546477138@lid';
+const v289ChatOnBase = isChatOn;
+isChatOn = async function (chatId) {
+  if (String(chatId) === V289_TEST_CHAT) return true;
+  return v289ChatOnBase(chatId);
+};
+const v289SendBase = sendInChat;
+sendInChat = async function (chatId, text, opts) {
+  if (String(chatId) === V289_TEST_CHAT) {
+    const t = String(text == null ? '' : text);
+    await audit(chatId, t, 'sim', 'test chat: generated, not sent | sim=true').catch(() => {});
+    console.log('[v289] sim reply for test chat (not sent): ' + t.slice(0, 60));
+    return false;
+  }
+  return v289SendBase(chatId, text, opts);
+};
+console.log('[v289] test chat generates + logs, nothing leaves');
+
+// ===== v290: /healthz يقول الـcommit الحقيقي بدل v238 الثابتة =====
+console.log('[app] build: v290-healthz');
+const v290Build = 'v290-healthz';
+try {
+  server.prependListener('request', function (req, res) {
+    try {
+      const u = String(req.url || '').split('?')[0];
+      if (u === '/healthz' || u === '/health') {
+        const sha = String(process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || '').slice(0, 7);
+        const body = JSON.stringify({ status: 'ok', build: sha || 'dev', tag: v290Build, at: new Date().toISOString() });
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(body);
+      }
+    } catch (e) {}
+    return undefined;
+  });
+  console.log('[v290] healthz now reports the deploy commit');
+} catch (e) { console.log('[v290] healthz hook failed: ' + String(e && e.message).slice(0, 60)); }
