@@ -24,12 +24,14 @@ COPY app/patch-v315.js /srv/app/patch-v315.js
 COPY app/patch-v316.js /srv/app/patch-v316.js
 COPY app/patch-v317.js /srv/app/patch-v317.js
 COPY app/patch-v318.js /srv/app/patch-v318.js
+COPY app/patch-v319.js /srv/app/patch-v319.js
 RUN sh /srv/app/fix-v310.sh
 RUN cat /srv/app/server.tail.js >> /srv/app/server.js && rm -f /srv/app/server.tail.js
 RUN cat /srv/app/patch-v315.js >> /srv/app/server.js && rm -f /srv/app/patch-v315.js
 RUN cat /srv/app/patch-v316.js >> /srv/app/server.js && rm -f /srv/app/patch-v316.js
 RUN cat /srv/app/patch-v317.js >> /srv/app/server.js && rm -f /srv/app/patch-v317.js
 RUN cat /srv/app/patch-v318.js >> /srv/app/server.js && rm -f /srv/app/patch-v318.js
+RUN cat /srv/app/patch-v319.js >> /srv/app/server.js && rm -f /srv/app/patch-v319.js
 
 COPY app/pdf.py /srv/app/pdf.py
 COPY start.sh /start.sh
