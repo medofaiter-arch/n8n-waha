@@ -3679,7 +3679,7 @@ function figureCheck(text, sources) {
 
 async function researchQueries(topic) {
   const sys = 'إنت باحث. هات أسئلة فرعية واستعلامات بحث. رد بـ JSON بس بالشكل: {"sub":["..."],"queries":["..."]} من غير أي كلام تاني.';
-  const ask = 'الموضوع: ' + topic + '\nاكتب 5 أسئلة فرعية و12 استعلام بحث متنوع (عربي وإنجليزي) يغطوا الموضوع من زوايا مختلفة: أرقام رسمية، تقارير دولية، أثر اقتصادي، أمثلة وقطاعات، وتوقعات.';
+  const ask = 'الموضوع: ' + topic + '\nاكتب 6 أسئلة فرعية و24 استعلام بحث متنوع يغطوا الموضوع من زوايا مختلفة. لازم يكون فيهم: (1) استعلامات عربي عن أرقام رسمية، (2) استعلامات إنجليزي لنفس الموضوع، (3) استعلامات فيها site:capmas.gov.eg أو site:cbe.org.eg أو site:gov.eg، (4) site:imf.org و site:worldbank.org و site:reuters.com، (5) استعلامات عن القطاعات والأثر على التشغيل والأسعار، (6) استعلامات عن أرقام 2024 و2025 و2026.\nرد بـ JSON بس: {"sub":["..."],"queries":["..."]}';
   let out = '';
   try { out = await askGemini('research', ask, 'auto', sys); } catch (e) { console.log('[research] plan failed: ' + e.message); }
   let plan = null;
@@ -3687,7 +3687,7 @@ async function researchQueries(topic) {
     const m = String(out || '').match(/\{[\s\S]*\}/);
     if (m) plan = JSON.parse(m[0]);
   } catch (e) { console.log('[research] plan parse failed'); }
-  const queries = (plan && Array.isArray(plan.queries) ? plan.queries : []).map((x) => String(x).trim()).filter(Boolean).slice(0, 12);
+  const queries = (plan && Array.isArray(plan.queries) ? plan.queries : []).map((x) => String(x).trim()).filter(Boolean).slice(0, 26);
   const sub = (plan && Array.isArray(plan.sub) ? plan.sub : []).map((x) => String(x).trim()).filter(Boolean).slice(0, 6);
   if (queries.length >= 4) return { queries: queries, sub: sub };
   const y = new Date().getFullYear();
@@ -3697,14 +3697,27 @@ async function researchQueries(topic) {
 
 async function gatherMany(queries) {
   const all = [];
-  const batch = 3;
+  const batch = 4;
   for (let i = 0; i < queries.length; i += batch) {
     const slice = queries.slice(i, i + batch);
     const res = await Promise.all(slice.map((q) => gatherSources(q, 8).catch((e) => { console.log('[research] gather failed: ' + e.message); return null; })));
     for (const r of res) for (const s of ((r && r.sources) || [])) all.push(s);
     console.log('[research] gathered ' + all.length + ' so far (' + (i + slice.length) + '/' + queries.length + ' queries)');
   }
-  return uniqSources(all);
+  const uniq = uniqSources(all);
+  const perHost = new Map();
+  const out = [];
+  for (const s of uniq) {
+    let h = '';
+    try { h = new URL(s.url).hostname.replace(/^www\./, ''); } catch (e) { h = s.url; }
+    const n = perHost.get(h) || 0;
+    if (n >= 3) continue;
+    perHost.set(h, n + 1);
+    out.push(s);
+    if (out.length >= 40) break;
+  }
+  console.log('[research] kept ' + out.length + ' after per-domain cap');
+  return out;
 }
 
 async function writeReport(topic, sub, sources) {
@@ -3717,7 +3730,7 @@ async function writeReport(topic, sub, sources) {
     'رد بـ JSON بس بالشكل: {"title":"...","summary":["جملة","جملة"],"sections":[{"h":"عنوان","p":["فقرة","فقرة"],"b":["نقطة","نقطة"]}],"sources_used":[1,2,3]}',
   ].join(' ');
   const ask = 'الموضوع: ' + topic + '\n' + (sub && sub.length ? 'الأسئلة الفرعية: ' + sub.join(' | ') + '\n' : '') +
-    'اكتب: عنوان، ملخص تنفيذي في 4 جمل، و5 إلى 7 أقسام (كل قسم عنوان + 2 إلى 4 فقرات + نقاط لو يفيد).\n\nالمصادر:\n' + lines;
+    'اكتب: عنوان، ملخص تنفيذي في 5 جمل، و7 إلى 9 أقسام (كل قسم عنوان + 3 إلى 5 فقرات + نقاط لو يفيد)، بإجمالي مش أقل من 1200 كلمة. غطّي: الأرقام الرسمية، الأثر على التمويل والتشغيل والأسعار، القطاعات الأكثر تأثرًا، المقارنة الدولية، التوقعات، وما ينقص من البيانات.\n\nالمصادر:\n' + lines;
   let out = '';
   try { out = await askGemini('research', ask, 'auto', sys); } catch (e) { console.log('[research] write failed: ' + e.message); }
   let doc = null;
@@ -3741,7 +3754,7 @@ async function writeReportPlain(topic, sub, sources) {
   const lines = sources.map((s, i) => '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 120) + ' — ' + s.url + '\n' + String(s.text || '').slice(0, 1200)).join('\n\n');
   const sys = 'إنت باحث مصري. اكتب تقرير عربي منظم من المصادر اللي تحت بس. ممنوع أي رقم مش موجود في المصادر، وكل رقم جنبه [رقم المصدر]. ممنوع ** وممنوع جداول ماركداون.';
   const ask = 'الموضوع: ' + topic + '\n' + (sub && sub.length ? 'الأسئلة الفرعية: ' + sub.join(' | ') + '\n' : '') +
-    'اكتب التقرير كده بالظبط:\nالسطر الأول: العنوان\nثم «## الملخص التنفيذي» ثم 4 جمل كل واحدة في سطر.\nثم 5 إلى 7 أقسام، كل قسم يبدأ بسطر «## عنوان القسم» وبعده فقرات، وكل فقرة سطر منفصل.\n\nالمصادر:\n' + lines;
+    'اكتب التقرير كده بالظبط:\nالسطر الأول: العنوان\nثم «## الملخص التنفيذي» ثم 5 جمل كل واحدة في سطر.\nثم 7 إلى 9 أقسام، كل قسم يبدأ بسطر «## عنوان القسم» وبعده 3 إلى 5 فقرات، وكل فقرة سطر منفصل، والإجمالي مش أقل من 1200 كلمة. غطّي الأرقام الرسمية، الأثر على التمويل والتشغيل، القطاعات، المقارنة الدولية، والتوقعات.\n\nالمصادر:\n' + lines;
   let txt = '';
   try { txt = await askGemini('research', ask, 'auto', sys); } catch (e) { console.log('[research] plain write failed: ' + e.message); }
   if (!txt && GROQ_KEY) { try { txt = await askGroq(ask, sys); } catch (e) { console.log('[research] plain groq failed: ' + e.message); } }
@@ -3777,7 +3790,7 @@ async function researchReport(topic, cid) {
   const sources = await gatherMany(plan.queries);
   console.log('[research] unique sources=' + sources.length);
   if (sources.length < 4) return 'مش لاقي مصادر كفاية للموضوع ده دلوقتي. جرّب تصيغه أوسع شوية وأنا أعيد.';
-  const top = sources.slice(0, 22);
+  const top = sources.slice(0, 40);
   let doc = await writeReport(topic, plan.sub, top);
   if (!doc || !doc.sections || !doc.sections.length) { console.log('[research] json writer failed, plain fallback'); doc = await writeReportPlain(topic, plan.sub, top); }
   if (!doc || !doc.sections || !doc.sections.length) return 'جمعت المصادر بس مش قادر أكتب التقرير دلوقتي، جرّب تاني بعد شوية.';
@@ -3801,7 +3814,8 @@ async function researchReport(topic, cid) {
   }
   blocks.push({ type: 'h2', text: 'المصادر' });
   top.forEach((s, i) => {
-    blocks.push({ type: 'src', text: '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 110) + ' — ' + s.url });
+    let shown = String(s.url); try { shown = decodeURIComponent(shown); } catch (e) {}
+    blocks.push({ type: 'src', text: '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 110) + ' — ' + shown });
   });
   if (dropped.length) console.log('[research] dropped figures with no source: ' + dropped.slice(0, 6).join(' | '));
   let pdf;
