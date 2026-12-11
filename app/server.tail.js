@@ -5832,3 +5832,104 @@ askGemini = async function (chatId, text, mode, extra, modelName) {
   finally { v261Busy = false; }
   return await v261Base(chatId, text, mode, extra, modelName);
 };
+
+// ===== v262: طابور إرسال دائم — الرد ما يضيعش لو واتساب كان لسه بيقوم =====
+console.log('[app] build: v262-outbox');
+const v262Build = 'v262-outbox';
+const v262Raw = v261SendBase;
+const v262Crypto = require('node:crypto');
+const v262Als = new (require('node:async_hooks').AsyncLocalStorage)();
+const v262BaseHandle = handleMessage;
+handleMessage = async function (m) {
+  const id = (m && (m.id || (m.key && m.key.id) || m.messageId)) || '';
+  return v262Als.run({ id: String(id || '') }, () => v262BaseHandle(m));
+};
+function v262Key(chatId, text) {
+  const st = v262Als.getStore() || {};
+  if (st.id) return 'm:' + st.id;
+  const h = v262Crypto.createHash('sha1').update(String(text || '')).digest('hex').slice(0, 16);
+  const bucket = Math.floor(Date.now() / (10 * 60 * 1000));
+  return 'h:' + chatId + ':' + bucket + ':' + h;
+}
+pool.query('create table if not exists pending_sends (id bigserial primary key, dkey text unique not null, chat_id text not null, text text not null, attempts int not null default 0, created_at timestamptz not null default now(), last_error text)')
+  .then(() => console.log('[v262] pending_sends ready'))
+  .catch((e) => console.log('[v262] pending_sends table failed: ' + e.message));
+async function v262Enqueue(dkey, chatId, text, err) {
+  try {
+    await pool.query('insert into pending_sends (dkey, chat_id, text, attempts, last_error) values ($1,$2,$3,1,$4) on conflict (dkey) do update set attempts = pending_sends.attempts + 1, last_error = excluded.last_error',
+      [dkey, String(chatId), String(text), String(err || '').slice(0, 200)]);
+    console.log('[v262] queued for later chat=' + chatId + ' key=' + dkey.slice(0, 20));
+  } catch (e) { console.log('[v262] queue write failed: ' + e.message); }
+}
+async function v262Deliver(chatId, text) {
+  // لو الرسالة وصلت فعلًا في محاولة سابقة، منبعتهاش تاني
+  const mine = await v261LastMine(chatId);
+  if (mine && mine.length) {
+    const now = Math.floor(Date.now() / 1000);
+    const hit = mine.find((m) => (now - m.ts) < 86400 && v261Same(m.body, text));
+    if (hit) return 'landed';
+  }
+  const ok = await v262Raw(chatId, text, { fast: true });
+  return ok ? 'sent' : 'blocked';
+}
+let v262Flushing = false;
+async function v262Flush() {
+  if (v262Flushing) return;
+  v262Flushing = true;
+  try {
+    const r = await pool.query("select id, dkey, chat_id, text, attempts from pending_sends where created_at < now() - interval '20 seconds' order by id limit 5");
+    for (const row of r.rows) {
+      try {
+        const res = await v262Deliver(row.chat_id, row.text);
+        if (res === 'landed') {
+          await pool.query('delete from pending_sends where id=$1', [row.id]);
+          await audit(row.chat_id, row.text, 'sent', 'v262 delivered earlier, deduped').catch(() => {});
+          console.log('[v262] flush: already landed, dropped key=' + String(row.dkey).slice(0, 20));
+        } else if (res === 'sent') {
+          await pool.query('delete from pending_sends where id=$1', [row.id]);
+          console.log('[v262] flush: delivered late key=' + String(row.dkey).slice(0, 20));
+        } else {
+          await pool.query('update pending_sends set attempts = attempts + 1, last_error = $2 where id=$1', [row.id, 'send refused/blocked']);
+          await pool.query('delete from pending_sends where id=$1', [row.id]);
+          await audit(row.chat_id, row.text, 'failed', 'v262 queue: send refused by guard, dropped').catch(() => {});
+          console.log('[v262] flush: refused by guard, dropped key=' + String(row.dkey).slice(0, 20));
+        }
+      } catch (e) {
+        await pool.query('update pending_sends set attempts = attempts + 1, last_error = $2 where id=$1', [row.id, String(e.message || '').slice(0, 200)]).catch(() => {});
+        console.log('[v262] flush attempt failed: ' + String(e.message || '').slice(0, 50));
+      }
+    }
+    const old = await pool.query("select id, chat_id, text from pending_sends where created_at < now() - interval '24 hours' limit 20");
+    for (const row of old.rows) {
+      await pool.query('delete from pending_sends where id=$1', [row.id]);
+      await audit(row.chat_id, row.text, 'failed', 'v262 queue: expired after 24h').catch(() => {});
+    }
+    if (old.rows.length) console.log('[v262] pruned ' + old.rows.length + ' expired queued sends');
+  } catch (e) { console.log('[v262] flush error: ' + String(e.message || '').slice(0, 60)); }
+  finally { v262Flushing = false; }
+}
+setInterval(() => { v262Flush().catch(() => {}); }, 20000).unref();
+send = async function (chatId, text, opts) {
+  const dkey = v262Key(chatId, text);
+  try { return await v262Raw(chatId, text, opts); }
+  catch (e) {
+    const msg = String((e && e.message) || '');
+    if (!v261NetErr(msg)) throw e;
+    console.log('[v262] send network error: ' + msg.slice(0, 60) + ' key=' + dkey.slice(0, 20));
+    await v262Enqueue(dkey, chatId, text, msg);
+    const waits = [1500, 4000];
+    for (let i = 0; i < waits.length; i++) {
+      await new Promise((res) => setTimeout(res, waits[i]));
+      const res = await v262Deliver(chatId, text).catch(() => 'err');
+      if (res === 'landed' || res === 'sent') {
+        await pool.query('delete from pending_sends where dkey=$1', [dkey]).catch(() => {});
+        if (res === 'landed') await audit(chatId, text, 'sent', 'v262 confirmed after network error').catch(() => {});
+        console.log('[v262] inline retry ' + (i + 1) + ': ' + res);
+        return true;
+      }
+      console.log('[v262] inline retry ' + (i + 1) + ': ' + res);
+    }
+    console.log('[v262] left in queue, will retry in background');
+    return false;
+  }
+};
