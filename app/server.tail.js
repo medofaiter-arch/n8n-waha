@@ -6930,3 +6930,48 @@ secondPerson = function (s) {
   return t;
 };
 console.log('[v279] queue cancel + number guard + second-person fix armed');
+
+// ===== v280: الطقس (اسم الشهر مش مدينة) + المتابعة الوهمية + الساعة =====
+console.log('[app] build: v280-fixes2');
+const v280Build = 'v280-fixes2';
+const v280CityBase = cityFrom;
+const V280_NOTPLACE = /^(ديسمبر|نوفمبر|اكتوبر|أكتوبر|سبتمبر|اغسطس|أغسطس|يوليو|يونيو|مايو|ابريل|إبريل|مارس|فبراير|يناير|النهارده|بكره|بكرة|امبارح|الاسبوع|الشهر|السنه|السنة|الصيف|الشتا|الربيع|الخريف|الجو|الطقس|دلوقتي|الصبح|بالليل|بعد|قبل)$/;
+cityFrom = function (text) {
+  try {
+    const n = norm(text);
+    const re = /(?:في|فى|ب)\s+([\u0621-\u064A]{3,})/g;
+    let m; const cands = [];
+    while ((m = re.exec(n)) !== null) cands.push(m[1]);
+    const good = cands.filter((c) => !V280_NOTPLACE.test(c));
+    if (good.length) {
+      const last = good[good.length - 1];
+      const r = v280CityBase('في ' + last);
+      if (r && r.named) { console.log('[v280] weather city picked: ' + last); return r; }
+    }
+  } catch (e) {}
+  return v280CityBase(text);
+};
+const v280FollowBase = isBareFollowUp;
+const V280_SELFQ = /^(ازاي|إزاي|كيف|ايه|إيه|هل|مين|فين|امتى|إمتى|كام|ليه|لماذا|علشان ايه|اشتري|اعمل|أعمل)/;
+isBareFollowUp = function (t) {
+  const raw = String(t || '').trim();
+  const s = norm(raw).replace(/\s+/g, ' ').trim();
+  const w = s.split(' ').filter(Boolean);
+  if (w.length > 5) return false;
+  if (V280_SELFQ.test(s) && w.length >= 3) return false;
+  if (/[?؟]/.test(raw) && w.length >= 3 && !/^[وف]\s/.test(raw)) return false;
+  return v280FollowBase(t);
+};
+const v280ReplyBase = onChatReply;
+onChatReply = async function (chatId, q, group, extraCtx) {
+  const n = norm(String(q || ''));
+  if (/(كام الساعه|الساعه كام|الوقت كام|كام الوقت|الساعه دلوقتي)/.test(n)) {
+    try {
+      const now = new Intl.DateTimeFormat('ar-EG', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hour12: true }).format(new Date());
+      console.log('[v280] clock answer');
+      return 'الساعة دلوقتي ' + now + ' بتوقيت القاهرة.';
+    } catch (e) {}
+  }
+  return v280ReplyBase(chatId, q, group, extraCtx);
+};
+console.log('[v280] weather + followup + clock fixes armed');
