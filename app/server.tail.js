@@ -4713,3 +4713,55 @@ v239Feed = async function (f, keys) {
     return hit;
   } catch (e) { return []; }
 };
+
+// ===== v244: تقرير أطول — 8 أقسام، 320 كلمة للقسم، 4 مصادر للقسم =====
+console.log('[app] build: v244-longer');
+const V244_HEADS = ['الإطار العام والسياق', 'الأرقام الرسمية والمؤشرات', 'سياسة البنك المركزي وقرارات الفائدة', 'الأثر على التمويل والتشغيل', 'القطاعات والفئات الأكثر تأثراً', 'المقارنة الإقليمية والدولية', 'التوقعات والمخاطر', 'ما الذي يجب متابعته'];
+writeReport = async function (topic, sub, sources) {
+  const tkeys = v240Keys(topic);
+  const core = v243Core(tkeys);
+  const pool = v243Pool(sources);
+  let heads = V244_HEADS.slice(0, 8);
+  try {
+    const planTxt = await v241Ask('الموضوع: ' + topic + '\nاكتب 8 عناوين أقسام عربية قصيرة (٣-٦ كلمات) لتقرير مطوّل عن الموضوع ده، كل عنوان في سطر، من غير ترقيم ومن غير أي كلام تاني.');
+    const lines = String(planTxt || '').split('\n').map((x) => x.replace(/^[-•*\d.\s]+/, '').replace(/^#+\s*/, '').trim()).filter((x) => x.length >= 6 && x.length <= 60);
+    if (lines.length >= 6) heads = lines.slice(0, 8);
+  } catch (e) {}
+  console.log('[v244] heads=' + heads.length);
+  const writeOne = async (head, idx) => {
+    const keys = v240Keys(head).concat(tkeys).slice(0, 14);
+    let picks = v240Pick(sources, keys, 4).filter(Boolean);
+    if (picks.length < 2) picks = sources.slice(idx % Math.max(1, sources.length), (idx % Math.max(1, sources.length)) + 4).filter(Boolean);
+    const secPool = v243Pool(picks);
+    const txt = await v241Ask(v241Prompt(topic, head, picks, 320));
+    let paras = String(txt || '').split('\n').map((x) => x.replace(/^#+\s*/, '').replace(/^[-•*]\s+/, '').trim()).filter((x) => x.length > 60 && !/^\[?\d+\]?\s*$/.test(x));
+    const before = paras.length;
+    paras = paras.filter((p) => v243NumOk(p, secPool));
+    if (paras.length !== before) console.log('[v244] dropped ' + (before - paras.length) + ' paragraphs with unsourced numbers');
+    if (paras.join(' ').split(/\s+/).filter(Boolean).length < 120 && picks.length) {
+      const fill = picks.slice(0, 3).map((s) => {
+        const body = String(s.text || '').slice(250, 1400).trim();
+        return body.length > 150 ? 'من ' + String(s.title || '').slice(0, 80) + ' — ' + body : '';
+      }).filter((f) => f && v243NumOk(f, secPool));
+      for (const f of fill) paras.push(f);
+    }
+    return { h: head, p: paras.slice(0, 9), b: [] };
+  };
+  const out = [];
+  for (let i = 0; i < heads.length; i += 2) {
+    const pair = heads.slice(i, i + 2);
+    const res = await Promise.all(pair.map((h, k) => writeOne(h, i + k).catch(() => ({ h: h, p: [], b: [] }))));
+    for (const r of res) out.push(r);
+    console.log('[v244] done ' + out.filter((x) => x.p.length).length + '/' + heads.length);
+  }
+  const doc = { title: String(topic).slice(0, 120), summary: [], sections: out.filter((x) => x.p.length) };
+  if (!doc.sections.length) return null;
+  const joined = doc.sections.map((s) => s.h + ': ' + s.p.join(' ').slice(0, 260)).join('\n');
+  const sumTxt = await v241Ask('الموضوع: ' + topic + '\nاكتب خمس جمل كملخص تنفيذي، كل جملة في سطر، من غير أي رقم جديد. استخدم الأرقام اللي في النص ده بس وكل رقم جنبه [رقم المصدر] زي ما هو:\n' + joined);
+  let sum = String(sumTxt || '').split('\n').map((x) => x.replace(/^[-•*]\s*/, '').replace(/^#+\s*/, '').trim()).filter((x) => x.length > 40 && v243NumOk(x, pool)).slice(0, 5);
+  if (!sum.length) sum = doc.sections[0].p.slice(0, 2);
+  doc.summary = sum;
+  const words = doc.sections.reduce((n, s) => n + s.p.join(' ').split(/\s+/).filter(Boolean).length, 0);
+  console.log('[v244] sections=' + doc.sections.length + ' words=' + words);
+  return doc;
+};
