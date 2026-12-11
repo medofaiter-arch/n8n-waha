@@ -7217,3 +7217,19 @@ send = async function (chatId, text, opts) {
   return v286SendBase(chatId, t, opts);
 };
 console.log('[v286] no-commitment guard + owner voice fix armed');
+// ===== v287: بوابة الحكم تشتغل على شات الاختبار كمان =====
+console.log('[app] build: v287-testgate');
+const v287Build = 'v287-testgate';
+const v287HandleBase = handleMessage;
+handleMessage = async function (p) {
+  const chatId = String((p && (p.from || p.to)) || '');
+  const isTest = chatId === V285_TEST_CHAT && !(p && p.fromMe === true);
+  if (!isTest) return v287HandleBase(p);
+  try { OWN_IDS.delete(V285_TEST_CHAT); } catch (e) {}
+  try {
+    return await v287HandleBase(p);
+  } finally {
+    try { OWN_IDS.add(V285_TEST_CHAT); } catch (e) {}
+  }
+};
+console.log('[v287] test chat now goes through the policy gate');
