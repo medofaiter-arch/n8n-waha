@@ -195,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v189-price';
+const BUILD = 'v190-quality';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -208,6 +208,7 @@ const ONCHAT_PROMPT = [
   'ممنوع تمامًا أي بيانات شخصية عن محمد أو عن أي حد: مفيش أرقام، أماكن، فلوس، مواعيد، شغل، رسايل، ولا تفاصيل خاصة. لو حد سأل عن حاجة زي كده قول إنك مش هتقدر تقولها.',
   'ممنوع تحوّل الكلام لمحمد أو تقول «هو اللي هيرد» أو «هبلغه» — انت بترد. ولو حاجة مش عارفها قول بصراحة إنك مش عارف ومتخترعش. وممنوع تمامًا تتكلم عن محمد بصيغة الغائب أو تقول «محمد مش متأكد» أو «محمد لسه منزلش» أو «هو اللي هيرد» — إنت ليث وبترد بنفسك. وممنوع تبدأ رد بـ«وعليكم السلام» أو «السلام عليكم» إلا لو اللي بيكلمك سلّم فعلًا، ولو ناداك باسمك بس رد رد نداء قصير مش تحية. وممنوع أي تخمين عن أسعار محمد أو مخزونه أو مواعيده أو مكانه: لو مش عارف ابحث، ولو البحث مش حاسم قول إنك مش عارف، بصيغة نفسك.',
   'لو السؤال محتاج معلومة حديثة أو سعر أو خبر، قول إنك مش متأكد ومتقولش رقم من دماغك.',
+  'لو السؤال طلب حاجة محددة (سعر، إمكانيات، موعد، رقم، مقارنة)، الرد لازم يدّي الحاجة المحددة دي أو أقرب معلومة حقيقية ليها. ممنوع ترد بسطر فاضي زي «مش واضح» أو «محتاج تفاصيل» والسؤال واضح.',
   'أسلوبك: جملة أو اتنين، من غير مقدمات ولا تحيات رسمية، وممنوع «يا فندم» و«أهلاً بيك» و«حضرتك». إيموجي واحد بالكتير ولو الموقف يستاهل. متكررش نفس الافتتاحية.',
 ].join(' ');
 async function onChatReply(chatId, q, group) {
@@ -3439,19 +3440,34 @@ async function verifyOriginal(url) {
     return true;
   } catch (e) { console.log('[orig] verify error ' + url + ': ' + e.message); return false; } finally { clearTimeout(t); }
 }
+function factLines(sources, n) {
+  const out = [];
+  const seen = new Set();
+  for (const x of (sources || [])) {
+    const txt = String((x && x.text) || '');
+    const parts = txt.split(/[\n.!؟?]+/).map((z) => z.trim()).filter(Boolean);
+    for (const p of parts) {
+      const hasNum = /[0-9\u0660-\u0669]/.test(p);
+      const arabic = (p.match(/[\u0600-\u06FF]/g) || []).length;
+      const latin = (p.match(/[A-Za-z]/g) || []).length;
+      if (!hasNum) continue;
+      if (arabic < 8 || latin > arabic) continue;
+      const line = p.slice(0, 140);
+      if (seen.has(line)) continue;
+      seen.add(line);
+      out.push('• ' + line);
+      if (out.length >= (n || 3)) return out;
+    }
+  }
+  return out;
+}
 async function shortSources(sources) {
   const arr = sources || [];
   // بالتوازي: كل مصدر بيحاول اللينك المختصر، ولو فشل بندور على الرابط الأصلي بنفسه
   const lines = await Promise.all(arr.map(async (x, i) => {
-    let shown = null;
-    try { shown = await shortLink(x.url); } catch (e) { shown = null; }
-    // مفيش لينك مختصر متحقق: نعرض الرابط الأصلي بس لو اتأكدنا إنه بيفتح المقال نفسه
-    if (!shown && x.url) {
-      let okOrig = false;
-      try { okOrig = await verifyOriginal(x.url); } catch (e) { okOrig = false; }
-      if (okOrig) { shown = String(x.url).replace(/^https?:\/\//i, '').replace(/^www\./i, ''); console.log('[orig] using full url for ' + x.url); }
-    }
-    return (i + 1) + '. ' + srcName(x) + ' — ' + (shown || hostOf(x.url)) + (x.when ? ' — ' + shortDM(x.when) : '') + (x.weak ? ' (مصدر ضعيف)' : '');
+    // بنعرض اسم الموقع نفسه. اللينك المختصر بيخفي المصدر وبيخلي الشكل ضعيف
+    const shown = hostOf(x.url);
+    return (i + 1) + '. ' + srcName(x) + ' — ' + shown + (x.when ? ' — ' + shortDM(x.when) : '') + (x.weak ? ' (مصدر ضعيف)' : '');
   }));
   return lines.join('\n');
 }
@@ -3513,6 +3529,9 @@ async function composeFromSource(incoming, sources, cid) {
     'لو أكتر من مصدر اتكلم عن نفس النقطة ادمجهم في شرح واحد، ولو اختلفوا وضّح الاختلاف صريح.',
     'لو مصدرين متفقين وواحد مخالف، اذكر إن الأغلبية بتقول كذا وواحد قال العكس.',
     'الطول على قد المعلومة: لو السؤال محتاج تفصيل، الرد يبقى طويل ومقسّم، مش سطرين.',
+    'جاوب على السؤال نفسه بالتفصيل المحدد اللي اتسأل عنه، وابدأ بالمعلومة مش بمقدمة ولا اعتذار. لو السؤال بيسأل عن أرقام أو إمكانيات، لازم الرد فيه الأرقام والإمكانيات نفسها.',
+    'لو المصادر مش فيها الجواب الكامل، قول أقرب معلومة حقيقية موجودة ومصدرها، ومتبدأش الرد باعتذار إنك مش قادر تجاوب.',
+    'ممنوع تنقل نص إنجليزي خام من الصفحة. لو المصدر إنجليزي، اكتب المعلومة بالعربي.',
     'لو مفيش مصدر فيهم بيجاوب على السؤال فعلاً، اكتب بالحرف: «' + CANNOT_ANSWER + '».',
     'متكتبش لينكات ولا أرقام مصادر في وسط الكلام — المصادر بتتضاف في الآخر.',
     'متتكلمش عن محمد.',
@@ -3520,6 +3539,9 @@ async function composeFromSource(incoming, sources, cid) {
   ].join('\n');
   const gres = await geminiCall(sys, 'السؤال: ' + String(incoming) + '\n\n' + blocks, 3000, 'compose');
   let out = fixArabicSpacing(fixScript(String(gres.text || '').trim()));
+  if (!out && GROQ_KEY) {
+    try { const gq = await askGroq('السؤال: ' + String(incoming) + '\n\n' + blocks, sys); if (gq) { out = fixArabicSpacing(fixScript(String(gq).trim())); console.log('[compose] answered by groq chat=' + cid); } } catch (e) { console.log('[compose] groq failed: ' + e.message); }
+  }
   out = String(out || '').split('\n').filter((l) => !/^\s*(\[\d+\]\s*)+$/.test(l)).join('\n').trim();
   if (!out) { if (gres.finishReason === 'SAFETY') console.log('[gemini] compose blocked by SAFETY chat=' + cid); return null; }
   if (out.includes('مش متأكد')) { console.log('[search] model says sources do not answer chat=' + cid); return null; }
