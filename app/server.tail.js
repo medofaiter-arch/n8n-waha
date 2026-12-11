@@ -975,6 +975,55 @@ function isBareNudge(t) {
   return n.length <= 2;
 }
 const HOOK_SEEN = new Map();
+const CHAT_CTX = new Map();
+const CTX_TTL_MS = 6 * 60 * 1000;
+function ctxGet(chatId) {
+  const k = String(chatId);
+  const c = CHAT_CTX.get(k);
+  if (!c) return null;
+  if (Date.now() - (c.at || 0) > CTX_TTL_MS) { CHAT_CTX.delete(k); return null; }
+  return c;
+}
+function ctxSet(chatId, q) {
+  const t = String(q || '').trim();
+  if (!t) return;
+  const m = t.match(/\b1[0-9]\b/) || t.match(/(ماكس|برو|بلس)/);
+  const mk = t.match(/(مصر|السعودية|الامارات|الإمارات|امريكا|أمريكا|الكويت|قطر|الاردن|الأردن|دبي)/);
+  CHAT_CTX.set(String(chatId), { subject: t, model: m ? m[0] : '', market: mk ? mk[1] : '', at: Date.now() });
+}
+const VAGUE_RE = /^(?:ابحث|ابحثلي|دور|دورلي|هات|هاتلي|جيب|جيبلي|بكام|بكم|كام|سعر|اسعار|عايز اعرف|قولي|قول)$/;
+function isVagueAsk(t) {
+  const n = norm(String(t || '')).replace(/[^\u0600-\u06FFa-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!n) return true;
+  return VAGUE_RE.test(n);
+}
+function vagueAskReply(t) {
+  return /(بكام|بكم|كام|سعر|اسعار)/.test(norm(String(t || ''))) ? 'بكام إيه؟' : 'أبحث عن إيه؟';
+}
+const CLARIFY_RE = /^(?:قصدي|لأ|لا |ده |دي |دا |طب |وكمان|وال|وفي |غالي|رخيص)/;
+function isClarification(t) {
+  const s = norm(String(t || '')).replace(/\s+/g, ' ').trim();
+  if (!s) return false;
+  if (CLARIFY_RE.test(s)) return true;
+  const w = s.split(' ').filter(Boolean);
+  return w.length <= 3 && /\b1[0-9]\b|ماكس|برو|بلس/.test(s);
+}
+function applyClarification(prev, clar) {
+  let q = String(prev || '').trim();
+  const map = { '٠':'0','١':'1','٢':'2','٣':'3','٤':'4','٥':'5','٦':'6','٧':'7','٨':'8','٩':'9' };
+  const c = String(clar || '').replace(/[٠-٩]/g, (d) => map[d]);
+  const nums = c.match(/\b1[0-9]\b/g);
+  if (nums && nums.length) {
+    const nn = nums[nums.length - 1];
+    if (/\b1[0-9]\b/.test(q)) q = q.replace(/\b1[0-9]\b/, nn); else q = q + ' ' + nn;
+  }
+  const mk = c.match(/(مصر|السعودية|الامارات|الإمارات|امريكا|أمريكا|الكويت|قطر|الاردن|الأردن|دبي)/);
+  if (mk && q.indexOf(mk[1]) < 0) q = q + ' في ' + mk[1];
+  const mod = c.match(/(ماكس|برو|بلس)/);
+  if (mod && q.indexOf(mod[1]) < 0) q = q + ' ' + mod[1];
+  return q.replace(/\s+/g, ' ').trim();
+}
+
 async function handleGroupMessage(p, chatId, text, fromMe) {
   const d = p._data || {};
   const gname = String(d.subject || d.groupName || (p.group && p.group.subject) || '');
@@ -1428,23 +1477,35 @@ async function handleMessage(p) {
       if (text) await audit(chatId, text, 'from_me', 'his own message in this chat').catch(() => {});
       if (dsm) {
         await setChatSwitch(chatId, false).catch(() => {});
-        await sendInChat(chatId, 'تمام، وقفت هنا. ناديني بـ«يا ليث» لما تحتاجني.');
+        await sendInChat(chatId, 'تمام، وقفت هنا. ناديني بـ«ليث» لما تحتاجني.');
         await audit(chatId, text.slice(0, 120), 'switch_off', 'dismiss word with the name').catch(() => {});
         console.log('[switch] off in ' + chatId);
-      } else if (smn) {
-        await setChatSwitch(chatId, true).catch(() => {});
-        await sendInChat(chatId, 'أنا معاك هنا. اسأل وأنا أرد.');
-        await audit(chatId, text.slice(0, 120), 'switch_on', 'summon word').catch(() => {});
-        console.log('[switch] on in ' + chatId);
-      } else if (await isChatOn(chatId)) {
-        try {
-          const q0 = stripCallWord(text);
-          let ans0 = '';
-          if (isBareNudge(q0)) ans0 = NUDGE_REPLY;
-          if (!ans0 && needsWebSearch(q0)) { await sendInChat(chatId, START_LINE + ' 🔎'); ans0 = await onChatSearchAnswer(chatId, q0); }
-          if (!ans0) ans0 = await onChatReply(chatId, q0, false);
-          if (ans0) { await sendInChat(chatId, String(ans0).slice(0, 2600)); console.log('[switch] answered him in on-chat ' + chatId); }
-        } catch (e) { console.log('[switch] reply failed: ' + e.message); }
+      } else {
+        if (smn) {
+          await setChatSwitch(chatId, true).catch(() => {});
+          await audit(chatId, text.slice(0, 120), 'switch_on', 'summon word').catch(() => {});
+          console.log('[switch] on in ' + chatId);
+        }
+        const afterName = String(stripCallWord(text) || '').trim();
+        if (smn && !afterName) {
+          await sendInChat(chatId, 'أنا معاك هنا. اسأل وأنا أرد.');
+        } else if (await isChatOn(chatId)) {
+          try {
+            let q0 = afterName;
+            if (isVagueAsk(q0)) {
+              await sendInChat(chatId, vagueAskReply(q0));
+              await audit(chatId, q0.slice(0, 200), 'vague_ask', 'asked for the subject only').catch(() => {});
+            } else {
+              const cPrev = ctxGet(chatId);
+              if (cPrev && cPrev.subject && isClarification(q0)) { q0 = applyClarification(cPrev.subject, q0); console.log('[ctx] clarification merged: ' + q0.slice(0, 90)); }
+              let ans0 = '';
+              if (isBareNudge(q0)) ans0 = NUDGE_REPLY;
+              if (!ans0 && needsWebSearch(q0)) { await sendInChat(chatId, START_LINE + ' 🔎'); ans0 = await onChatSearchAnswer(chatId, q0); }
+              if (!ans0) ans0 = await onChatReply(chatId, q0, false);
+              if (ans0) { await sendInChat(chatId, String(ans0).slice(0, 2600)); ctxSet(chatId, q0); console.log('[switch] answered him in on-chat ' + chatId); }
+            }
+          } catch (e) { console.log('[switch] reply failed: ' + e.message); }
+        }
       }
     }
     const quietGap = Date.now() - activityAt;
@@ -1650,12 +1711,20 @@ async function handleMessage(p) {
   if (await isChatOn(chatId)) {
     if (text) {
       try {
-        let ansC = '';
-        if (isBareNudge(text)) ansC = NUDGE_REPLY;
-        if (!ansC && needsWebSearch(text)) { await sendInChat(chatId, START_LINE + ' 🔎'); ansC = await onChatSearchAnswer(chatId, text); }
-        if (!ansC) ansC = await onChatReply(chatId, text, false);
-        if (ansC) { await sendInChat(chatId, String(ansC).slice(0, 2600)); console.log('[switch] answered in on-chat ' + chatId); }
-        await audit(chatId, text.slice(0, 120), 'chat_on_reply', 'chat switch is on').catch(() => {});
+        let qC = String(text || '').trim();
+        if (isVagueAsk(qC)) {
+          await sendInChat(chatId, vagueAskReply(qC));
+          await audit(chatId, qC.slice(0, 200), 'vague_ask', 'asked for the subject only').catch(() => {});
+        } else {
+          const cPrevC = ctxGet(chatId);
+          if (cPrevC && cPrevC.subject && isClarification(qC)) { qC = applyClarification(cPrevC.subject, qC); console.log('[ctx] clarification merged: ' + qC.slice(0, 90)); }
+          let ansC = '';
+          if (isBareNudge(qC)) ansC = NUDGE_REPLY;
+          if (!ansC && needsWebSearch(qC)) { await sendInChat(chatId, START_LINE + ' 🔎'); ansC = await onChatSearchAnswer(chatId, qC); }
+          if (!ansC) ansC = await onChatReply(chatId, qC, false);
+          if (ansC) { await sendInChat(chatId, String(ansC).slice(0, 2600)); ctxSet(chatId, qC); console.log('[switch] answered in on-chat ' + chatId); }
+        }
+        await audit(chatId, text.slice(0, 200), 'chat_on_reply', 'chat switch is on').catch(() => {});
       } catch (e) { console.log('[switch] on-chat reply failed: ' + e.message); }
     }
     return;
@@ -2690,7 +2759,7 @@ const server = http.createServer(async (req, res) => {
       }
       if ((body.event !== 'message' && body.event !== 'message.any') || !p.from || !p.id) return;
       {
-        const kD = String(p.id || '') + '|' + String(p.from || '');
+        const kD = String(p.id || '');
         const nD = Date.now();
         for (const [k, ts] of HOOK_SEEN) { if (nD - ts > 120000) HOOK_SEEN.delete(k); }
         if (HOOK_SEEN.has(kD)) { console.log('[dedupe] same message delivered twice, skipped: ' + kD); return; }
