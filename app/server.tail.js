@@ -2286,7 +2286,7 @@ const server = http.createServer(async (req, res) => {
       const inc = String(url.searchParams.get('incoming') || '');
       if (inc) {
         const passed = await presendPass('admin-presend', inc, q, async () => q);
-        return res.end(JSON.stringify({ q: q, incoming: inc, issues: presendIssues(q), fixed: presendFix(q), passed: passed }));
+        return res.end(JSON.stringify({ q: q, incoming: inc, issues: presendIssues(q, inc), fixed: presendFix(q, inc), passed: passed }));
       }
       return res.end(JSON.stringify({ q: q, issues: presendIssues(q), fixed: presendFix(q) }));
     }
