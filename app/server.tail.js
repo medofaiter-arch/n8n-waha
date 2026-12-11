@@ -4840,3 +4840,59 @@ v241Ask = async function (prompt) {
   }
   return String(t || '').replace(/\*\*/g, '').trim();
 };
+
+// ===== v247: كل قسم على نداءين (سياق وأرقام + تحليل وأثر) عشان الطول يوصل 10-15 صفحة =====
+console.log('[app] build: v247-two-pass');
+writeReport = async function (topic, sub, sources) {
+  const tkeys = v240Keys(topic);
+  const pool = v243Pool(sources);
+  let heads = V244_HEADS.slice(0, 8);
+  try {
+    const planTxt = await v241Ask('الموضوع: ' + topic + '\nاكتب 10 عناوين أقسام عربية قصيرة (٣-٦ كلمات) لتقرير مطوّل عن الموضوع ده، كل عنوان في سطر، من غير ترقيم ومن غير أي كلام تاني.');
+    const lines = String(planTxt || '').split('\n').map((x) => x.replace(/^[-•*\d.\s]+/, '').replace(/^#+\s*/, '').trim()).filter((x) => x.length >= 6 && x.length <= 60);
+    if (lines.length >= 6) heads = lines.slice(0, 10);
+  } catch (e) {}
+  console.log('[v247] heads=' + heads.length);
+  const partPrompt = (topic, head, picks, which, words) => {
+    const lines = picks.map((s, i) => '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 110) + ' — ' + s.url + '\n' + String(s.text || '').slice(0, 650)).join('\n\n');
+    const ask = which === 1
+      ? 'اكتب الجزء الأول: السياق والأرقام والحقائق. ' + words + ' كلمة في 4 إلى 6 فقرات، كل فقرة سطر منفصل، كل رقم جنبه [رقم المصدر].'
+      : 'اكتب الجزء الثاني: التحليل والأثر والتبعات وما ينبني على الأرقام اللي فوق. ' + words + ' كلمة في 4 إلى 6 فقرات، كل فقرة سطر منفصل، كل رقم جنبه [رقم المصدر].';
+    return 'الموضوع: ' + topic + '\nالقسم: ' + head + '\n' + ask + '\nاللي مش مدعوم بمصدر متكتبهوش.\n\nالمصادر:\n' + lines;
+  };
+  const writeOne = async (head, idx) => {
+    const keys = v240Keys(head).concat(tkeys).slice(0, 14);
+    let picks = v240Pick(sources, keys, 4).filter(Boolean);
+    if (picks.length < 2) picks = sources.slice(idx % Math.max(1, sources.length), (idx % Math.max(1, sources.length)) + 4).filter(Boolean);
+    const secPool = v243Pool(picks);
+    const clean = (txt) => String(txt || '').split('\n').map((x) => x.replace(/^#+\s*/, '').replace(/^[-•*]\s+/, '').trim()).filter((x) => x.length > 60 && !/^\[?\d+\]?\s*$/.test(x)).filter((p) => v243NumOk(p, secPool));
+    const a = await v241Ask(partPrompt(topic, head, picks, 1, 380));
+    const b = await v241Ask(partPrompt(topic, head, picks, 2, 380));
+    let paras = clean(a).concat(clean(b));
+    if (paras.join(' ').split(/\s+/).filter(Boolean).length < 200 && picks.length) {
+      const fill = picks.slice(0, 3).map((s) => {
+        const body = String(s.text || '').slice(250, 1600).trim();
+        return body.length > 150 ? 'من ' + String(s.title || '').slice(0, 80) + ' — ' + body : '';
+      }).filter((f) => f && v243NumOk(f, secPool));
+      for (const f of fill) paras.push(f);
+    }
+    return { h: head, p: paras.slice(0, 12), b: [] };
+  };
+  const out = [];
+  for (let i = 0; i < heads.length; i += 2) {
+    const pair = heads.slice(i, i + 2);
+    const res = await Promise.all(pair.map((h, k) => writeOne(h, i + k).catch(() => ({ h: h, p: [], b: [] }))));
+    for (const r of res) out.push(r);
+    console.log('[v247] done ' + out.filter((x) => x.p.length).length + '/' + heads.length);
+  }
+  const doc = { title: String(topic).slice(0, 120), summary: [], sections: out.filter((x) => x.p.length) };
+  if (!doc.sections.length) return null;
+  const joined = doc.sections.map((s) => s.h + ': ' + s.p.join(' ').slice(0, 240)).join('\n');
+  const sumTxt = await v241Ask('الموضوع: ' + topic + '\nاكتب خمس جمل كملخص تنفيذي، كل جملة في سطر، من غير أي رقم جديد. استخدم الأرقام اللي في النص ده بس وكل رقم جنبه [رقم المصدر] زي ما هو:\n' + joined);
+  let sum = String(sumTxt || '').split('\n').map((x) => x.replace(/^[-•*]\s*/, '').replace(/^#+\s*/, '').trim()).filter((x) => x.length > 40 && v243NumOk(x, pool)).slice(0, 5);
+  if (!sum.length) sum = doc.sections[0].p.slice(0, 2);
+  doc.summary = sum;
+  const words = doc.sections.reduce((n, s) => n + s.p.join(' ').split(/\s+/).filter(Boolean).length, 0);
+  console.log('[v247] sections=' + doc.sections.length + ' words=' + words);
+  return doc;
+};
