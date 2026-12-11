@@ -6260,3 +6260,93 @@ askGemini = async function (chatId, text, mode, extra, modelName) {
   finally { v265Busy = false; }
   return await v265Base(chatId, text, mode, extra, modelName);
 };
+
+// ===== v266: ربط الخطة السابقة وقت التصحيح — يغيّر الجزء اللي اتغير بس =====
+console.log('[app] build: v266-plan');
+const v266Build = 'v266-plan';
+const v266Base = v254Orig;
+let v266Busy = false;
+const V266_CORR = V265_CORR;
+pool.query('create table if not exists last_plans (chat_id text primary key, msg_id text, parts jsonb not null, reply text, updated_at timestamptz not null default now())')
+  .then(() => console.log('[v266] last_plans ready'))
+  .catch((e) => console.log('[v266] last_plans failed: ' + String(e.message || '').slice(0, 80)));
+async function v266SavePlan(chatId, msgId, parts, reply) {
+  try {
+    await pool.query('insert into last_plans (chat_id, msg_id, parts, reply, updated_at) values ($1,$2,$3,$4,now()) on conflict (chat_id) do update set msg_id=excluded.msg_id, parts=excluded.parts, reply=excluded.reply, updated_at=now()',
+      [String(chatId), String(msgId || ''), JSON.stringify(parts), String(reply || '').slice(0, 2000)]);
+  } catch (e) { console.log('[v266] save plan failed: ' + String(e.message || '').slice(0, 60)); }
+}
+async function v266LoadPlan(chatId) {
+  try {
+    const r = await pool.query("select msg_id, parts, reply from last_plans where chat_id=$1 and updated_at > now() - interval '3 hours'", [String(chatId)]);
+    if (!r.rows.length) return null;
+    const parts = Array.isArray(r.rows[0].parts) ? r.rows[0].parts : [];
+    if (!parts.length) return null;
+    return { msgId: r.rows[0].msg_id, parts, reply: r.rows[0].reply };
+  } catch (e) { console.log('[v266] load plan failed: ' + String(e.message || '').slice(0, 60)); return null; }
+}
+async function v266Think(s, plan) {
+  const cur = plan && plan.parts.length ? JSON.stringify(plan.parts) : '';
+  const ask = 'السؤال: ' + s + '\n\n' +
+    (cur ? 'الخطة الحالية من الرسالة اللي فاتت: ' + cur + '\nالمستخدم بيصحح. غيّر الجزء اللي هو قصده بس، وسيب كل جزء تاني زي ما هو بالحرف.\n' : '') +
+    'فكّك السؤال لأجزاء: كل جزء سؤال فرعي + إجابته + أي قيد ذكره المستخدم.\n' +
+    'ردّك JSON بس: {"changed":"نص الجزء اللي اتغير، أو فراغ","parts":[{"q":"السؤال الفرعي","a":"الإجابة","constraint":"القيد أو فراغ"}],"reply":"الرد النهائي بالمصري في جملة أو اتنين"}';
+  const sys = 'إنت محلل منطقي. ممنوع تسيب جزء من غير إجابة. ممنوع تخالف قيد ذكره المستخدم. ولو فيه خطة حالية، ممنوع تغيّر أي جزء غير اللي اتطلب. JSON صحيح بس.';
+  let t = '';
+  try { t = await v246Gemini(ask, sys, 900); } catch (e) { console.log('[v266] gemini failed: ' + String(e.message).slice(0, 40)); }
+  if (!t || t.indexOf('{') < 0) { try { t = await v249Groq(ask, sys); } catch (e) { console.log('[v266] groq failed: ' + String(e.message).slice(0, 40)); } }
+  if (!t || t.indexOf('{') < 0) return null;
+  const m = String(t).match(/\{[\s\S]*\}/);
+  if (!m) return null;
+  try {
+    const j = JSON.parse(m[0]);
+    const parts = Array.isArray(j.parts) ? j.parts.filter((p) => p && typeof p === 'object') : [];
+    const reply = String(j.reply || '').trim();
+    if (!parts.length || !reply) return null;
+    return { changed: String(j.changed || '').trim(), parts: parts.map((p) => ({ q: String(p.q || '').trim(), a: String(p.a || '').trim(), constraint: String(p.constraint || '').trim() })), reply };
+  } catch (e) { return null; }
+}
+function v266Diff(oldParts, newParts) {
+  const n = Math.max(oldParts.length, newParts.length);
+  let d = 0;
+  for (let i = 0; i < n; i++) {
+    const x = oldParts[i] || {}, y = newParts[i] || {};
+    if (String(x.q || '') !== String(y.q || '') || String(x.a || '') !== String(y.a || '')) d++;
+  }
+  return d;
+}
+askGemini = async function (chatId, text, mode, extra, modelName) {
+  const s = String(text || '');
+  const isCorr = V266_CORR.test(s);
+  if (v266Busy || (!v265Needs(s) && !isCorr)) return await v266Base(chatId, text, mode, extra, modelName);
+  try {
+    v266Busy = true;
+    const st = v262Als.getStore() || {};
+    const plan = isCorr ? await v266LoadPlan(chatId) : null;
+    const got = await v266Think(s, plan);
+    if (!got) { console.log('[v266] no parts, falling back'); return await v266Base(chatId, text, mode, extra, modelName); }
+    const missing = got.parts.filter((p) => !p.a).map((p) => p.q || 'جزء');
+    const bad = v265Violation(got.reply, got, s);
+    const changed = plan ? v266Diff(plan.parts, got.parts) : 0;
+    console.log('[v266] parts=' + got.parts.length + ' missing=' + missing.length + (bad ? ' violation=' + bad : '') + (plan ? ' plan_parts=' + plan.parts.length + ' changed=' + changed : ' no-plan') + (isCorr ? ' correction' : ''));
+    if (!missing.length && !bad && (!plan || changed <= 1)) {
+      await v266SavePlan(chatId, st.id, got.parts, got.reply);
+      return got.reply;
+    }
+    const forced = 'السؤال: ' + s + '\n\n' +
+      (plan ? 'الخطة الحالية (متغيّرش فيها غير الجزء المطلوب):\n' + plan.parts.map((p, i) => (i + 1) + ') ' + p.q + ' — ' + p.a).join('\n') + '\n' : '') +
+      (plan && changed > 1 ? 'أنت غيّرت ' + changed + ' أجزاء. مسموح تغيّر جزء واحد بس: ' + (got.changed || 'الجزء اللي المستخدم قصده') + '\n' : '') +
+      (missing.length ? 'أجزاء ناقصة لازم تتجاوب: ' + missing.join(' / ') + '\n' : '') +
+      (bad ? 'ممنوع: ' + bad + '\n' : '') +
+      'اكتب الرد النهائي بالمصري في جملة أو اتنين، يجاوب كل جزء، ويلتزم بالقيد.';
+    const second = await v266Base(chatId, forced, mode, extra, modelName);
+    if (second) {
+      console.log('[v266] forced retry used');
+      await v266SavePlan(chatId, st.id, got.parts, second);
+      return second;
+    }
+    return got.reply;
+  } catch (e) { console.log('[v266] think failed: ' + String(e.message).slice(0, 40)); }
+  finally { v266Busy = false; }
+  return await v266Base(chatId, text, mode, extra, modelName);
+};
