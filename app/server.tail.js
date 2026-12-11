@@ -7291,3 +7291,55 @@ try {
   });
   console.log('[v290] healthz now reports the deploy commit');
 } catch (e) { console.log('[v290] healthz hook failed: ' + String(e && e.message).slice(0, 60)); }
+// ===== v291: ممنوع لزق كلمتين كاملتين — بس لو التاني لاحقة معروفة =====
+console.log('[app] build: v291-wordsafe');
+const v291Build = 'v291-wordsafe';
+const V291_SUFFIX = new Set(['ه','ها','هم','هن','ية','ات','ين','ون','ك','نا','ي','هما']);
+function v291Rejoin(t) {
+  return String(t || '').replace(/([\u0621-\u064A]{3,})\s([\u0621-\u064A]{1,4})(?=[\s،,.!؟:؛)"']|$)/g, (m, a, b) => {
+    if (V271C_STOP.has(b)) return m;
+    if (b === 'ب' || b === 'ل') return m;
+    if (V291_SUFFIX.has(b)) { console.log('[v291] rejoin suffix: ' + a + ' + ' + b); return a + b; }
+    return m;
+  });
+}
+rejoinSplitWords = function (out) {
+  try { return v291Rejoin(String(out || '')); } catch (e) { return String(out || ''); }
+};
+console.log('[v291] conservative word join armed');
+
+// ===== v292: سبب صريح لكل رد sim + /admin/trace =====
+console.log('[app] build: v292-trace');
+const v292Build = 'v292-trace';
+const v292SendBase = sendInChat;
+sendInChat = async function (chatId, text, opts) {
+  if (String(chatId) === '125782546477138@lid') {
+    const t = String(text == null ? '' : text);
+    const emptyish = /مقدرتش أجاوب|مش قادر أرد|مش لاقي البيانات/.test(t);
+    const reason = emptyish ? 'model:empty' : 'ok';
+    await audit(chatId, t, 'sim', 'sim=true reason=' + reason).catch(() => {});
+    console.log('[v292] sim reason=' + reason + ' | ' + t.slice(0, 60));
+    return false;
+  }
+  return v292SendBase(chatId, text, opts);
+};
+try {
+  server.prependListener('request', function (req, res) {
+    try {
+      const u = String(req.url || '');
+      if (u.indexOf('/admin/trace') !== 0) return undefined;
+      const auth = String(req.headers['authorization'] || '');
+      if (auth !== 'Bearer ' + (process.env.ADMIN_TOKEN || '')) { res.writeHead(403); return res.end('no'); }
+      const chat = (u.split('chat=')[1] || '').split('&')[0] || '125782546477138@lid';
+      pool.query("select kind, left(coalesce(text,''),80) as text, coalesce(reason,'') as reason, created_at from audit_log where chat_id=$1 order by id desc limit 12", [decodeURIComponent(chat)]).then(function (r) {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ chat: chat, rows: r.rows || [] }));
+      }).catch(function (e) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ error: String(e && e.message).slice(0, 80) }));
+      });
+      return undefined;
+    } catch (e) { return undefined; }
+  });
+  console.log('[v292] /admin/trace armed');
+} catch (e) { console.log('[v292] trace hook failed: ' + String(e && e.message).slice(0, 60)); }
