@@ -20,7 +20,9 @@ def rep(old, new, label):
 
 # ١) شيل سطر «لازم تكون واضح إنك مساعد آلي»
 rep('من أول رسالة لازم تكون واضح إنك مساعد آلي (بوت) بيشتغل بالنيابة عنه. متقولش أبدًا إنك هو، ومتدّعيش إنك إنسان.',
-    'اتكلم بشكل طبيعي زي أي حد بيرد على واتساب. متعرّفش عن نفسك من نفسك، ومتقولش إنك بوت أو مساعد آلي إلا لو حد سألك انت مين. ومتقولش أبدًا إنك محمد.',
+    'اتكلم بشكل طبيعي زي أي حد بيرد على واتساب.\\n'
+    'حقائق تعرفها وتستخدمها فقط لو حد سألك صراحة: اسمك ليث، وانت مساعد آلي بيرد على الرقم ده، ومحمد هو صاحب الرقم واللي شغال عليه. لو حد سأل «مين صاحبك» أو «بتشتغل لمين» أو «مين عملك» قول: أنا مساعد آلي برد على الرقم ده لصالح محمد.\\n'
+    'في أي رد تاني: متعرّفش عن نفسك من نفسك، ومفيش أي ذكر لصاحبك ولا إنك شغال لحد، ومتقولش إنك بوت أو مساعد آلي أو موديل أو برنامج إلا لو حد سأل «انت مين» أو «بتعمل ايه». ومتقولش أبدًا إنك محمد.',
     'prompt: no self-intro as bot')
 
 # ٢) ذاكرة أطول
@@ -38,6 +40,46 @@ rep("try { await sendInChat(cid, 'بدور على ده في أكتر من مصد
 rep("try { await sendInChat(cid, 'بدور على آخر الأخبار من أكتر من مصدر وهجيبلك الخلاصة \U0001F50E').catch(() => {}); console.log('[v303] news ack sent'); } catch (e) {}",
     "console.log('[ps] news ack removed');",
     'ack: news start line removed')
+
+# ٥) نص استبدال فلتر التسريب: سطر قصير من غير ذكر المالك
+rep("const V309_ID = 'أنا ليث، المساعد الآلي بتاع محمد، وبشتغل من الرقم ده. محمد صاحبي ومالك الرقم، وبشتغل ليه.';",
+    "const V309_ID = 'معلش، خليني أساعدك في حاجة تانية — عايز إيه؟';",
+    'leak replacement: no owner mention')
+
+# ٦) endpoint تشخيص الموديلات
+PROBE = """
+// ===== probe: /admin/model-probe =====
+try {
+  server.on('request', async (req, res) => {
+    try {
+      if (!req.url || req.url.indexOf('/admin/model-probe') !== 0) return;
+      const u = new URL(req.url, 'http://x');
+      if (u.pathname !== '/admin/model-probe') return;
+      const tok = String(process.env.ADMIN_TOKEN || '');
+      const auth = String(req.headers.authorization || '');
+      if (tok && auth !== 'Bearer ' + tok) { res.writeHead(404); return res.end('not found'); }
+      const model = String(u.searchParams.get('model') || 'gemini-3.8-flash');
+      const q = String(u.searchParams.get('q') || 'قول تمام بس');
+      const key = String(process.env.GEMINI_API_KEY || '');
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: q }] }], generationConfig: { maxOutputTokens: 40 } }),
+      });
+      let body = await r.text();
+      body = String(body).split(key).join('***').slice(0, 1500);
+      console.log('[probe] ' + model + ' -> ' + r.status);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ model: model, status: r.status, body: body }));
+    } catch (e) {
+      try { res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ error: String((e && e.message) || e) })); } catch (x) {}
+    }
+  });
+  console.log('[probe] /admin/model-probe armed');
+} catch (e) { console.log('[probe] failed: ' + String((e && e.message) || e)); }
+"""
+src = src + PROBE
+edits.append('probe endpoint appended')
 
 io.open(F, 'w', encoding='utf-8').write(src)
 print('[ps] applied %d edits: %s' % (len(edits), ', '.join(edits)))
