@@ -79,6 +79,37 @@ try {
 } catch (e) { console.log('[probe] failed: ' + String((e && e.message) || e)); }
 """
 src = src + PROBE
+
+ROUTES = """
+      const rows = (await pool.query('select id, created_at, chat_id, kind, reason, text, build from audit_log order by id desc limit 150')).rows;
+      const total = (await pool.query('select count(*)::int as n from audit_log')).rows[0].n;
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ total, count: rows.length, rows }));
+    }
+    if (url.pathname === '/admin/summaries') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const only = String(url.searchParams.get('chat') || '');
+      const rows = (await pool.query('select chat_id, msg_count, updated_at, summary from chat_summaries order by updated_at desc limit 30')).rows.filter((x) => !only || x.chat_id === only);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ count: rows.length, rows }, null, 1));
+    }
+    if (url.pathname === '/admin/service-state') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const out = { service_on: String(await getSetting('service_on', '0')), service_pending_at: String(await getSetting('service_pending_at', '')), service_last_msg_at: String(await getSetting('service_last_msg_at', '')) };
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify(out));
+    }
+"""
+try:
+    assert src.count('''      const rows = (await pool.query('select id, created_at, chat_id, kind, reason, text, build from audit_log order by id desc limit 150')).rows;\n      const total = (await pool.query('select count(*)::int as n from audit_log')).rows[0].n;\n      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });\n      return res.end(JSON.stringify({ total, count: rows.length, rows }));\n    }''') == 1
+except AssertionError:
+    raise SystemExit('[ps] admin routes anchor not found exactly once')
+src = src.replace('''      const rows = (await pool.query('select id, created_at, chat_id, kind, reason, text, build from audit_log order by id desc limit 150')).rows;
+      const total = (await pool.query('select count(*)::int as n from audit_log')).rows[0].n;
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ total, count: rows.length, rows }));
+    }''', ROUTES)
+edits.append('admin summaries + service-state routes')
 edits.append('probe endpoint appended')
 
 io.open(F, 'w', encoding='utf-8').write(src)
