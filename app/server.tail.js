@@ -1514,6 +1514,14 @@ async function handleMessage(p) {
               await sendInChat(chatId, vagueAskReply(q0));
               await audit(chatId, q0.slice(0, 200), 'vague_ask', 'asked for the subject only').catch(() => {});
             } else {
+              const rem0 = parseReminder(q0);
+              if (rem0) {
+                try { await ensureReminders(); await pool.query('insert into reminders (chat_id, text, due_at) values ($1,$2,$3)', [chatId, rem0.what, new Date(Date.now() + rem0.ms)]); } catch (e) { console.log('[remind] save failed: ' + e.message); }
+                await sendInChat(chatId, rem0.ack || 'تمام، هفكّرك.');
+                await audit(chatId, q0.slice(0, 120), 'reminder', 'created «' + rem0.what + '» in ' + Math.round(rem0.ms / 60000) + ' min').catch(() => {});
+                console.log('[remind] created from on-chat chat=' + chatId + ' in ' + Math.round(rem0.ms / 60000) + 'min');
+                return;
+              }
               const cPrev = ctxGet(chatId);
               if (cPrev && cPrev.subject && isClarification(q0)) { q0 = applyClarification(cPrev.subject, q0); console.log('[ctx] clarification merged: ' + q0.slice(0, 90)); }
               let ans0 = '';
@@ -1733,6 +1741,14 @@ async function handleMessage(p) {
           await sendInChat(chatId, vagueAskReply(qC));
           await audit(chatId, qC.slice(0, 200), 'vague_ask', 'asked for the subject only').catch(() => {});
         } else {
+          const remC = parseReminder(qC);
+          if (remC) {
+            try { await ensureReminders(); await pool.query('insert into reminders (chat_id, text, due_at) values ($1,$2,$3)', [chatId, remC.what, new Date(Date.now() + remC.ms)]); } catch (e) { console.log('[remind] save failed: ' + e.message); }
+            await sendInChat(chatId, remC.ack || 'تمام، هفكّرك.');
+            await audit(chatId, qC.slice(0, 120), 'reminder', 'created «' + remC.what + '» in ' + Math.round(remC.ms / 60000) + ' min').catch(() => {});
+            console.log('[remind] created from on-chat chat=' + chatId + ' in ' + Math.round(remC.ms / 60000) + 'min');
+            return;
+          }
           const cPrevC = ctxGet(chatId);
           if (cPrevC && cPrevC.subject && isClarification(qC)) { qC = applyClarification(cPrevC.subject, qC); console.log('[ctx] clarification merged: ' + qC.slice(0, 90)); }
           let ansC = '';
@@ -2316,6 +2332,11 @@ const server = http.createServer(async (req, res) => {
         const vr = vagueAskReply(q0);
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         return res.end(JSON.stringify({ q: q0, chat: chat, route: 'vague', vague: true, clarification: false, merged: q0, raw: vr, raw_issues: [], presend: vr, final: vr }));
+      }
+      const remInfo = parseReminder(q0);
+      if (remInfo) {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ q: q0, chat: chat, route: 'reminder', vague: false, clarification: false, merged: q0, reminder: remInfo, raw: remInfo.ack, raw_issues: [], presend: remInfo.ack, final: remInfo.ack }));
       }
       if (cPrev && cPrev.subject && isClarification(q0)) { q = applyClarification(cPrev.subject, q0); clar = true; }
       const route = await routeQuestion(q);
