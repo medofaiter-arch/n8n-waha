@@ -7514,3 +7514,100 @@ v274SwitchOn = async function (chatId) {
   return v299SwitchBase(chatId);
 };
 console.log('[v299] test chat generates real replies (send still simulated)');
+// ===== v300: الرسالة المحجوزة تتعلم stale + ممنوع اسم محمد بصيغة الغائب =====
+console.log('[app] build: v300-heldctx');
+const v300Build = 'v300-heldctx';
+const v300AuditBase = audit;
+const V300_HELD = { held_risk: 1, injection_blocked: 1, quiet_deferred: 1, stale_skip: 1 };
+audit = async function (chatId, text, kind, reason) {
+  try {
+    if (V300_HELD[kind] && text) {
+      await pool.query("insert into messages (chat_id, role, content) values ($1,'stale',$2)", [String(chatId || ''), String(text).slice(0, 2000)]).catch(() => {});
+      console.log('[v300] held message marked stale so it stays out of context');
+    }
+  } catch (e) {}
+  return v300AuditBase(chatId, text, kind, reason);
+};
+const v300SendBase = send;
+const V300_THIRD = /محمد(?=\s+(?:هي|هو|قال|قالي|مش|عند|يأكد|هيأكد|هيبقى|هيرد|هيجي|هيتابع|هيتكلم|يبقى|يرد|بيكلم|هيكلم|هيدفع|هيخلص))/g;
+send = async function (chatId, text, opts) {
+  let t = String(text == null ? '' : text);
+  try {
+    const isOwnerChat = OWN_IDS && OWN_IDS.has(String(chatId));
+    if (!isOwnerChat) {
+      const before = t;
+      t = t.replace(V300_THIRD, 'هو');
+      t = t.replace(/ممكن محمد/g, 'ممكن هو');
+      if (t !== before) console.log('[v300] third-person about the owner fixed');
+    }
+  } catch (e) {}
+  return v300SendBase(chatId, t, opts);
+};
+console.log('[v300] held messages kept out of context + no third-person owner name');
+
+// ===== v301: تقرير بالكود + ليث يعرف نفسه + مذكر في شات محمد + ممنوع تأييد سعر =====
+console.log('[app] build: v301-fixedreport');
+const v301Build = 'v301-fixedreport';
+async function v301Report() {
+  const out = [];
+  try {
+    const r = await pool.query("select chat_id, count(*)::int as n from audit_log where kind in ('inbound','incoming') and created_at > now() - interval '12 hours' group by chat_id order by n desc limit 8");
+    let i = 0;
+    for (const row of (r.rows || [])) {
+      i++;
+      const cid = String(row.chat_id);
+      let who = cid.slice(0, 16);
+      try { const p = await personLine(cid, ''); if (p && p.line) who = p.line; } catch (e) {}
+      const ins = (await pool.query("select text from audit_log where chat_id=$1 and kind in ('inbound','incoming') order by id desc limit 3", [cid])).rows.map((x) => '«' + String(x.text || '').replace(/\s+/g, ' ').slice(0, 110) + '»');
+      const outs = (await pool.query("select text, kind from audit_log where chat_id=$1 and kind in ('sent','sim') order by id desc limit 2", [cid])).rows.map((x) => '«' + String(x.text || '').replace(/\s+/g, ' ').slice(0, 110) + '»');
+      const held = (await pool.query("select kind, left(coalesce(text,''),70) as text from audit_log where chat_id=$1 and kind in ('held_risk','injection_blocked','quiet_deferred','stale_skip') order by id desc limit 2", [cid])).rows.map((x) => '«' + String(x.text || '').replace(/\s+/g, ' ').slice(0, 60) + '» (' + x.kind + ')');
+      const drafts = (await pool.query("select count(*)::int as n from drafts where chat_id=$1 and status='pending'", [cid])).rows[0].n;
+      const need = held.slice();
+      if (drafts) need.push(drafts + ' مسودة مستنية موافقتك');
+      out.push(i + ') ' + who + '\n   عايز إيه: ' + (ins.length ? ins.join(' ') : 'مفيش') + '\n   اللي اترد: ' + (outs.length ? outs.join(' ') : 'مفيش') + '\n   محتاج رأيك: ' + (need.length ? need.join(' | ') : 'مفيش'));
+    }
+  } catch (e) { console.log('[v301] report failed: ' + String(e && e.message).slice(0, 60)); }
+  if (!out.length) return '📋 *تقرير آخر ١٢ ساعة*\nمفيش رسايل.';
+  return '📋 *تقرير آخر ١٢ ساعة* — ' + out.length + ' محادثة\n\n' + out.join('\n\n');
+}
+const V301_REPORTQ = /^(تقرير|التقرير|تقرير ايه|ملخص|الملخص|ايه اللي فات|إيه اللي فات|اخبار ايه|الأخبار|ايه الاخبار)/;
+const V301_IDQ = /(انت مين|إنت مين|مين انت|مين إنت|اسمك ايه|اسمك إيه|انت ليث|إنت ليث|ازيك يا ليث|إزيك يا ليث|بتعمل ايه|بتعمل إيه)/;
+const V301_FEM = [[/تشاركي/g, 'تشارك'], [/حابة/g, 'حابب'], [/عايزة/g, 'عايز'], [/تقولي/g, 'تقول'], [/تحبي/g, 'تحب'], [/انتي/g, 'انت'], [/إنتي/g, 'انت'], [/بتعرفي/g, 'بتعرف'], [/شايفة/g, 'شايف'], [/عارفة/g, 'عارف'], [/ممكن تساعديني/g, 'ممكن تساعدني'], [/قدرتي/g, 'قدرت']];
+const v301ReplyBase = onChatReply;
+onChatReply = async function (chatId, q, group, extraCtx) {
+  const cid = String(chatId || '');
+  const n = norm(String(q || ''));
+  try {
+    if (OWN_IDS && OWN_IDS.has(cid) && V301_REPORTQ.test(n)) {
+      console.log('[v301] code-generated report for the owner');
+      return await v301Report();
+    }
+    if (V301_IDQ.test(n)) {
+      console.log('[v301] identity answered from code');
+      return 'أنا ليث، المساعد الآلي بتاع محمد، وبشتغل من الرقم ده. بجمع وأرتّب وأرد في الحاجات البسيطة، وأي حاجة محتاجة قرار محمد بسيبهاله.';
+    }
+  } catch (e) {}
+  let a = await v301ReplyBase(chatId, q, group, extraCtx);
+  try {
+    const qn = norm(String(q || ''));
+    const priceTalk = /(سعر|بكام|جنيه|دولار|عربون|مقدم|تكلفه|حساب)/.test(qn) && /[0-9٠-٩]/.test(qn);
+    if (priceTalk && a && /(السعر مناسب|سعر مناسب|سعر كويس|تمام كده|مناسب جدا|مناسب جدًا)/.test(String(a))) {
+      console.log('[v301] price endorsement replaced');
+      a = String(a).replace(/(السعر مناسب|سعر مناسب|سعر كويس|تمام كده|مناسب جدا|مناسب جدًا)/g, 'السعر قرار محمد');
+    }
+  } catch (e) {}
+  return a;
+};
+const v301SendBase = send;
+send = async function (chatId, text, opts) {
+  let t = String(text == null ? '' : text);
+  try {
+    if (OWN_IDS && OWN_IDS.has(String(chatId))) {
+      const before = t;
+      for (const [re, rep] of V301_FEM) t = t.replace(re, rep);
+      if (t !== before) console.log('[v301] masculine voice fixed');
+    }
+  } catch (e) {}
+  return v301SendBase(chatId, t, opts);
+};
+console.log('[v301] code report + identity + masculine voice armed');
