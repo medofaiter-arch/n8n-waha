@@ -195,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v190-quality';
+const BUILD = 'v191-polish';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -999,9 +999,18 @@ function isDismiss(t) {
   if (!/(^|\s)ليث(\s|$)/.test(s)) return false;
   return DISMISS_WORDS.test(s);
 }
+const LAST_INCHAT = new Map();
 async function sendInChat(chatId, text) {
   // الجدار: مفيش أي إرسال لشات مش شات محمد إلا لو الشات ده متشغّل بكلمة النداء.
-  const body = String(text == null ? '' : text);
+  let body = String(text == null ? '' : text).replace(/\*\*/g, '').split('\n').filter((l) => !/^\s*\|/.test(l)).join('\n');
+  const ck = String(chatId);
+  const lk = LAST_INCHAT.get(ck);
+  if (lk && lk.text === body.trim() && Date.now() - lk.at < 15000) {
+    console.log('[send] duplicate suppressed chat=' + ck + ' | ' + body.slice(0, 40).replace(/\n/g, ' '));
+    await audit(ck, body, 'blocked', 'duplicate within 15s suppressed').catch(() => {});
+    return false;
+  }
+  LAST_INCHAT.set(ck, { text: body.trim(), at: Date.now() });
   if (!body.trim()) { await audit(chatId, '', 'blocked', 'empty reply, nothing to send').catch(() => {}); console.log('[send] empty reply refused chat=' + chatId); return false; }
   if (OWN_IDS.has(String(chatId))) return send(chatId, body, { fast: true, conversational: true });
   const on = await isChatOn(chatId);
@@ -1593,6 +1602,9 @@ const HANDOFF_OK = /(فلوس|دفع|مبلغ|جنيه|دولار|قرض|سلف|
 const AR_SMALL = new Set(('من في هو هي هما ما لا لأ لو قد كل عن ان أن ثم بل يا و ب ل ك ف ال الي إلى على مع ده دي دا مش بس زي لي له بك كم هم هن انا أنا انت أنت احنا إحنا او أو ولا وما كي هت هح حتي حتى بعد قبل تحت فوق بين غير عند ايه إيه كده كدا اوي أوي جدا قوي بقي بقى صح اي أي نا لك فيك بيك ليك يو بو حو فيا ويا منه منها فيه فيها عليه عليها اليه كمان برضه برضو نعم لا ايوه لأ اه آه خد حق رب دم اب اخ ام ابوي دادا ماما عمو خالو').split(/\s+/).filter(Boolean));
 // علامة كلمة مقطوعة: قطعة 1-2 حرف مش كلمة حقيقية، أو «ال» + كلمة بعدها
 function tornSuspect(t) {
+  const head = String(t || '').trim();
+  if (/^[\u064B-\u0652\u0670]\s/.test(head)) return true;
+  if (/^[\u064B-\u0652\u0670]{1,2}[\u0600-\u06FF]/.test(head)) return true;
   const toks = String(t || '').split(/\s+/).map((x) => x.replace(/[^\u0600-\u06FF]/g, ''));
   for (let i = 0; i < toks.length; i++) {
     const w = toks[i];
