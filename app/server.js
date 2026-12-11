@@ -114,10 +114,19 @@ const SELF_CHAT_ONLY = String(process.env.SELF_CHAT_ONLY || '').trim() === '1';
 // نافذة النشاط: طول ما هو بيبعت أي رسالة في أي شات، مفيش رد تلقائي خالص.
 const WINDOW_MS = Number(process.env.ACTIVITY_WINDOW_MS || 8 * 60 * 1000);
 const LOGBUF = [];
+const LOGQ = [];
 for (const lvl of ['log', 'error', 'warn']) {
   const orig = console[lvl].bind(console);
-  console[lvl] = (...a) => { try { LOGBUF.push(new Date().toISOString() + ' ' + a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ')); if (LOGBUF.length > 400) LOGBUF.shift(); } catch (e) {} orig(...a); };
+  console[lvl] = (...a) => { try { const line = new Date().toISOString() + ' ' + a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' '); LOGBUF.push(line); if (LOGBUF.length > 400) LOGBUF.shift(); LOGQ.push(line); if (LOGQ.length > 800) LOGQ.shift(); } catch (e) {} orig(...a); };
 }
+// v180: اللوجّات بتتكتب في الداتابيز وتفضل آخر ٢٤ ساعة بدل ما تتصفّر مع كل restart
+setInterval(() => {
+  if (!LOGQ.length) return;
+  const batch = LOGQ.splice(0, LOGQ.length).slice(0, 200);
+  const vals = [];
+  const ph = batch.map((line) => { vals.push(line); return '($' + vals.length + ')'; }).join(',');
+  try { pool.query('insert into app_logs (line) values ' + ph, vals).catch(() => {}); } catch (e) {}
+}, 5000).unref?.();
 // v138: الاسم الأول بس («محمد»). الاسم التلاتي ممنوع إلا لو حد سأل صراحة عن الاسم بالكامل.
 const OWNER_FIRST = 'محمد';
 const OWNER_FULL_TEST = /محمد\s+شريف\s+(?:إسماعيل|اسماعيل)/;
@@ -186,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v179-cleanfmt';
+const BUILD = 'v180-auditfull';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -245,6 +254,8 @@ async function init() {
   await pool.query("create table if not exists facts (id bigserial primary key, text text not null, created_at timestamptz default now())");
   await pool.query("create table if not exists pending_search (chat_id text primary key, question text, created_at timestamptz default now())");
   await pool.query("create table if not exists audit_log (id bigserial primary key, chat_id text, text text, kind text, reason text, build text, created_at timestamptz default now())");
+  await pool.query("create table if not exists app_logs (id bigserial primary key, line text not null, created_at timestamptz default now())");
+  await pool.query("delete from app_logs where created_at < now() - interval '1 day'");
   await pool.query("create index if not exists audit_log_created_idx on audit_log (created_at desc)");
   await pool.query("create table if not exists style_rules (id bigserial primary key, chat_id text not null, kind text not null, value text not null, created_at timestamptz default now(), unique (chat_id, kind, value))");
   await pool.query("create table if not exists stickers (id bigserial primary key, hash text unique not null, kind text not null default 'static', mime text not null default 'image/webp', size int not null default 0, bytes bytea not null, pack text, label text, source text default 'self-chat', created_at timestamptz default now())");
