@@ -94,6 +94,31 @@ rep('''  if (!out) { if (j && j.error && j.error.code === 429) { MODEL_DOWN_UNTI
   }''',
     'model: empty reply falls back')
 
+
+# ٨) فلتر التسريب: يشيل الجملة المسرّبة بس، ويرد تحية طبيعية على التحية
+rep('''    if (V309_LEAK.test(t)) {
+      console.log('[v309] provider leak blocked');
+      t = V309_ID;
+    }''',
+    '''    if (V309_LEAK.test(t)) {
+      let parts0 = t.split(/(?<=[.!؟\n])\s+/).filter((s) => s && !V309_LEAK.test(s));
+      let j0 = parts0.join(' ').trim();
+      if (V309_LEAK.test(j0)) j0 = '';
+      if (j0.length < 12) {
+        let q0 = '';
+        try { q0 = String(((v335LastUser.get(String(chatId || '')) || {}).t) || ''); } catch (e) { q0 = ''; }
+        j0 = (q0 && V335_GREET.test(norm(q0))) ? V335_GREET_REPLY : V309_ID;
+      }
+      console.log('[ps] provider leak filtered -> ' + j0.length + ' chars');
+      t = j0;
+    }''',
+    'leak filter: sentence strip + greeting fallback')
+
+# ٩) برومبت: منع ذكر أي شركة أو مزوّد أو موديل
+rep('ومتقولش أبدًا إنك محمد.',
+    'ومتقولش أبدًا إنك محمد. ومتذكرش اسم أي شركة أو مزوّد أو موديل ذكاء اصطناعي (Google, Gemini, Groq, OpenAI, GPT, ChatGPT, Claude, Llama) في أي رد.',
+    'prompt: no provider names')
+
 # ٦) endpoint تشخيص الموديلات
 PROBE = """
 // ===== probe: /admin/model-probe =====
