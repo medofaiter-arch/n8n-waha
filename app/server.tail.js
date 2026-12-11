@@ -974,6 +974,14 @@ function isBareNudge(t) {
   n = n.replace(/^(ليثه|ليث)\s*/, '').trim();
   return n.length <= 2;
 }
+async function withStartLine(chatId, fn) {
+  let settled = false;
+  const t = setTimeout(function () {
+    if (settled) return;
+    sendInChat(chatId, START_LINE + ' 🔎').then(function () { console.log('[start] line sent chat=' + chatId); }).catch(function () {});
+  }, 1200);
+  try { const r = await fn(); settled = true; clearTimeout(t); return r; } catch (e) { settled = true; clearTimeout(t); throw e; }
+}
 const HOOK_SEEN = new Map();
 const CHAT_CTX = new Map();
 const CTX_TTL_MS = 6 * 60 * 1000;
@@ -1052,8 +1060,7 @@ async function handleGroupMessage(p, chatId, text, fromMe) {
         const q0 = stripCallWord(rawG);
         let ansG = '';
         if (isBareNudge(q0)) ansG = NUDGE_REPLY;
-        if (!ansG && needsWebSearch(q0)) { await sendInChat(chatId, START_LINE + ' 🔎'); ansG = await onChatSearchAnswer(chatId, q0); }
-        if (!ansG) ansG = await onChatReply(chatId, q0, true);
+        if (!ansG) ansG = await withStartLine(chatId, async () => { let rG = ''; if (needsWebSearch(q0)) rG = await onChatSearchAnswer(chatId, q0); if (!rG) rG = await onChatReply(chatId, q0, true); return rG; });
         if (ansG) { await sendInChat(chatId, String(ansG).slice(0, 2600)); console.log('[switch] answered him in on-group ' + chatId); }
       } catch (e) { console.log('[group] reply failed: ' + e.message); }
     }
@@ -1064,8 +1071,7 @@ async function handleGroupMessage(p, chatId, text, fromMe) {
       try {
         let ansG2 = '';
         if (isBareNudge(text)) ansG2 = NUDGE_REPLY;
-        if (!ansG2 && needsWebSearch(text)) { await sendInChat(chatId, START_LINE + ' 🔎'); ansG2 = await onChatSearchAnswer(chatId, text); }
-        if (!ansG2) ansG2 = await onChatReply(chatId, text, true);
+        if (!ansG2) ansG2 = await withStartLine(chatId, async () => { let rG2 = ''; if (needsWebSearch(text)) rG2 = await onChatSearchAnswer(chatId, text); if (!rG2) rG2 = await onChatReply(chatId, text, true); return rG2; });
         if (ansG2) { await sendInChat(chatId, String(ansG2).slice(0, 2600)); console.log('[switch] answered in on-group ' + chatId); }
         await audit(chatId, text.slice(0, 120), 'group_on_reply', 'group switch is on').catch(() => {});
       } catch (e) { console.log('[switch] group reply failed: ' + e.message); }
@@ -1496,13 +1502,11 @@ async function handleMessage(p) {
               await sendInChat(chatId, vagueAskReply(q0));
               await audit(chatId, q0.slice(0, 200), 'vague_ask', 'asked for the subject only').catch(() => {});
             } else {
-              if (!isBareNudge(q0)) { await sendInChat(chatId, START_LINE + ' 🔎'); console.log('[start] line sent chat=' + chatId); }
               const cPrev = ctxGet(chatId);
               if (cPrev && cPrev.subject && isClarification(q0)) { q0 = applyClarification(cPrev.subject, q0); console.log('[ctx] clarification merged: ' + q0.slice(0, 90)); }
               let ans0 = '';
               if (isBareNudge(q0)) ans0 = NUDGE_REPLY;
-              if (!ans0 && needsWebSearch(q0)) { ans0 = await onChatSearchAnswer(chatId, q0); }
-              if (!ans0) ans0 = await onChatReply(chatId, q0, false);
+              if (!ans0) ans0 = await withStartLine(chatId, async () => { let r0 = ''; if (needsWebSearch(q0)) r0 = await onChatSearchAnswer(chatId, q0); if (!r0) r0 = await onChatReply(chatId, q0, false); return r0; });
               if (ans0) { await sendInChat(chatId, String(ans0).slice(0, 2600)); ctxSet(chatId, q0); console.log('[switch] answered him in on-chat ' + chatId); }
             }
           } catch (e) { console.log('[switch] reply failed: ' + e.message); }
@@ -1717,13 +1721,11 @@ async function handleMessage(p) {
           await sendInChat(chatId, vagueAskReply(qC));
           await audit(chatId, qC.slice(0, 200), 'vague_ask', 'asked for the subject only').catch(() => {});
         } else {
-          if (!isBareNudge(qC)) { await sendInChat(chatId, START_LINE + ' 🔎'); console.log('[start] line sent chat=' + chatId); }
           const cPrevC = ctxGet(chatId);
           if (cPrevC && cPrevC.subject && isClarification(qC)) { qC = applyClarification(cPrevC.subject, qC); console.log('[ctx] clarification merged: ' + qC.slice(0, 90)); }
           let ansC = '';
           if (isBareNudge(qC)) ansC = NUDGE_REPLY;
-          if (!ansC && needsWebSearch(qC)) { ansC = await onChatSearchAnswer(chatId, qC); }
-          if (!ansC) ansC = await onChatReply(chatId, qC, false);
+          if (!ansC) ansC = await withStartLine(chatId, async () => { let rC = ''; if (needsWebSearch(qC)) rC = await onChatSearchAnswer(chatId, qC); if (!rC) rC = await onChatReply(chatId, qC, false); return rC; });
           if (ansC) { await sendInChat(chatId, String(ansC).slice(0, 2600)); ctxSet(chatId, qC); console.log('[switch] answered in on-chat ' + chatId); }
         }
         await audit(chatId, text.slice(0, 200), 'chat_on_reply', 'chat switch is on').catch(() => {});
