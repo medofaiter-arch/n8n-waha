@@ -7976,3 +7976,49 @@ send = async function (chatId, text, opts) {
   return v310SendBase(chatId, text, opts);
 };
 console.log('[v310] test chat sim-only + ownership wording armed');
+// ===== v311: قفل الإرسال الخارجي نهائيًا + بروكسي WAHA للقراءة والمسح =====
+console.log('[app] build: v311-hardblock');
+const v311Build = 'v311-hardblock';
+const v311Base = send;
+send = async function (chatId, text, opts) {
+  const c = String(chatId || '');
+  let ext = '0';
+  try { ext = await getSetting('external_send', '0'); } catch (e) {}
+  let own = false;
+  try { own = OWN_IDS.has(c); } catch (e) {}
+  if (!own && ext !== '1') {
+    console.log('[v311] EXTERNAL SEND BLOCKED chat=' + c + ' | ' + String(text || '').slice(0, 90));
+    try { await audit(c, text, 'blocked', 'v311 external_send off'); } catch (e) {}
+    try { await recordOutbox(c, text, true, 'v311 external_send off'); } catch (e) {}
+    return false;
+  }
+  return v311Base(chatId, text, opts);
+};
+try {
+  const v311Orig = server.listeners('request').slice();
+  server.removeAllListeners('request');
+  server.on('request', async (req, res) => {
+    try {
+      const u = new URL(req.url, 'http://x');
+      if (u.pathname === '/admin/waha-raw') {
+        const tok = String(process.env.ADMIN_TOKEN || '');
+        const auth = String(req.headers.authorization || '');
+        if (tok && auth !== 'Bearer ' + tok) { res.writeHead(404); return res.end('not found'); }
+        const p = String(u.searchParams.get('path') || '');
+        if (!p.startsWith('/api/')) { res.writeHead(400); return res.end('bad path'); }
+        const method = String(u.searchParams.get('method') || 'GET').toUpperCase();
+        const r = await fetch(WAHA + p, { method: method, headers: { 'X-Api-Key': WAHA_KEY, 'Content-Type': 'application/json' } });
+        const body = await r.text();
+        console.log('[v311] waha-raw ' + method + ' ' + p + ' -> ' + r.status);
+        res.writeHead(r.status, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ path: p, status: r.status, body: body }));
+      }
+    } catch (e) {
+      try { res.writeHead(500); res.end('proxy error'); } catch (x) {}
+      return;
+    }
+    for (const fn of v311Orig) { try { await fn(req, res); } catch (e) {} return; }
+  });
+  console.log('[v311] waha-raw armed');
+} catch (e) { console.log('[v311] waha-raw failed: ' + String(e && e.message || e)); }
+console.log('[v311] external send hard-blocked unless setting external_send=1');
