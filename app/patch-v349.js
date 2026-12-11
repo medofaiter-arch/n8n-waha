@@ -19,7 +19,8 @@ send = async function (chatId, text, opts) {
     const raw = String((v349Raw.get(c) || {}).t || '');
     const wants = V349_ASK.test(norm(raw));
     const urls = t.match(/https?:\/\/[^\s\u0600-\u06FF]+/g) || [];
-    if (!wants && urls.length) {
+    const isList = /^المصادر \(\d+\):/.test(t.trim());
+    if (!wants && urls.length && !isList) {
       const hosts = [];
       for (const u of urls) { const h = String(u.split('/')[2] || '').replace(/^www\./, ''); if (h && hosts.indexOf(h) < 0) hosts.push(h); }
       t = t.replace(/https?:\/\/[^\s\u0600-\u06FF]+/g, '').replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n');
