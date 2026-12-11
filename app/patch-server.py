@@ -151,6 +151,14 @@ rep('''async function askGemini(chatId, text, mode, extra, modelName) {''',
   try { await v342Bump('gemini'); } catch (e) {}''',
     'usage: count gemini attempts')
 
+
+
+# 13) اسمح بأرقام التليفون في رد البحث
+rep(r'''  const pM = out.match(PROMISE_RE), nM = out.match(/\d{7,}/), bM = out.match(OUT_BAD_RE);''',
+    r'''  const numScan = out.replace(/(?:\+?20|0)?1[0125]\d{8}|0\d{1,2}[-.\s]?\d{3,4}[-.\s]?\d{3,4}/g, ' ');
+  const pM = out.match(PROMISE_RE), nM = numScan.match(/\d{7,}/), bM = out.match(OUT_BAD_RE);''',
+    'search: allow phone-shaped numbers')
+
 # ٦) endpoint تشخيص الموديلات
 PROBE = """
 // ===== probe: /admin/model-probe =====
