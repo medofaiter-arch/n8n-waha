@@ -4189,3 +4189,117 @@ const OFFICIAL_SEEDS = [
   { url: 'https://www.imf.org/en/Countries/EGY', tier: 4 },
   { url: 'https://www.worldbank.org/en/country/egypt', tier: 4 },
 ];
+
+// ===== v239: بحث مجاني حقيقي — Bing News RSS بمصادر مباشرة + خلاصات صحافة =====
+console.log('[app] build: v239-freesearch');
+const V239_FEEDS = [
+  { url: 'https://enterpriseam.com/feed/', tier: 4 },
+  { url: 'https://www.alborsaanews.com/rss', tier: 3 },
+  { url: 'https://www.dailynewsegypt.com/feed/', tier: 3 },
+  { url: 'https://egyptindependent.com/feed/', tier: 3 },
+  { url: 'https://www.youm7.com/rss/SectionRss?SectionID=297', tier: 2 }
+];
+const V239_STOP = ['في','من','على','عن','إلى','الى','مع','هو','هي','ما','لا','أن','ان','إن','او','أو','ثم','بعد','قبل','بين','حتى','كل','بعض','أثر','اثر','رفع','خفض','2024','2025','2026','2027'];
+function v239Dec(s) { try { return decodeURIComponent(s); } catch (e) { return s; } }
+function v239Keys(topic) {
+  const out = [];
+  for (const w of String(topic || '').toLowerCase().split(/[^\u0600-\u06FFa-zA-Z0-9]+/)) {
+    if (!w || w.length < 4 || V239_STOP.indexOf(w) >= 0) continue;
+    if (out.indexOf(w) < 0) out.push(w);
+  }
+  return out.slice(0, 10);
+}
+function v239Items(xml, limit) {
+  const out = [];
+  const items = String(xml || '').split('<item>').slice(1, (limit || 20) + 1);
+  for (const it of items) {
+    const g = (re) => { const m = it.match(re); return m ? m[1].replace(/<!\[CDATA\[|\]\]>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : ''; };
+    let link = g(/<link>([\s\S]*?)<\/link>/).replace(/&amp;/g, '&');
+    const m = link.match(/[?&]url=([^&]+)/);
+    if (m) link = v239Dec(m[1]);
+    const title = g(/<title>([\s\S]*?)<\/title>/);
+    const desc = g(/<description>([\s\S]*?)<\/description>/).slice(0, 400);
+    if (!/^https?:/i.test(link) || !title) continue;
+    if (/news\.google\.com|wikipedia\.org|bing\.com\/news|msn\.com/i.test(link)) continue;
+    out.push({ url: link.split('#')[0], title: title, text: '', desc: desc });
+  }
+  return out;
+}
+async function v239Bing(q, mkt) {
+  try {
+    const xml = await fetchText('https://www.bing.com/news/search?q=' + encodeURIComponent(q) + '&format=RSS&count=30&mkt=' + mkt, 12000);
+    if (!xml) { console.log('[v239] bing empty'); return []; }
+    const items = v239Items(xml, 20);
+    console.log('[v239] bing «' + String(q).slice(0, 40) + '» items=' + items.length);
+    return items;
+  } catch (e) { console.log('[v239] bing failed: ' + e.message); return []; }
+}
+async function v239Feed(f, keys) {
+  try {
+    const xml = await fetchText(f.url, 12000);
+    if (!xml) return [];
+    const items = v239Items(xml, 20);
+    const hit = [];
+    for (const s of items) {
+      const blob = (s.title + ' ' + s.desc).toLowerCase();
+      let n = 0;
+      for (const k of keys) if (blob.indexOf(k) >= 0) n++;
+      if (keys.length >= 3 && n < 2) continue;
+      if (keys.length < 3 && keys.length && n < 1) continue;
+      hit.push(s);
+    }
+    if (hit.length) console.log('[v239] feed ' + hostOfUrl(f.url) + ' matched=' + hit.length);
+    return hit;
+  } catch (e) { return []; }
+}
+freeDiscover = async function (topic) {
+  const y = new Date().getFullYear();
+  const t = String(topic || '').replace(/\s+/g, ' ').trim();
+  const seen = new Set();
+  const out = [];
+  const push = (s, tier) => {
+    const u = String(s.url || '').split('#')[0];
+    if (!u || seen.has(u) || isWikiUrl(u)) return;
+    seen.add(u);
+    out.push(Object.assign({}, s, { url: u, tier: tier }));
+  };
+  const qs = [t, t + ' ' + y, t + ' ' + (y - 1), t + ' تقرير', t + ' تحليل', t + ' أرقام رسمية'];
+  for (const q of qs) {
+    for (const s of await v239Bing(q, 'ar-EG')) push(s, 3);
+    await new Promise((r) => setTimeout(r, 700));
+  }
+  console.log('[v239] bing total=' + out.length);
+  for (const s of await v239Bing(t + ' Egypt', 'en-US')) push(s, 3);
+  const keys = v239Keys(t);
+  const feeds = await Promise.all(V239_FEEDS.map((f) => v239Feed(f, keys).catch(() => [])));
+  for (let i = 0; i < feeds.length; i++) for (const s of feeds[i]) push(s, V239_FEEDS[i].tier);
+  console.log('[v239] free discovery total=' + out.length + ' keys=' + keys.slice(0, 4).join(','));
+  if (out.length < 10) {
+    for (const s of await gnewsSearch(t)) push(s, 2);
+    console.log('[v239] gnews fallback total=' + out.length);
+  }
+  return out;
+};
+fetchPages = async function (list) {
+  const out = [];
+  let readerBudget = 6;
+  for (let i = 0; i < list.length; i += 6) {
+    const batch = list.slice(i, i + 6);
+    const res = await Promise.all(batch.map(async (s) => {
+      if (String(s.text || '').length > 1800) return s;
+      let txt = '';
+      const html = await fetchHtml(s.url, 9000).catch(() => null);
+      if (html) { try { txt = htmlToText(html); } catch (e) { txt = ''; } }
+      if ((!txt || txt.length < 500) && readerBudget > 0) {
+        readerBudget--;
+        const viaReader = await readerText(s.url);
+        if (viaReader && viaReader.length > String(txt || '').length) { txt = viaReader; console.log('[v239] read via reader: ' + hostOfUrl(s.url)); }
+      }
+      if (!txt || txt.length < 500) return null;
+      return Object.assign({}, s, { text: String(txt).slice(0, 7000), fetched: true });
+    }));
+    for (const r of res) if (r) out.push(r);
+    console.log('[v239] fetched ' + out.length + '/' + Math.min(list.length, i + 6));
+  }
+  return out;
+};
