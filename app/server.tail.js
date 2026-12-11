@@ -8022,3 +8022,41 @@ try {
   console.log('[v311] waha-raw armed');
 } catch (e) { console.log('[v311] waha-raw failed: ' + String(e && e.message || e)); }
 console.log('[v311] external send hard-blocked unless setting external_send=1');
+// ===== v312: بروكسي WAHA — لوج الأخطاء + نفس شكل طلب /admin/waha =====
+console.log('[app] build: v312-waharaw2');
+const v312Build = 'v312-waharaw2';
+try {
+  const v312Orig = server.listeners('request').slice();
+  server.removeAllListeners('request');
+  server.on('request', async (req, res) => {
+    try {
+      const u = new URL(req.url, 'http://x');
+      if (u.pathname === '/admin/waha-raw') {
+        const tok = String(process.env.ADMIN_TOKEN || '');
+        const auth = String(req.headers.authorization || '');
+        if (tok && auth !== 'Bearer ' + tok) { res.writeHead(404); return res.end('not found'); }
+        const p = String(u.searchParams.get('path') || '');
+        if (!p.startsWith('/api/')) { res.writeHead(400); return res.end('bad path'); }
+        const meth = String(u.searchParams.get('method') || 'GET').toUpperCase();
+        let out = null;
+        try {
+          const r = await fetch(WAHA + p, { method: meth, headers: { 'X-Api-Key': WAHA_KEY } });
+          const t = await r.text();
+          out = { path: p, status: r.status, body: t.slice(0, 20000) };
+          console.log('[v312] waha-raw ' + meth + ' ' + p + ' -> ' + r.status);
+        } catch (e) {
+          out = { path: p, error: String((e && e.message) || e), stack: String((e && e.stack) || '').slice(0, 400) };
+          console.log('[v312] waha-raw FAILED ' + p + ': ' + String((e && e.message) || e));
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify(out));
+      }
+    } catch (e) {
+      console.log('[v312] outer error: ' + String((e && e.stack) || e));
+      try { res.writeHead(500); res.end('proxy error'); } catch (x) {}
+      return;
+    }
+    for (const fn of v312Orig) { try { await fn(req, res); } catch (e) {} return; }
+  });
+  console.log('[v312] waha-raw v2 armed');
+} catch (e) { console.log('[v312] failed: ' + String((e && e.message) || e)); }
