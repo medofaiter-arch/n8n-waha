@@ -897,7 +897,7 @@ function needsWebSearch(t) {
 }
 async function onChatSearchAnswer(chatId, q) {
   let g = null;
-  try { g = await gatherSources(q, 4); } catch (e) { console.log('[onchat-search] gather failed: ' + e.message); }
+  try { g = await gatherSources(q, 5); } catch (e) { console.log('[onchat-search] gather failed: ' + e.message); }
   const srcs0 = (g && g.sources) || [];
   if (!srcs0.length) { console.log('[onchat-search] no sources for: ' + String(q).slice(0, 60)); return ''; }
   // v170: مصر الأول — ترتيب مش استبعاد
@@ -912,9 +912,9 @@ async function onChatSearchAnswer(chatId, q) {
   const srcs = srcs0.map((s, i) => ({ s: s, i: i, sc: scoreOf(s) })).sort((a, b) => (b.sc - a.sc) || (a.i - b.i)).map((x) => x.s);
   console.log('[onchat-search] country rank: ' + srcs.map((s) => scoreOf(s)).join(','));
   if (!srcs.length) { console.log('[onchat-search] no sources for: ' + String(q).slice(0, 60)); return ''; }
-  const lines = srcs.slice(0, 4).map((s, i) => '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 90) + ' — ' + s.url).join('\n');
-  const ctx = srcs.slice(0, 4).map((s, i) => '[' + (i + 1) + '] ' + String(s.title || '') + '\n' + String(s.text || '').slice(0, 1200)).join('\n\n');
-  const prompt = 'إنت ليث. رد على سؤال المستخدم اعتمادًا على المصادر اللي تحت بس. ممنوع تقول «محمد مش متأكد» أو تتكلم عن محمد بصيغة الغائب أو تحوّل الكلام له — إنت اللي بترد. مصري بسيط، من غير تحيات رسمية ولا «يا فندم» ولا «أهلاً بيك» ولا «حضرتك»، ومتكتبش أرقام المراجع زي [1] جوه النص. قواعد صارمة: (1) لو السؤال عن سعر، أول جملة فيها الرقم وبالجنيه المصري، ومتبدأش بـ«المصادر المتاحة» ولا أي تحفّظ — الرقم الأول وبعدين التفاصيل. (2) لو مفيش سعر في المصادر، قول باختصار إنك مش لاقي سعر وأقرب حاجة لقيتها، من غير لف. (3) لو السؤال حدد موديل أو إصدار أو منتج معين، جاوب على نفس الحاجة بالظبط أو قول إنك مش لاقيها؛ ممنوع تجاوب عن موديل تاني أو موديل متوقع أو بلد تانية. (4) المصادر المصرية الأول، ولو استخدمت مصدر من بلد تاني قول البلد صراحة. (5) متخترعش أرقام. (6) اكتب «أقدر» و«أكيد» بالهمزة.';
+  const lines = srcs.slice(0, 5).map((s, i) => '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 90) + ' — ' + s.url).join('\n');
+  const ctx = srcs.slice(0, 5).map((s, i) => '[' + (i + 1) + '] ' + String(s.title || '') + '\n' + String(s.text || '').slice(0, 1200)).join('\n\n');
+  const prompt = 'إنت ليث. رد على سؤال المستخدم اعتمادًا على المصادر اللي تحت بس. ممنوع تقول «محمد مش متأكد» أو تتكلم عن محمد بصيغة الغائب أو تحوّل الكلام له — إنت اللي بترد. مصري بسيط، من غير تحيات رسمية ولا «يا فندم» ولا «أهلاً بيك» ولا «حضرتك»، ومتكتبش أرقام المراجع زي [1] جوه النص. قواعد صارمة: (1) لو السؤال عن سعر، أول جملة فيها رقم سعر، ومتبدأش بـ«المصادر المتاحة» ولا أي تحفّظ. (2) اعرض كذا سعر من كذا سوق، كل سعر مع بلده وعملته، ومصر الأول لو موجود، وبعدين الخليج والدولار العالمي — بس من اللي المصادر قالته فعلًا. (3) لو مصدر فيه سعر من غير سوق واضح، قول إنه من المصدر الفلاني بدل ما تخمّن البلد. (4) لو السؤال حدد موديل، جاوب على نفس الموديل أو قول إنك مش لاقيه؛ ولو اللي في المصادر موديل متوقع أو مسرّب بس، قول كده في جملة قصيرة. (5) متخترعش سعر ولا بلد. (6) اكتب «أقدر» و«أكيد» بالهمزة.';
   let ans = '';
   try { ans = await askGemini(chatId, 'السؤال: ' + q + '\n\nالمصادر:\n' + ctx, 'auto', prompt); } catch (e) { console.log('[onchat-search] model failed: ' + e.message); }
   ans = String(ans || '').trim();
@@ -975,7 +975,7 @@ async function handleGroupMessage(p, chatId, text, fromMe) {
         if (isBareNudge(q0)) ansG = NUDGE_REPLY;
         if (!ansG && needsWebSearch(q0)) { await sendInChat(chatId, START_LINE + ' 🔎'); ansG = await onChatSearchAnswer(chatId, q0); }
         if (!ansG) ansG = await onChatReply(chatId, q0, true);
-        if (ansG) { await sendInChat(chatId, String(ansG).slice(0, 1800)); console.log('[switch] answered him in on-group ' + chatId); }
+        if (ansG) { await sendInChat(chatId, String(ansG).slice(0, 2600)); console.log('[switch] answered him in on-group ' + chatId); }
       } catch (e) { console.log('[group] reply failed: ' + e.message); }
     }
     return;
@@ -987,7 +987,7 @@ async function handleGroupMessage(p, chatId, text, fromMe) {
         if (isBareNudge(text)) ansG2 = NUDGE_REPLY;
         if (!ansG2 && needsWebSearch(text)) { await sendInChat(chatId, START_LINE + ' 🔎'); ansG2 = await onChatSearchAnswer(chatId, text); }
         if (!ansG2) ansG2 = await onChatReply(chatId, text, true);
-        if (ansG2) { await sendInChat(chatId, String(ansG2).slice(0, 1800)); console.log('[switch] answered in on-group ' + chatId); }
+        if (ansG2) { await sendInChat(chatId, String(ansG2).slice(0, 2600)); console.log('[switch] answered in on-group ' + chatId); }
         await audit(chatId, text.slice(0, 120), 'group_on_reply', 'group switch is on').catch(() => {});
       } catch (e) { console.log('[switch] group reply failed: ' + e.message); }
     }
@@ -1412,7 +1412,7 @@ async function handleMessage(p) {
           if (isBareNudge(q0)) ans0 = NUDGE_REPLY;
           if (!ans0 && needsWebSearch(q0)) { await sendInChat(chatId, START_LINE + ' 🔎'); ans0 = await onChatSearchAnswer(chatId, q0); }
           if (!ans0) ans0 = await onChatReply(chatId, q0, false);
-          if (ans0) { await sendInChat(chatId, String(ans0).slice(0, 1800)); console.log('[switch] answered him in on-chat ' + chatId); }
+          if (ans0) { await sendInChat(chatId, String(ans0).slice(0, 2600)); console.log('[switch] answered him in on-chat ' + chatId); }
         } catch (e) { console.log('[switch] reply failed: ' + e.message); }
       }
     }
@@ -1622,7 +1622,7 @@ async function handleMessage(p) {
         if (isBareNudge(text)) ansC = NUDGE_REPLY;
         if (!ansC && needsWebSearch(text)) { await sendInChat(chatId, START_LINE + ' 🔎'); ansC = await onChatSearchAnswer(chatId, text); }
         if (!ansC) ansC = await onChatReply(chatId, text, false);
-        if (ansC) { await sendInChat(chatId, String(ansC).slice(0, 1800)); console.log('[switch] answered in on-chat ' + chatId); }
+        if (ansC) { await sendInChat(chatId, String(ansC).slice(0, 2600)); console.log('[switch] answered in on-chat ' + chatId); }
         await audit(chatId, text.slice(0, 120), 'chat_on_reply', 'chat switch is on').catch(() => {});
       } catch (e) { console.log('[switch] on-chat reply failed: ' + e.message); }
     }
