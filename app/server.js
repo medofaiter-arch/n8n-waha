@@ -195,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v187-react';
+const BUILD = 'v188-onecall';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -1090,7 +1090,8 @@ async function emojiFix(chatId, t) {
   const had = lastEmojiOf(out);
   if (had && had !== avoid) { try { await setSetting(key, had); } catch (e) {} return out; }
   if (!had && EMOJI_SAD_RE.test(out)) { console.log('[emoji] sad tone, left bare chat=' + chatId); return out; }
-  const e = await pickEmojiFor(out, avoid);
+  let e = '';
+  try { for (let i = 0; i < 5; i++) { const cand = pickEmoji(emojiMood(out) || 'happy'); if (cand && cand !== avoid) { e = cand; break; } } } catch (err) {}
   if (!e) return out;
   if (e === avoid) { console.log('[emoji] repeat blocked ' + e + ' chat=' + chatId); return out; }
   try { await setSetting(key, e); } catch (err) {}
@@ -1498,6 +1499,7 @@ async function toneClassify(text) {
     if (TONE_CUE.test(n) || emojiScan(key).count) return { tone: 'كلام_عادي', zero_emoji: false, needs_search: false, src: 'fallback' };
     return { tone: 'كلام_عادي', zero_emoji: false, needs_search: false, src: 'fallback' };
   };
+  return fb();
   if (!GEMINI_KEY || Date.now() < toneSkipUntil) return fb();
   const ask = ['صنّف رسالة واتساب دي ورجّع JSON بس من غير أي كلام تاني بالمفاتيح دي:',
     '{"tone":"...","zero_emoji":true,"needs_search":true}',
@@ -2188,7 +2190,12 @@ const START_STEMS = /^(شغل|اشغل|أشغل|شغلي|ابدأ|ابدا|فع�
 const STOP_STEMS = /^(قفل|اقفل|أقفل|اقفلي|وقف|بطّل|بطل|رجعت|خلصت|سيبها|الغي|ألغي|انهي|انتهي)/;
 function keywordIntent(nt) {
   const words = nt.split(' ').filter(Boolean).length;
-  if (words > 6) return null;
+  if (words > 8) return null;
+  const cmd = /(شغل|شغّل|فعل|فعّل|اقفل|قفل|وقف|بطل|بطّل|فتح)/;
+  if (/(اقفل|قفل|بطّل|بطل|وقف)\s+(ال)?(مجموعات|مجموعه|مجموعة|جروب|جروپ|الجروبات)/.test(nt)) return 'group_off';
+  if (/(شغّل|شغل|فعّل|فعل|فتح)\s+(ال)?(مجموعات|مجموعه|مجموعة|جروب|جروپ|الجروبات)/.test(nt)) return 'group_on';
+  if (/(مجموعات|جروبات)/.test(nt) && /(قولي|اعرض|ايه|كام|عندك|قائمه|ليسته|list)/.test(nt) && !cmd.test(nt)) return 'group_list';
+  if (/(شغال|بتشتغل|شغاله|الحاله)/.test(nt) && words <= 6 && !cmd.test(nt)) return 'status';
   if (START_STEMS.test(nt)) return 'start';
   if (STOP_STEMS.test(nt)) return 'stop';
   return null;
@@ -2197,35 +2204,7 @@ async function classifyIntent(text) {
   const nt = norm(text);
   const kw = keywordIntent(nt);
   if (kw) return { intent: kw, confidence: 1, arg: '', via: 'keyword' };
-  if (!GEMINI_KEY) return {intent:'chat',confidence:0,arg:'',via:'local_explicit_only'};
-  try {
-    const sys = 'إنت بتصنّف رسالة كتبها صاحب الرقم في «رسائله لنفسه» (شات مع نفسه) للبوت بتاعه. الصنف واحد من: '
-      + 'start (بيطلب منك ترد عنه على الناس / تبدأ تغطي عنه في الشاتات الفردية)، '
-      + 'stop (بيطلب منك تبطّل ترد عنه / رجع هو بنفسه)، '
-      + 'status (بيسأل عن حالة الخدمة شغالة ولا لأ)، '
-      + 'group_on (بيطلب تشغّل الرد في مجموعة معيّنة أو في المجموعات كلها)، '
-      + 'group_off (بيطلب تقفل الرد في المجموعات)، '
-      + 'group_list (بيسأل عن المجموعات اللي عندك)، '
-      + 'chat (أي كلام تاني: سؤال، طلب، كلام عادي). '
-      + 'لو الصنف group_on وفيه اسم مجموعة في الرسالة حطه في arg، ولو قال كل المجموعات خلي arg = all. '
-      + 'رجّع JSON بس بالشكل ده: {"intent":"start|stop|status|group_on|group_off|group_list|chat","arg":"","confidence":0.0} — من غير أي كلام تاني.';
-    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text }] }], generationConfig: { maxOutputTokens: 40, temperature: 0 } }),
-    });
-    const j = await r.json();
-    const out = ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).map((p) => p.text).join(' ').trim();
-    const m = out.match(/\{[\s\S]*\}/);
-    if (!m) throw new Error('no json: ' + out.slice(0, 80));
-    const d = JSON.parse(m[0]);
-    const intent = ['start', 'stop', 'status', 'group_on', 'group_off', 'group_list'].includes(d.intent) ? d.intent : 'chat';
-    const confidence = Math.max(0, Math.min(1, Number(d.confidence) || 0));
-    return { intent, confidence, arg: String(d.arg || ''), via: 'model' };
-  } catch (e) {
-    console.log('[intent] classifier failed: ' + e.message);
-    return { intent: 'chat', confidence: 0, arg: '', via: 'error' };
-  }
+  return { intent: 'chat', confidence: 0, arg: '', via: 'rules_only' };
 }
 
 async function rulesCommand(cmd, chatId) {
