@@ -245,6 +245,15 @@ ROUTES = """
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ answered: out ? true : false, text: out.slice(0, 200), error: err, ms: Date.now() - t0, groq_configured: !!GROQ_KEY, openrouter_configured: !!OPENROUTER_KEY }));
     }
+    if (url.pathname === '/admin/service-set') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const on = String(url.searchParams.get('on') || '');
+      if (on !== '0' && on !== '1') { res.writeHead(400); return res.end('on must be 0 or 1'); }
+      await setSetting('service_on', on);
+      await audit('system', 'service ' + on, on === '1' ? 'service_on' : 'service_off', 'v359 admin set service_on=' + on);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ service_on: String(await getSetting('service_on', '0')) }));
+    }
     if (url.pathname === '/admin/chats-reset') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const r = await pool.query("update app_settings set value='0' where key like 'chat_active:%'");
