@@ -195,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v193-reminders';
+const BUILD = 'v194-guards';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -1060,7 +1060,11 @@ const REF_LEAK_RE = /\[\s*[\u0660-\u0669\d]+(\s*[,،]\s*[\u0660-\u0669\d]+)*\s*\
 const FORMAL_OPEN_RE = /^(?:[\s\-•*]*)(?:أهلا|أهلاً|اهلا|اهلاً|أهلًا|أهلي|مرحبا|مرحبًا|السلام عليكم|صباح الخير|صباح الفل|مساء الخير|مساء الفل|تحياتي|تحية طيبة|إزيك|ازيك|أهلاً وسهلاً|اهلا وسهلا)/;
 const FANDM_RE = /(?:^|[\s،,.!؟])يا\s*فندم(?=[\s،,.!؟]|$)/;
 const AHELEN_BIK_RE = /(?:أهلا|أهلاً|اهلا|اهلاً|أهلًا)\s*(?:و\s*)?(?:سهلا|سهلاً)?\s*(?:بيك|بك|بحضرتك|فيك)/;
-function presendIssues(t) {
+const FUSHA_MARK = /(سوف |لم |لن |هذا |هذه |ذلك|التي |الذي |يمكنني|أستطيع|ينبغي|ليس |معذرةً|معذرة،|بكل سرور|سأقوم|سأبحث|لا أعرف|أنا آسف|قم ب|يمكنك أن)/g;
+const STIFF_RE = /(حضرتك|سيادتك|جنابك)/;
+const THIRD_RE = /(محمد\s*(مش|هيرد|بيحب|قال|راح|عايز|لسه|مشغول|هيوصل|بيكره|بيشتغل|هو|بقى))/;
+function isDraftAsk(t) { return /(اكتب|اكتبلي|رسالة|رساله|دعوة|دعوه|بوست|ايميل|مسج|كلام اقوله|مسجه)/.test(norm(String(t || ''))); }
+function presendIssues(t, incoming) {
   const s = String(t || '');
   const out = [];
   if (FORMAL_OPEN_RE.test(s)) out.push('formal-open');
@@ -1068,9 +1072,15 @@ function presendIssues(t) {
   if (AHELEN_BIK_RE.test(s)) out.push('ahelen-bik');
   if (REF_LEAK_RE.test(s)) out.push('refs');
   if (tornSuspect(s)) out.push('torn');
+  if (STIFF_RE.test(s)) out.push('stiff');
+  if ((s.match(FUSHA_MARK) || []).length >= 2) out.push('fusha');
+  const letters = (s.match(/[A-Za-z\u0600-\u06FF]/g) || []).length;
+  const latin = (s.match(/[A-Za-z]/g) || []).length;
+  if (letters > 12 && latin / letters > 0.6) out.push('english');
+  if (!isDraftAsk(incoming) && THIRD_RE.test(s)) out.push('third-person');
   return out;
 }
-function presendFix(t) {
+function presendFix(t, incoming) {
   let s = String(t || '');
   s = stripRefs(s);
   s = s.replace(/أنا مساعده الموجود عشانه[،,.]?\s*/g, '');
@@ -1081,7 +1091,27 @@ function presendFix(t) {
   const m = s.match(/^([^\n]{0,90}?)([،,.\n])\s*/);
   if (m && FORMAL_OPEN_RE.test(m[1])) s = s.slice(m[0].length);
   else if (FORMAL_OPEN_RE.test(s)) s = s.replace(FORMAL_OPEN_RE, '');
-  s = s.replace(/^[\s،,.!؟:؛-]+/, '').replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+  // الفصحى والتحيات الرسمية: استبدال حتمي بكلام مصري
+  s = s.replace(/معذرةً|معذرة|بكل سرور/g, 'معلش');
+  s = s.replace(/لا أعرف/g, 'معرفش');
+  s = s.replace(/أنا آسف جدًا|أنا آسف/g, 'آسف');
+  s = s.replace(/يمكنني/g, 'أقدر');
+  s = s.replace(/سأبحث/g, 'هبحث');
+  s = s.replace(/سأقوم ب/g, 'ه');
+  s = s.replace(/سوف /g, 'ه');
+  s = s.replace(/أستطيع/g, 'أقدر');
+  s = s.replace(/ينبغي/g, 'لازم');
+  s = s.replace(/ليس /g, 'مش ');
+  s = s.replace(STIFF_RE, 'انت');
+  // محمد بضمير الغائب: الجملة كلها تتشال
+  if (!isDraftAsk(incoming) && THIRD_RE.test(s)) {
+    const parts = s.split(/(?<=[.!؟\n])/);
+    const kept = parts.filter((p) => !THIRD_RE.test(p));
+    const joined = kept.join('').trim();
+    if (joined) s = joined;
+    else s = 'مش هتكلم عن حد تاني. قولي محتاج إيه وأنا أساعدك.';
+  }
+  s = s.replace(/^[\s\u064B-\u0652\u0670،,.!؟:؛-]+/, '').replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
   return s;
 }
 async function presendPass(chatId, incoming, text, regen) {
@@ -1093,21 +1123,21 @@ async function presendPass(chatId, incoming, text, regen) {
     if (out !== b4) console.log('[presend] stripped unearned greeting chat=' + chatId);
     if (!out) out = b4;
   }
-  const bad = presendIssues(out);
+  const bad = presendIssues(out, incoming);
   if (!bad.length) return out;
   console.log('[presend] issues chat=' + chatId + ' ' + bad.join(','));
   if (typeof regen === 'function') {
     try {
       const again = await regen();
       if (again) {
-        const bad2 = presendIssues(again);
+        const bad2 = presendIssues(again, incoming);
         if (!bad2.length) { console.log('[presend] regenerated clean chat=' + chatId + ' first=' + bad.join(',')); return again; }
         out = again;
         console.log('[presend] regenerated still dirty chat=' + chatId + ' ' + bad2.join(','));
       }
     } catch (e) { console.log('[presend] regen failed: ' + e.message); }
   }
-  const fixed = presendFix(out);
+  const fixed = presendFix(out, incoming);
   if (fixed && fixed !== out) { console.log('[presend] cleaned chat=' + chatId); return fixed; }
   if (!fixed) { console.log('[presend] clean left nothing, keeping original chat=' + chatId); return out; }
   return out;
