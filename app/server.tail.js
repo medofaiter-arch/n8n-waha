@@ -159,6 +159,7 @@ async function todayReply(text, cid) {
   if (!h || !g) { console.log('[today] aladhan gToH failed'); try { noteFail(cid); } catch (e) {} return 'مش لاقي تاريخ موثوق دلوقتي، جرّب تاني بعد شوية.'; }
   const weekday = new Intl.DateTimeFormat('ar-EG', { timeZone: 'Africa/Cairo', weekday: 'long' }).format(new Date());
   const gMonthAr = new Intl.DateTimeFormat('ar-EG', { timeZone: 'Africa/Cairo', month: 'long' }).format(new Date());
+  try { noteSourced(cid, 'today'); } catch (e) {}
   await audit(cid, String(text).slice(0, 200), 'today', 'aladhan gToH ' + dmy);
   return 'النهارده ' + weekday + ' ' + Number(g.day) + ' ' + gMonthAr + ' ' + g.year + ' (' + dmy + ').\nبالهجري: ' + h.day + ' ' + stripTashkeel(h.month && h.month.ar) + ' ' + h.year + ' هـ.\nالمصدر: Aladhan (api.aladhan.com) — قراءة ' + now + ' بتوقيت القاهرة.';
 }
@@ -172,6 +173,7 @@ async function prayerReply(text, cid) {
   const pick = (k) => String(t[k] || '').split(' ')[0];
   const h = j.data.date && j.data.date.hijri;
   const now = cairoStamp(Date.now());
+  try { noteSourced(cid, 'prayer'); } catch (e) {}
   await audit(cid, String(text).slice(0, 200), 'prayer', 'aladhan ' + c.en);
   return 'مواعيد الصلاة النهارده في ' + cityAr(c) + ' (توقيت محلي، طريقة الحساب المصرية):\nالفجر ' + pick('Fajr') + ' — الشروق ' + pick('Sunrise') + ' — الظهر ' + pick('Dhuhr') + '\nالعصر ' + pick('Asr') + ' — المغرب ' + pick('Maghrib') + ' — العشاء ' + pick('Isha') + (h ? '\nالتاريخ الهجري: ' + h.day + ' ' + stripTashkeel(h.month && h.month.ar) + ' ' + h.year + ' هـ' : '') + '\nالمصدر: Aladhan (api.aladhan.com) — قراءة ' + now + ' بتوقيت القاهرة.';
 }
@@ -210,6 +212,7 @@ async function hijriReply(text, cid) {
     const de = gd && hijriDaysTo(gd.date);
     if (de !== null && de !== undefined) out += '\nباقي ' + de + ' يوم على ' + (adha ? 'عيد الأضحى' : 'عيد الفطر') + ' (' + gd.date + ').';
   }
+  try { noteSourced(cid, 'hijri'); } catch (e) {}
   await audit(cid, String(text).slice(0, 200), 'hijri', 'aladhan gToH');
   return out + '\nالمصدر: Aladhan (api.aladhan.com) — قراءة ' + now + ' بتوقيت القاهرة.';
 }
@@ -282,6 +285,7 @@ async function weatherReply(text, cid) {
     }
   }
   try { noteLive(cid, String(text)); } catch (e) {}
+  try { noteSourced(cid, 'weather'); } catch (e) {}
   await audit(cid, String(text).slice(0, 200), 'weather', wx.label + ' ' + c.en);
   return out + '\nالمصدر: ' + wx.label + ' — قراءة ' + cairoStamp(wx.readAt) + ' بتوقيت القاهرة.' + (wx.stale ? ' (دي آخر قراءة ناجحة، المصدر مش رادّ دلوقتي)' : '');
 }
@@ -1635,13 +1639,16 @@ async function ownerAnswer(chatId, text) {
       return 'أدور على إيه بالظبط؟ اكتبلي الموضوع وأنا أدور عليه وأجيبلك المصادر.';
     }
   } catch (e) { console.log('[offer] check failed: ' + e.message); }
+  // v217: نسخة من التبادل السابق قبل ما نسجّل السؤال الجديد — عشان الدمج ميكررش السؤال
+  let prevTurn = null;
+  try { prevTurn = lastTurn(chatId); } catch (e) {}
   let q = t;
   try { noteUserQ(chatId, t); } catch (e) {}
   // v212: المتابعة القصيرة بتتحل من آخر رد فعلًا، قبل ما دمج التوضيح ياخدها لموضوع أقدم
   let followCtx = '';
   let followMerged = false;
   try {
-    const lt = lastTurn(chatId);
+    const lt = prevTurn;
     if (lt && lt.kind === 'failed' && isBareFollowUp(t)) { console.log('[follow] last live fetch failed, not continuing it chat=' + chatId); return FOLLOW_FAIL_LINE; }
     if (lt && isBareFollowUp(t)) {
       if (lt.kind === 'live' && lt.lq) { q = followMerge(lt.lq, t); followMerged = true; console.log('[follow] merged with last live question chat=' + chatId + ' | ' + String(q).slice(0, 60)); }
