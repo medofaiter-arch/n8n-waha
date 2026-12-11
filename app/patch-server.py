@@ -230,6 +230,12 @@ ROUTES = """
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ answered: out ? true : false, text: out.slice(0, 200), error: err, ms: Date.now() - t0, groq_configured: !!GROQ_KEY, openrouter_configured: !!OPENROUTER_KEY }));
     }
+    if (url.pathname === '/admin/logtest') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      console.log('[v343] redaction proof waha=' + String(process.env.WAHA_API_KEY || '') + ' serper=' + String(process.env.SERPER_API_KEY || '').slice(0, 8) + '...');
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ logged: true }));
+    }
     if (url.pathname === '/admin/usage') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const rows = (await pool.query('select day, provider, n from llm_usage order by day desc, provider')).rows.slice(0, 30);
