@@ -5407,3 +5407,40 @@ writeReport = async function (topic, sub, sources) {
   console.log('[v251] sections=' + doc.sections.length + ' points=' + doc.sections.reduce((n, s) => n + s.b.length, 0) + ' words=' + words);
   return doc;
 };
+
+// ===== v252: الملخص يدخل في نفس ديدوب النقاط (النقطة المكررة تتشال من القسم مش من الملخص) =====
+console.log('[app] build: v252-summarydedupe');
+const v252Prev = writeReport;
+writeReport = async function (topic, sub, sources) {
+  const doc = await v252Prev(topic, sub, sources);
+  if (!doc) return doc;
+  const seen = [];
+  for (const s of doc.summary || []) {
+    const sh = v250Shingles(s);
+    if (sh.size) seen.push({ sh: sh, head: v248Norm(s).split(' ').slice(0, 7).join(' ') });
+  }
+  let dropped = 0;
+  for (const sec of doc.sections) {
+    const keep = [];
+    for (const p of sec.b) {
+      const sh = v250Shingles(p);
+      if (!sh.size) { keep.push(p); continue; }
+      const head = v248Norm(p).split(' ').slice(0, 7).join(' ');
+      let dup = false;
+      for (const s of seen) {
+        if (head && s.head && head === s.head) { dup = true; break; }
+        let inter = 0;
+        for (const x of sh) if (s.sh.has(x)) inter++;
+        if (inter / sh.size >= 0.55) { dup = true; break; }
+      }
+      if (dup) { dropped++; continue; }
+      seen.push({ sh: sh, head: head });
+      keep.push(p);
+    }
+    sec.b = keep;
+  }
+  doc.sections = doc.sections.filter((s) => s.b.length);
+  const words = doc.sections.reduce((n, s) => n + s.b.join(' ').split(/\s+/).filter(Boolean).length, 0);
+  console.log('[v252] dropped against summary=' + dropped + ' sections=' + doc.sections.length + ' words=' + words);
+  return doc;
+};
