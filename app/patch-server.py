@@ -46,6 +46,54 @@ rep("const V309_ID = 'أنا ليث، المساعد الآلي بتاع محم�
     "const V309_ID = 'معلش، خليني أساعدك في حاجة تانية — عايز إيه؟';",
     'leak replacement: no owner mention')
 
+
+# ٧) سلسلة الموديلات: مزوّد أساسي + مهلة + تحويل عند أي فشل
+rep('''  const tryModel = modelName || MODEL;
+  let res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + tryModel + ':generateContent', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: sysFull }] }, contents, generationConfig: { maxOutputTokens: 500, temperature: 0.6 } }),
+  });
+  if (!res.ok && modelName) {''',
+    '''  const tryModel = modelName || MODEL;
+  try {
+    const v334Prim = String(await getSetting('llm_primary', 'gemini'));
+    if (v334Prim === 'groq' && GROQ_KEY && !modelName) {
+      const gq = await askGroq(text, sysFull);
+      if (gq) { console.log('[model] primary=groq answered'); return scrubOwnerName(fixArabicSpacing(fixScript(gq)), text); }
+      console.log('[model] primary=groq empty -> gemini');
+    }
+  } catch (e) { console.log('[model] primary check failed: ' + String((e && e.message) || e)); }
+  let res;
+  try {
+    res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + tryModel + ':generateContent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: sysFull }] }, contents, generationConfig: { maxOutputTokens: 500, temperature: 0.6 } }),
+      signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined),
+    });
+  } catch (netErr) {
+    console.log('[model] gemini network/timeout: ' + String((netErr && netErr.message) || netErr));
+    const fbNet = await askFallbacks(text, sysFull, 'network');
+    if (fbNet) return scrubOwnerName(fixArabicSpacing(fixScript(fbNet)), text);
+    throw netErr;
+  }
+  if (!res.ok && modelName) {''',
+    'model: primary provider + timeout + network fallback')
+
+rep('''  if (res.status === 429 || res.status === 500 || res.status === 503) {''',
+    '''  if (res.status === 429 || res.status >= 500) {''',
+    'model: widen fallback to 5xx')
+
+rep('''  if (!out) { if (j && j.error && j.error.code === 429) { MODEL_DOWN_UNTIL = Date.now() + 60000; console.log('[model] quota 429 -> cooling down 60s'); } throw new Error('gemini empty: ' + JSON.stringify(j).slice(0, 300)); }''',
+    '''  if (!out) {
+    if (j && j.error && j.error.code === 429) { MODEL_DOWN_UNTIL = Date.now() + 60000; console.log('[model] quota 429 -> cooling down 60s'); }
+    const fbEmpty = await askFallbacks(text, sysFull, 'empty');
+    if (fbEmpty) return scrubOwnerName(fixArabicSpacing(fixScript(fbEmpty)), text);
+    throw new Error('gemini empty: ' + JSON.stringify(j).slice(0, 300));
+  }''',
+    'model: empty reply falls back')
+
 # ٦) endpoint تشخيص الموديلات
 PROBE = """
 // ===== probe: /admin/model-probe =====
@@ -107,6 +155,15 @@ ROUTES = """
       console.log('[probe] ' + model + ' -> ' + status);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ model, status, body }));
+    }
+    if (url.pathname === '/admin/set-primary') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const to = String(url.searchParams.get('to') || '');
+      if (to !== 'gemini' && to !== 'groq') { res.writeHead(400); return res.end('to must be gemini or groq'); }
+      await setSetting('llm_primary', to);
+      await audit('system', to, 'llm_primary', 'primary set to ' + to);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ llm_primary: String(await getSetting('llm_primary', 'gemini')) }));
     }
     if (url.pathname === '/admin/chain-test') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
