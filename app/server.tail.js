@@ -2108,7 +2108,18 @@ const server = http.createServer(async (req, res) => {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const q = String(url.searchParams.get('q') || '');
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      const inc = String(url.searchParams.get('incoming') || '');
+      if (inc) {
+        const passed = await presendPass('admin-presend', inc, q, async () => q);
+        return res.end(JSON.stringify({ q: q, incoming: inc, issues: presendIssues(q), fixed: presendFix(q), passed: passed }));
+      }
       return res.end(JSON.stringify({ q: q, issues: presendIssues(q), fixed: presendFix(q) }));
+    }
+    if (url.pathname === '/admin/nudge') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const qn = String(url.searchParams.get('q') || '');
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ q: qn, nudge: isBareNudge(qn), search: needsWebSearch(qn), reply: NUDGE_REPLY }));
     }
     if (url.pathname === '/admin/wahachats') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
