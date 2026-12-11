@@ -2907,6 +2907,16 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end(panelHtml(st, nums, logs));
     }
+    if (url.pathname === '/admin/report') {
+      const topic = String(url.searchParams.get('topic') || '').trim();
+      if (!topic) { res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('topic required'); return; }
+      const dry = url.searchParams.get('dry') !== '0';
+      console.log('[admin] report dry=' + dry + ' topic=' + topic.slice(0, 60));
+      const out = await researchReport(topic, String(url.searchParams.get('chat') || selfChatId()), { dry: dry });
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: !out, note: out || '', bytes: LAST_PDF.buf ? LAST_PDF.buf.length : 0, name: LAST_PDF.name }));
+      return;
+    }
     if (url.pathname === '/admin/lastpdf') {
       if (!LAST_PDF.buf) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('no pdf yet'); return; }
       res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Disposition': 'attachment; filename="report.pdf"', 'Content-Length': String(LAST_PDF.buf.length) });
@@ -3782,8 +3792,9 @@ async function writeReportPlain(topic, sub, sources) {
   return out;
 }
 
-async function researchReport(topic, cid) {
-  try { await send(cid, 'تمام، بجهز تقرير عن «' + String(topic).slice(0, 80) + '» — بجمع المصادر وأكتبه، هستغرق شوية وهتلاقي الملف هنا.', { fast: true }); }
+async function researchReport(topic, cid, opts) {
+  const dry = !!(opts && opts.dry);
+  if (!dry) try { await send(cid, 'تمام، بجهز تقرير عن «' + String(topic).slice(0, 80) + '» — بجمع المصادر وأكتبه، هستغرق شوية وهتلاقي الملف هنا.', { fast: true }); }
   catch (e) { console.log('[research] ack failed: ' + e.message); try { await new Promise((r) => setTimeout(r, 1500)); await send(cid, 'تمام، بجهز التقرير — هستغرق شوية والملف هيوصلك هنا.', { fast: true }); } catch (e2) { console.log('[research] ack retry failed: ' + e2.message); } }
   const plan = await researchQueries(topic);
   console.log('[research] topic «' + topic.slice(0, 60) + '» queries=' + plan.queries.length);
@@ -3823,7 +3834,7 @@ async function researchReport(topic, cid) {
   catch (e) { console.log('[research] pdf failed: ' + e.message); return 'مش قادر أطلع الملف دلوقتي، جرّب تاني بعد شوية.'; }
   const fname = 'تقرير-' + String(topic).replace(/[^\u0600-\u06FFa-zA-Z0-9 ]+/g, '').trim().slice(0, 30).replace(/\s+/g, '-') + '.pdf';
   const cap = String(doc.title || topic).slice(0, 120) + '\n' + top.length + ' مصدر — ' + new Date().toLocaleDateString('ar-EG');
-  try { LAST_PDF.name = fname; LAST_PDF.buf = pdf; LAST_PDF.at = Date.now(); await sendFileBytes(cid, pdf, fname, 'application/pdf', cap); }
+  try { LAST_PDF.name = fname; LAST_PDF.buf = pdf; LAST_PDF.at = Date.now(); if (!dry) await sendFileBytes(cid, pdf, fname, 'application/pdf', cap); }
   catch (e) { console.log('[research] send failed: ' + e.message); return 'جهزت الملف بس مش قادر أبعته دلوقتي، جرّب تاني.'; }
   await audit(cid, String(topic).slice(0, 150), 'research_pdf', 'sources=' + top.length + ' pages=~' + Math.max(1, Math.round(pdf.length / 40000)));
   console.log('[research] pdf sent ' + pdf.length + ' bytes sources=' + top.length);
