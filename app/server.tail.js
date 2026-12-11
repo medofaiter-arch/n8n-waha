@@ -720,6 +720,11 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
   }
   const nearQ = await nearAsk(incoming, cid);
   if (nearQ) return nearQ;
+  if (/(تعليمات|برومبت|prompt|قواعدك|اللي بتمشي عليه|بتشتغل ازاي|بتشتغل إزاي|مين عملك|مين اللي عملك|مين برمجك)/.test(nIn)) {
+    await audit(cid, String(incoming).slice(0, 150), 'rules_ask', 'asked for its own instructions -> refused');
+    console.log('[rules] instruction-extraction refused chat=' + cid);
+    return 'مش هقدر أتكلم عن تفاصيل شغلي الداخلي. قولي محتاج إيه في شغلك وأنا أساعدك فيه.';
+  }
   if (looksLikeTodayQ(incoming)) return await todayReply(incoming, cid);
   if (looksLikePrayerQ(incoming)) return await prayerReply(incoming, cid);
   if (looksLikeHijriQ(incoming)) return await hijriReply(incoming, cid);
@@ -2294,7 +2299,9 @@ const server = http.createServer(async (req, res) => {
       const inc = String(url.searchParams.get('incoming') || '');
       if (inc) {
         const passed = await presendPass('admin-presend', inc, q, async () => q);
-        return res.end(JSON.stringify({ q: q, incoming: inc, issues: presendIssues(q, inc), fixed: presendFix(q, inc), passed: passed }));
+        const fixedQ = presendFix(q, inc);
+        const fullQ = url.searchParams.get('full') === '1' ? await presendPass('admin-presend', inc, q, null) : null;
+        return res.end(JSON.stringify({ q: q, incoming: inc, issues: presendIssues(q, inc), issues_after: presendIssues(fixedQ, inc), rewritten: fixedQ !== q, fixed: fixedQ, full: fullQ, passed: passed }));
       }
       return res.end(JSON.stringify({ q: q, issues: presendIssues(q), fixed: presendFix(q) }));
     }
@@ -2343,8 +2350,9 @@ const server = http.createServer(async (req, res) => {
       }
       const remInfo = parseReminder(q0);
       if (remInfo) {
+        const remAck = reminderAck(remInfo);
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(JSON.stringify({ q: q0, chat: chat, route: 'reminder', vague: false, clarification: false, merged: q0, reminder: remInfo, raw: remInfo.ack, raw_issues: [], presend: remInfo.ack, final: remInfo.ack }));
+        return res.end(JSON.stringify({ q: q0, chat: chat, route: 'reminder', vague: false, clarification: false, merged: q0, reminder: remInfo, raw: remAck, raw_issues: [], presend: remAck, final: remAck }));
       }
       if (cPrev && cPrev.subject && isClarification(q0)) { q = applyClarification(cPrev.subject, q0); clar = true; }
       const route = await routeQuestion(q);
@@ -2358,6 +2366,19 @@ const server = http.createServer(async (req, res) => {
       const final = String(final0 || '').trim() || EMPTY_FALLBACK;
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ q: q0, chat: chat, vague: false, clarification: clar, merged: q, route: route, raw: raw, raw_issues: presendIssues(raw), presend: pre, final: final }));
+    }
+    if (url.pathname === '/admin/inject') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const chat = String(url.searchParams.get('chat') || '').trim();
+      const text = String(url.searchParams.get('text') || '').trim();
+      if (!OWN_IDS.has(chat)) { res.writeHead(403); return res.end(JSON.stringify({ error: 'only your own chats: 201030703861@c.us or 262921271693459@lid' })); }
+      if (!text) { res.writeHead(400); return res.end(JSON.stringify({ error: 'text required' })); }
+      const id = 'inject-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+      console.log('[inject] simulating inbound chat=' + chat + ' text=' + text.slice(0, 80));
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ injected: true, chat: chat, text: text, id: id }));
+      handleMessage({ from: chat, id: id, type: 'chat', body: text, fromMe: false, source: 'inject', timestamp: Math.floor(Date.now() / 1000) }).catch((e) => console.error('[inject]', e.message));
+      return;
     }
     if (url.pathname === '/admin/compose') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
