@@ -5738,3 +5738,97 @@ askGemini = async function (chatId, text, mode, extra, modelName) {
   finally { v260Busy = false; }
   return await v260Base(chatId, text, mode, extra, modelName);
 };
+
+// ===== v261: إعادة محاولة على الإرسال نفسه لما الشبكة تقطع + فحص كلمة البداية الغلط =====
+console.log('[app] build: v261-sendretry');
+const v261SendBase = send;
+function v261Same(a, b) {
+  const n = (x) => String(x || '').replace(/[\u064B-\u0652\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/[^\p{L}\p{N}]/gu, '');
+  const x = n(a), y = n(b);
+  if (!x || !y) return false;
+  return x === y || (x.length > 12 && y.indexOf(x.slice(0, 12)) >= 0) || (y.length > 12 && x.indexOf(y.slice(0, 12)) >= 0);
+}
+async function v261LastMine(chatId) {
+  try {
+    const r = await fetch(WAHA + '/api/' + SESSION + '/chats/' + encodeURIComponent(chatId) + '/messages?limit=3&downloadMedia=false',
+      { headers: { 'X-Api-Key': WAHA_KEY }, signal: AbortSignal.timeout(8000) });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const arr = Array.isArray(j) ? j : (j.messages || []);
+    return arr.filter((m) => m && m.fromMe).map((m) => ({ body: String(m.body || ''), ts: Number(m.timestamp || 0) }));
+  } catch (e) { return null; }
+}
+function v261NetErr(m) { return /fetch failed|ECONNRESET|ETIMEDOUT|socket hang up|network|EAI_AGAIN|UND_ERR|aborted/i.test(String(m || '')); }
+send = async function (chatId, text, opts) {
+  try { return await v261SendBase(chatId, text, opts); }
+  catch (e) {
+    const msg = String((e && e.message) || '');
+    if (!v261NetErr(msg)) throw e;
+    console.log('[v261] send network error: ' + msg.slice(0, 60) + ' - checking if it landed');
+    const waits = [1500, 4000];
+    for (let i = 0; i < waits.length; i++) {
+      await new Promise((res) => setTimeout(res, waits[i]));
+      const mine = await v261LastMine(chatId);
+      if (mine && mine.length) {
+        const now = Math.floor(Date.now() / 1000);
+        const hit = mine.find((m) => (now - m.ts) < 180 && v261Same(m.body, text));
+        if (hit) {
+          console.log('[v261] already delivered, not resending');
+          await audit(chatId, text, 'sent', 'v261 confirmed after network error').catch(() => {});
+          return true;
+        }
+      }
+      console.log('[v261] retry ' + (i + 1) + ': not delivered, resending');
+      try {
+        const ok = await v261SendBase(chatId, text, Object.assign({}, opts || {}, { fast: true }));
+        if (ok) { console.log('[v261] retry ' + (i + 1) + ' delivered'); return ok; }
+      } catch (e2) {
+        const m2 = String((e2 && e2.message) || '');
+        if (!v261NetErr(m2)) throw e2;
+        console.log('[v261] retry ' + (i + 1) + ' failed: ' + m2.slice(0, 60));
+      }
+    }
+    await audit(chatId, text, 'failed', 'v261 network failed after retries').catch(() => {});
+    console.log('[v261] gave up after retries, logged as failed');
+    throw e;
+  }
+};
+const v261Base = v254Orig;
+let v261Busy = false;
+function v261Lead(reply) {
+  const r = String(reply || '').replace(/[\u064B-\u0652\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/\s+/g, ' ').trim();
+  return /^(امشي|امشى|روح مشي|روح مشى|روح على رجليك|على رجليك|مشي)/.test(r);
+}
+function v261SaysCar(c) { return /(بالعربي[هة]|العربي[هة])/.test(String(c || '')); }
+function v261Walks(r) {
+  return /(امشي|امشى|مشي|روح مشي|روح مشى|على رجليك|على رجليا)/.test(String(r || '').replace(/[\u064B-\u0652\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا'));
+}
+function v261Bad(reply, conclusion) {
+  if (v259Negates(reply, conclusion)) return true;
+  if (!v261SaysCar(conclusion)) return false;
+  if (v261Lead(reply)) return true;
+  if (v261Walks(reply) && !/(عربي[هة])/.test(String(reply || ''))) return true;
+  return false;
+}
+askGemini = async function (chatId, text, mode, extra, modelName) {
+  const s = String(text || '');
+  if (v261Busy || !v254NeedsThink(s)) return await v261Base(chatId, text, mode, extra, modelName);
+  try {
+    v261Busy = true;
+    const math = v254Math(s);
+    let got = await v260Think(s);
+    if (got) console.log('[v261] conclusion: ' + got.conclusion.slice(0, 140));
+    if (got && math.length) got.conclusion += ' | حساب: ' + math.join(' | ');
+    if (got && !v261Bad(got.reply, got.conclusion)) return got.reply;
+    if (got) console.log('[v261] rejected (contradiction or wrong opening word), retry once');
+    const forced = 'السؤال: ' + s + '\n\nالاستنتاج الإلزامي: ' + (got ? got.conclusion : 'الجواب لازم يكون الوسيلة اللي تنقل الحاجة اللي محتاجة تتنقل') +
+      '\nاكتب الرد النهائي بالمصري في جملة أو اتنين، وممنوع تقول العكس. ولو الاستنتاج إنه يروح بالعربية، ابدأ الرد بفعل يوضح إنه يركب العربية (زي: اركب العربية...)، وممنوع تبدأ بـ«امشي» أو «روح مشي» أو «على رجليك».' +
+      (math.length ? '\nحساب بالكود: ' + math.join(' | ') : '');
+    const second = await v261Base(chatId, forced, mode, extra, modelName);
+    if (second && !v261Bad(second, got ? got.conclusion : '')) return second;
+    console.log('[v261] still bad after two tries, sending first reply anyway');
+    return got ? got.reply : await v261Base(chatId, text, mode, extra, modelName);
+  } catch (e) { console.log('[v261] think failed: ' + String(e.message).slice(0, 40)); }
+  finally { v261Busy = false; }
+  return await v261Base(chatId, text, mode, extra, modelName);
+};
