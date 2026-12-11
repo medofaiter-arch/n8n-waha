@@ -1425,6 +1425,7 @@ async function handleMessage(p) {
       const called0 = !!text && words0.some((w) => nT0.includes(w));
       const dsm = isDismiss(text);
       const smn = !dsm && isSummon(text);
+      if (text) await audit(chatId, text, 'from_me', 'his own message in this chat').catch(() => {});
       if (dsm) {
         await setChatSwitch(chatId, false).catch(() => {});
         await sendInChat(chatId, 'تمام، وقفت هنا. ناديني بـ«يا ليث» لما تحتاجني.');
@@ -1645,6 +1646,7 @@ async function handleMessage(p) {
   const isMedia = !text && ['image', 'video', 'ptt', 'audio', 'document', 'sticker', 'location', 'vcard'].includes(kind);
   if (!text && !isMedia) return;
   if (ALLOW_CHATS.length && !ALLOW_CHATS.includes(chatId)) { console.log('[skip] chat not in allow list: ' + chatId); return; }
+  if (text) await audit(chatId, text, 'incoming', 'from ' + (pushName || 'unknown')).catch(() => {});
   if (await isChatOn(chatId)) {
     if (text) {
       try {
@@ -2022,7 +2024,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/admin/audit') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
-      const rows = (await pool.query('select id, created_at, chat_id, kind, reason, left(text,120) as text, build from audit_log order by id desc limit 100')).rows;
+      const rows = (await pool.query('select id, created_at, chat_id, kind, reason, text, build from audit_log order by id desc limit 150')).rows;
       const total = (await pool.query('select count(*)::int as n from audit_log')).rows[0].n;
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ total, count: rows.length, rows }));
@@ -2533,7 +2535,12 @@ const server = http.createServer(async (req, res) => {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const n = Number(url.searchParams.get('lines') || 120);
       const q = String(url.searchParams.get('q') || '');
-      const rows = LOGBUF.filter((x) => !q || x.includes(q)).slice(-n);
+      let rows = LOGBUF.filter((x) => !q || x.includes(q)).slice(-n);
+      try {
+        const dbL = await pool.query("select to_char(created_at at time zone 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') || ' ' || line as l from app_logs where created_at > now() - interval '1 day' order by id desc limit 1200");
+        const allL = dbL.rows.map((r) => r.l).reverse().filter((x) => !q || x.includes(q));
+        if (allL.length) rows = allL.slice(-n);
+      } catch (e) { console.log('[logs] db read failed: ' + e.message); }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ build: BUILD, count: rows.length, rows }));
     }
