@@ -6544,3 +6544,26 @@ v265Needs = function (s) {
   return false;
 };
 console.log('[v270] wide gate armed');
+
+// ===== v271: إصلاح الكلمات المتكسرة حتى لو الكلمة مش في سؤال المستخدم =====
+console.log('[app] build: v271-words');
+const v271Build = 'v271-words';
+const v271RejoinBase = rejoinSplitWords;
+const V271_PARTICLES = new Set(['من','في','ما','لا','هل','او','أو','ان','أن','إن','ال','عن','مع','كل','هو','هي','لي','لك','له','بس','ده','دي','دا','لو','ثم','قد','بل','يا','به','كما','حتى','اذا','إذا','اي','أي','ايه','إيه','على','علي','الى','إلى','هنا','ولا','كان','لم','لن','قد','كى','كي','هيا','إلا','الا']);
+const V271_TWOLETTER = new Set(['يد','دم','فم','اب','أب','اخ','أخ','ام','أم','بو','شي','بي','حق','جد','خل','عم','خال','ابن','اسم','روح','عين','اذن','إذن','ليل','يوم','سنة','شهر','بيت','باب','ميه','مية','شمس','قمر','نار','ميه']);
+function v271Rejoin(t) {
+  return String(t || '').replace(/([\u0621-\u064A]{3,})\s([\u0621-\u064A]{1,2})(?=[\s،,.!؟:؛)"']|$)/g, (m, a, b) => {
+    if (V271_PARTICLES.has(b)) return m;
+    if (b.length === 1) { console.log('[v271] rejoined: ' + a + ' ' + b + ' -> ' + a + b); return a + b; }
+    if (/[ةهى]$/.test(b) && !V271_TWOLETTER.has(b)) { console.log('[v271] rejoined: ' + a + ' ' + b + ' -> ' + a + b); return a + b; }
+    if (/^[ءآأإؤئ]/.test(b)) { console.log('[v271] rejoined: ' + a + ' ' + b + ' -> ' + a + b); return a + b; }
+    if (!V271_TWOLETTER.has(b)) { console.log('[v271] rejoined: ' + a + ' ' + b + ' -> ' + a + b); return a + b; }
+    return m;
+  });
+}
+rejoinSplitWords = function (out, incoming) {
+  let s = out;
+  try { s = v271RejoinBase(out, incoming); } catch (e) { console.log('[v271] base rejoin failed: ' + String(e.message || '').slice(0, 40)); }
+  try { s = v271Rejoin(s); } catch (e) { console.log('[v271] rejoin failed: ' + String(e.message || '').slice(0, 40)); }
+  return s;
+};
