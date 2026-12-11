@@ -195,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v196-routing';
+const BUILD = 'v197-guards';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -904,7 +904,18 @@ function parseReminder(text) {
   else if (/اسبوع/.test(unit)) ms = n2 * 7 * 86400000;
   if (!ms) return null;
   const what = cleanReminderWhat(text);
-  return { ms, what: what || 'التذكير', unit, n: n2 };
+  return { ms, what: what || 'التذكير', unit, n: n2, at: new Date(Date.now() + ms).toISOString(), ack: reminderAck({ unit: unit, n: n2 }) };
+}
+function reminderAck(rem) {
+  if (!rem) return '';
+  if (rem.ack) return rem.ack;
+  const n = rem.n || 1;
+  const u = String(rem.unit || '');
+  if (/دقا/.test(u)) return 'تمام، هفكّرك بعد ' + n + ' دقيقة';
+  if (/ساع/.test(u)) return 'تمام، هفكّرك بعد ' + n + ' ساعة';
+  if (/يوم/.test(u)) return 'تمام، هفكّرك بعد ' + n + ' يوم';
+  if (/اسبوع/.test(u)) return 'تمام، هفكّرك بعد ' + n + ' أسبوع';
+  return 'تمام، هفكّرك.';
 }
 async function reminderTick() {
   try {
@@ -1073,7 +1084,25 @@ const FORMAL_OPEN_RE = /^(?:[\s\-•*]*)(?:أهلا|أهلاً|اهلا|اهلا
 const FANDM_RE = /(?:^|[\s،,.!؟])يا\s*فندم(?=[\s،,.!؟]|$)/;
 const AHELEN_BIK_RE = /(?:أهلا|أهلاً|اهلا|اهلاً|أهلًا)\s*(?:و\s*)?(?:سهلا|سهلاً)?\s*(?:بيك|بك|بحضرتك|فيك)/;
 const FUSHA_MARK = /(سوف |لم |لن |هذا |هذه |ذلك|التي |الذي |يمكنني|أستطيع|ينبغي|ليس |معذرةً|معذرة،|بكل سرور|سأقوم|سأبحث|لا أعرف|أنا آسف|قم ب|يمكنك أن)/g;
-const STIFF_RE = /(حضرتك|سيادتك|جنابك)/;
+const STIFF_RE = /(حضرتك|سيادتك|جنابك|تفضل بالجلوس|تفضلوا بالجلوس|من فضلك تفضل)/;
+const FUSHA_STRONG = /(معذرة|لا أعرف|لا يمكنني|لا أملك|أعتذر|أود أن|يجب عليك|ينبغي عليك|غير متوفر|بكل تأكيد|بالتأكيد،|عزيزي|تحياتي|أرجو|سوف أقوم|هل ترغب|أنتم تعلمون|لن أتمكن)/;
+const BUILD_LEAK_RE = /(openai|open ai|أوبن\s*إيه\s*آي|جوجل عملتني|شركة جوجل|مبني على (?:gpt|gemini)|أنا (?:gpt|gemini|chatgpt))/i;
+function hasEnglishSentence(s) {
+  const parts = String(s || '').split(/[\n.!؟،,;:]+/);
+  const BRAND = /^(iphone|ipad|macbook|imac|galaxy|pixel|chatgpt|gpt\d*|gemini|claude|openai|android|windows|excel|photoshop|playstation|xbox|tesla|toyota|samsung|xiaomi|huawei|oppo|realme|nike|adidas|amazon|netflix|spotify|whatsapp|facebook|instagram|tiktok|youtube|google|apple|microsoft|pro|max|plus|air|mini|ultra|lite|series|gb|tb|ml|kg|usd|egp|gbp|eur)$/i;
+  for (const p of parts) {
+    const words = (p.match(/[A-Za-z][A-Za-z']+/g) || []);
+    const letters = (p.match(/[A-Za-z\u0600-\u06FF]/g) || []).length;
+    const latin = (p.match(/[A-Za-z]/g) || []).length;
+    if (letters < 8 || !words.length) continue;
+    const ratio = latin / letters;
+    if (ratio <= 0.6) continue;
+    const real = words.filter((w) => !BRAND.test(w) && !/\d/.test(w));
+    if (real.length >= 2) return true;
+    if (ratio > 0.75 && words.length >= 2) return true;
+  }
+  return false;
+}
 const THIRD_RE = /(لمحمد|عن محمد|لي محمد|محمد\s*(مش|هيرد|بيحب|قال|راح|عايز|لسه|مشغول|هيوصل|بيكره|بيشتغل|هو|بقى|هيعمل|محتاج|عنده|معندوش|بيقول|فاكر|ناوي))/;
 function isDraftAsk(t) { return /(اكتب|اكتبلي|رسالة|رساله|دعوة|دعوه|بوست|ايميل|مسج|كلام اقوله|مسجه)/.test(norm(String(t || ''))); }
 function presendIssues(t, incoming) {
@@ -1085,10 +1114,9 @@ function presendIssues(t, incoming) {
   if (REF_LEAK_RE.test(s)) out.push('refs');
   if (tornSuspect(s)) out.push('torn');
   if (STIFF_RE.test(s)) out.push('stiff');
-  if ((s.match(FUSHA_MARK) || []).length >= 2) out.push('fusha');
-  const letters = (s.match(/[A-Za-z\u0600-\u06FF]/g) || []).length;
-  const latin = (s.match(/[A-Za-z]/g) || []).length;
-  if (letters > 12 && latin / letters > 0.6) out.push('english');
+  if (FUSHA_STRONG.test(s) || (s.match(FUSHA_MARK) || []).length >= 2) out.push('fusha');
+  if (hasEnglishSentence(s)) out.push('english');
+  if (BUILD_LEAK_RE.test(s)) out.push('build-leak');
   if (!isDraftAsk(incoming) && THIRD_RE.test(s)) out.push('third-person');
   return out;
 }
@@ -1103,28 +1131,56 @@ function presendFix(t, incoming) {
   const m = s.match(/^([^\n]{0,90}?)([،,.\n])\s*/);
   if (m && FORMAL_OPEN_RE.test(m[1])) s = s.slice(m[0].length);
   else if (FORMAL_OPEN_RE.test(s)) s = s.replace(FORMAL_OPEN_RE, '');
-  // الفصحى والتحيات الرسمية: استبدال حتمي بكلام مصري
-  s = s.replace(/معذرةً|معذرة|بكل سرور/g, 'معلش');
+  // المصري: استبدال حتمي لصيغ كاملة بس — مفيش استبدال كلمة وسط جملة بيكسر النحو
+  s = s.replace(/سوف (?:أبحث|أقوم بالبحث)(?: لك)?(?: عن)? ?(?:ذلك|ده|هذا)?/g, 'هدور');
+  s = s.replace(/س(?:أبحث|أقوم بالبحث)(?: لك)?(?: عن)? ?(?:ذلك|ده|هذا)?/g, 'هدور');
+  s = s.replace(/لا يمكنني\s*(?:المساعدة)?\s*(?:في)?\s*(?:هذا|ده|ذلك)?/g, 'مش هقدر أساعد في ده');
+  s = s.replace(/(?:من فضلك\s*)?(?:تفضل|تفضلوا) بالجلوس/g, 'اتفضل اقعد');
   s = s.replace(/لا أعرف/g, 'معرفش');
   s = s.replace(/أنا آسف جدًا|أنا آسف/g, 'آسف');
   s = s.replace(/يمكنني/g, 'أقدر');
-  s = s.replace(/سأبحث/g, 'هبحث');
-  s = s.replace(/سأقوم ب/g, 'ه');
-  s = s.replace(/سوف /g, 'ه');
   s = s.replace(/أستطيع/g, 'أقدر');
-  s = s.replace(/ينبغي/g, 'لازم');
+  s = s.replace(/ينبغي(?: عليك)?/g, 'لازم');
   s = s.replace(/ليس /g, 'مش ');
+  s = s.replace(/^(?:معذرة|معذرةً)[،,]\s*/g, 'معلش، ');
   s = s.replace(STIFF_RE, 'انت');
-  // محمد بضمير الغائب: الجملة كلها تتشال
+  if (BUILD_LEAK_RE.test(s)) s = 'أنا ليث، مساعدك الشخصي. مش هقدر أتكلم عن تفاصيل شغلي الداخلي.';
+  // الغائب: تحويل للثاني («محمد بيحب» -> «انت بتحب»)، ومفيش استبدال للرد كله
   if (!isDraftAsk(incoming) && THIRD_RE.test(s)) {
-    const parts = s.split(/(?<=[.!؟\n])/);
-    const kept = parts.filter((p) => !THIRD_RE.test(p));
-    const joined = kept.join('').trim();
-    if (joined) s = joined;
-    else s = 'مش هتكلم عن حد تاني. قولي محتاج إيه وأنا أساعدك.';
+    s = secondPerson(s);
+    if (THIRD_RE.test(s)) {
+      const parts = s.split(/(?<=[.!؟\n])/);
+      const kept = parts.filter((p) => !THIRD_RE.test(p));
+      const joined = kept.join('').trim();
+      if (joined) s = joined;
+    }
   }
   s = s.replace(/^[\s\u064B-\u0652\u0670،,.!؟:؛-]+/, '').replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+  if (!s || s.replace(/[^\u0621-\u064A]/g, '').length < 4) return String(t || '').trim();
   return s;
+}
+function secondPerson(s) {
+  let t = String(s || '');
+  const V = [['بيحب', 'بتحب'], ['قال', 'قلت'], ['راح', 'رحت'], ['بقى', 'بقيت'], ['هيرد', 'هترد'], ['هيوصل', 'هتوصل'], ['بيكره', 'بتكره'], ['بيشتغل', 'بتشتغل'], ['هيعمل', 'هتعمل'], ['عنده', 'عندك'], ['معندوش', 'معندكش'], ['بيقول', 'بتقول'], ['عايز', 'عايز'], ['محتاج', 'محتاج'], ['مشغول', 'مشغول'], ['فاكر', 'فاكر'], ['ناوي', 'ناوي'], ['لسه', 'لسه']];
+  t = t.replace(/صاحبك\s+محمد/g, 'صاحبك');
+  t = t.replace(/محمد\s+هو\s+اللي/g, 'انت اللي');
+  t = t.replace(/لمحمد/g, 'لك');
+  for (const [a, b] of V) t = t.replace(new RegExp('محمد\\s+' + a, 'g'), 'انت ' + b);
+  t = t.replace(/محمد/g, 'انت');
+  return t;
+}
+async function rewriteEgyptian(text, incoming, issues) {
+  const list = (issues || []).join(',');
+  const sys = [
+    'إنت بتعيد صياغة رد بالعربي المصري، نفس المعنى بالظبط من غير زيادة ولا نقص.',
+    'ممنوع فصحى، وممنوع «حضرتك/سيادتك/جنابك»، وممنوع تتكلم عن محمد بصيغة الغائب — كلمه بـ«انت» على طول.',
+    'لو فيه جملة إنجليزي اكتبها عربي مصري. سيب أسماء الماركات والأرقام والروابط زي ما هي.',
+    'اكتب الرد بس من غير أي شرح ولا مقدمات.'
+  ].join('\n');
+  const user = 'المشاكل: ' + list + '\nسؤاله: ' + String(incoming || '') + '\n\nالرد: ' + String(text || '');
+  try { const g = await geminiText(sys, user, 900); if (g && g.trim()) return g.trim(); } catch (e) { console.log('[regen-ar] gemini failed: ' + e.message); }
+  try { const q = await askGroq(user, sys); if (q && q.trim()) return q.trim(); } catch (e) { console.log('[regen-ar] groq failed: ' + e.message); }
+  return '';
 }
 async function presendPass(chatId, incoming, text, regen) {
   let out = String(text == null ? '' : text);
@@ -1138,21 +1194,18 @@ async function presendPass(chatId, incoming, text, regen) {
   const bad = presendIssues(out, incoming);
   if (!bad.length) return out;
   console.log('[presend] issues chat=' + chatId + ' ' + bad.join(','));
-  if (typeof regen === 'function') {
-    try {
-      const again = await regen();
-      if (again) {
-        const bad2 = presendIssues(again, incoming);
-        if (!bad2.length) { console.log('[presend] regenerated clean chat=' + chatId + ' first=' + bad.join(',')); return again; }
-        out = again;
-        console.log('[presend] regenerated still dirty chat=' + chatId + ' ' + bad2.join(','));
-      }
-    } catch (e) { console.log('[presend] regen failed: ' + e.message); }
+  const hard = bad.filter((x) => x === 'fusha' || x === 'english' || x === 'third-person' || x === 'stiff' || x === 'build-leak');
+  let base = out;
+  if (hard.length) {
+    const rw = await rewriteEgyptian(out, incoming, hard);
+    const after = rw ? presendIssues(rw, incoming) : bad;
+    if (rw && after.length < bad.length) { base = rw; console.log('[presend] regenerated chat=' + chatId + ' ' + bad.join(',') + ' -> ' + (after.join(',') || 'clean')); }
+    else console.log('[presend] regenerate did not help chat=' + chatId + ' kept original');
   }
-  const fixed = presendFix(out, incoming);
-  if (fixed && fixed !== out) { console.log('[presend] cleaned chat=' + chatId); return fixed; }
-  if (!fixed) { console.log('[presend] clean left nothing, keeping original chat=' + chatId); return out; }
-  return out;
+  const fixed = presendFix(base, incoming);
+  if (fixed && fixed !== base) { console.log('[presend] cleaned chat=' + chatId); return fixed; }
+  if (!fixed) { console.log('[presend] clean left nothing, keeping original chat=' + chatId); return base; }
+  return base;
 }
 
 async function emojiFix(chatId, t) {
