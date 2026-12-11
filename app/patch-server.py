@@ -245,6 +245,13 @@ ROUTES = """
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ answered: out ? true : false, text: out.slice(0, 200), error: err, ms: Date.now() - t0, groq_configured: !!GROQ_KEY, openrouter_configured: !!OPENROUTER_KEY }));
     }
+    if (url.pathname === '/admin/chats-reset') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const r = await pool.query("update app_settings set value='0' where key like 'chat_active:%'");
+      await audit('system', 'reset', 'chats_reset', 'v356 set ' + r.rowCount + ' chats inactive');
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ reset: r.rowCount }));
+    }
     if (url.pathname === '/admin/usage') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const rows = (await pool.query('select day, provider, n from llm_usage order by day desc, provider')).rows.slice(0, 30);
