@@ -8091,3 +8091,16 @@ try {
   });
   console.log('[v313] waha-raw listener armed (non-invasive)');
 } catch (e) { console.log('[v313] failed: ' + String((e && e.message) || e)); }
+// ===== v314: رجّع مستمعي السيرفر الأصليين وشيل حكاية البروكسي =====
+console.log('[app] build: v314-restore');
+const v314Build = 'v314-restore';
+try {
+  const v314Orig = (typeof v311Orig !== 'undefined' && v311Orig && v311Orig.length) ? v311Orig : null;
+  if (v314Orig) {
+    server.removeAllListeners('request');
+    for (const fn of v314Orig) server.on('request', fn);
+    console.log('[v314] request listeners restored: ' + v314Orig.length);
+  } else {
+    console.log('[v314] no saved original listeners found');
+  }
+} catch (e) { console.log('[v314] restore failed: ' + String((e && e.message) || e)); }
