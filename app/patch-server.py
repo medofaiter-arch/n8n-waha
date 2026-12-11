@@ -159,6 +159,13 @@ rep(r'''  const pM = out.match(PROMISE_RE), nM = out.match(/\d{7,}/), bM = out.m
   const pM = out.match(PROMISE_RE), nM = numScan.match(/\d{7,}/), bM = out.match(OUT_BAD_RE);''',
     'search: allow phone-shaped numbers')
 
+
+# 14) أسئلة الأرقام والعناوين والمواعيد = بحث
+rep(r'''  if (SEARCH_VERB.test(n) || HARD_FACT.test(n)) return true;''',
+    r'''  if (SEARCH_VERB.test(n) || HARD_FACT.test(n)) return true;
+  if (/(رقم|تليفون|تلفون|موبايل|عنوان|مواعيد|فرع)/.test(n) && n.length < 90 && !/(رقمك|رقمي|عنوانك|عنواني)/.test(n)) return true;''',
+    'search: phone/address/hours questions')
+
 # ٦) endpoint تشخيص الموديلات
 PROBE = """
 // ===== probe: /admin/model-probe =====
