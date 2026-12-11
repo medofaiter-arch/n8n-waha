@@ -195,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v208-numbers';
+const BUILD = 'v209-tornword';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -1755,6 +1755,12 @@ const HANDOFF_OK = /(فلوس|دفع|مبلغ|جنيه|دولار|قرض|سلف|
 // كلمات عربية قصيرة حقيقية بتقف لوحدها (عشان مانفتكرش كلمة سليمة إنها مقطوعة)
 const AR_SMALL = new Set(('من في هو هي هما ما لا لأ لو قد كل عن ان أن ثم بل يا و ب ل ك ف ال الي إلى على مع ده دي دا مش بس زي لي له بك كم هم هن انا أنا انت أنت احنا إحنا او أو ولا وما كي هت هح حتي حتى بعد قبل تحت فوق بين غير عند ايه إيه كده كدا اوي أوي جدا قوي بقي بقى صح اي أي نا لك فيك بيك ليك يو بو حو فيا ويا منه منها فيه فيها عليه عليها اليه كمان برضه برضو نعم لا ايوه لأ اه آه خد حق رب دم اب اخ ام ابوي دادا ماما عمو خالو').split(/\s+/).filter(Boolean));
 // علامة كلمة مقطوعة: قطعة 1-2 حرف مش كلمة حقيقية، أو «ال» + كلمة بعدها
+// v209: آخر حل لكلمة عربية متقطعة - بنلزق الحرف المقطوع بالكلمة اللي بعده
+function joinTorn(t) {
+  const before = String(t || '');
+  const after = before.replace(/(^|\s)([\u0623\u0627\u0625\u0622])\s+(\u0646\u0627|\u0646\u062A|\u0646\u062A\u064A|\u0646\u062A\u0645|\u0646\u0648\u0627)(?=[\s\u060C,.!\u061F?]|$)/g, '$1$2$3');
+  return after === before ? '' : after;
+}
 function tornSuspect(t) {
   const head = String(t || '').trim();
   if (/^[\u064B-\u0652\u0670]\s/.test(head)) return true;
@@ -1864,6 +1870,10 @@ async function finalizeReply(chatId, incoming, reply, regen, hint) {
         const cand = vv.verdict === 'regenerate' ? stripAllEmoji(vv.text) : vv.text;
         if (cand && !tornSuspect(cand) && Math.abs(cand.length - out.length) <= Math.max(12, Math.round(out.length * 0.3))) { out = cand; ok = true; console.log('[word] repaired by model chat=' + chatId); }
       }
+    }
+    if (!ok) {
+      const joined = joinTorn(out);
+      if (joined) { out = joined; ok = true; console.log('[word] joined torn word chat=' + chatId); }
     }
     if (!ok) console.log('[word] torn word still present chat=' + chatId + ' | ' + out.slice(0, 60));
   }
