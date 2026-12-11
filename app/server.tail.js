@@ -728,10 +728,10 @@ async function composeDraftRaw(incoming, force, chatId, opts) {
   const emojiInfo = emojiScan(incoming);
   const emojiOnly = emojiInfo.emojiOnly;
   const toneCue = emojiInfo.count > 0 || TONE_CUE.test(nIn);
-  const explicitSearch = SEARCHISH.test(nIn) || EXPLICIT_SEARCH.test(nIn);
+  const explicitSearch = SEARCHISH.test(nIn) || EXPLICIT_SEARCH.test(nIn) || HARD_FACT.test(nIn);
   let tc = null;
   try { tc = await toneClassify(incoming); } catch (e) { tc = null; }
-  const modelSocial = !!(tc && !tc.needs_search && tc.tone !== 'سؤال_معلومات');
+  const modelSocial = !!(tc && !tc.needs_search && tc.tone !== 'سؤال_معلومات') && !HARD_FACT.test(nIn);
   const zeroHint = !!(tc && tc.zero_emoji);
   if (isSocialMsg(nIn) || emojiOnly || modelSocial || (toneCue && !explicitSearch)) {
     const toneHint = (tc && tc.tone === 'سخرية') ? '\nالرسالة دي سخرية مش مدح: متاخدهاش كلام حلو، اعترف بالمشكلة واعتذر وقول هتصلحها.' : '';
