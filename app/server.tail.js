@@ -6187,3 +6187,76 @@ send = async function (chatId, text, opts) {
     return false;
   }
 };
+
+// ===== v265: مصفوفة أجزاء — كل جزء سؤال فرعي + إجابة + قيد، والرد يتكتب منها =====
+console.log('[app] build: v265-parts');
+const v265Build = 'v265-parts';
+const v265Base = v254Orig;
+let v265Busy = false;
+const V265_CORR = /(لأ قصدي|لا قصدي|قصدي|مش كده|مش قصدي|أنا أقصد|انا اقصد|مش المقصود)/;
+const V265_NOMONEY = /(مش معايا فلوس|مفيش فلوس|من غير فلوس|مش لاقي فلوس|معنديش فلوس|مش معي فلوس|مش معايا مبلغ|ميزانيتي محدودة)/;
+const V265_PAY = /(ادفع|تدفع|هتدفع|بالبطاقة|بالكارت|تحوّل|تحول|قسط|تقسيط|فلوسك)/;
+function v265Needs(s) {
+  const t = String(s || '');
+  if (v254NeedsThink(t)) return true;
+  if (V265_CORR.test(t) || V265_NOMONEY.test(t)) return true;
+  const qs = t.split(/[؟?]/).filter((x) => x.trim().length > 3).length;
+  if (qs >= 2) return true;
+  const items = t.split(/[،,]/).map((x) => x.trim()).filter((x) => x.length > 4).length;
+  if (items >= 3 && /(عايز|محتاج|لازم|أبدأ|ابدأ)/.test(t)) return true;
+  return false;
+}
+async function v265Think(s, prev) {
+  const ask = 'السؤال: ' + s + '\n\n' +
+    'فكّك السؤال لأجزاء. كل جزء: سؤال فرعي مستقل، وإجابته، وأي قيد المستخدم ذكره (مثال: «مش معايا فلوس» = قيد يمنع أي اقتراح فيه دفع).\n' +
+    (prev ? 'المستخدم بيصحح رسالة سابقة. الخطة السابقة كانت: ' + prev + '\nطبّق التصحيح على الخطة دي بس، وممنوع تغيّر أي حاجة تانية.\n' : '') +
+    'ردّك JSON بس: {"parts":[{"q":"السؤال الفرعي","a":"الإجابة","constraint":"القيد أو فراغ"}],"reply":"الرد النهائي بالمصري في جملة أو اتنين"}';
+  const sys = 'إنت محلل منطقي. ممنوع تسيب جزء من غير إجابة. وممنوع تخالف قيد ذكره المستخدم. JSON صحيح بس.';
+  let t = '';
+  try { t = await v246Gemini(ask, sys, 900); } catch (e) { console.log('[v265] gemini failed: ' + String(e.message).slice(0, 40)); }
+  if (!t || t.indexOf('{') < 0) { try { t = await v249Groq(ask, sys); } catch (e) { console.log('[v265] groq failed: ' + String(e.message).slice(0, 40)); } }
+  if (!t || t.indexOf('{') < 0) return null;
+  const m = String(t).match(/\{[\s\S]*\}/);
+  if (!m) return null;
+  try {
+    const j = JSON.parse(m[0]);
+    const parts = Array.isArray(j.parts) ? j.parts.filter((p) => p && typeof p === 'object') : [];
+    const reply = String(j.reply || '').trim();
+    if (!parts.length || !reply) return null;
+    return { parts: parts.map((p) => ({ q: String(p.q || '').trim(), a: String(p.a || '').trim(), constraint: String(p.constraint || '').trim() })), reply };
+  } catch (e) { return null; }
+}
+function v265Violation(reply, got, s) {
+  const cons = got.parts.map((p) => p.constraint).filter(Boolean).join(' | ');
+  const all = cons + ' | ' + s;
+  if (V265_NOMONEY.test(all) && V265_PAY.test(String(reply || ''))) return 'قيد الفلوس: ممنوع أي اقتراح فيه دفع';
+  if (v261Bad(reply, got.parts.map((p) => p.a).join(' '))) return 'الرد بيخالف استنتاج الأجزاء';
+  return '';
+}
+askGemini = async function (chatId, text, mode, extra, modelName) {
+  const s = String(text || '');
+  if (v265Busy || !v265Needs(s)) return await v265Base(chatId, text, mode, extra, modelName);
+  try {
+    v265Busy = true;
+    const lt = V265_CORR.test(s) ? lastTurn(chatId, 30 * 60 * 1000) : null;
+    const prev = lt ? String(lt.a || '').slice(0, 600) : '';
+    const got = await v265Think(s, prev);
+    if (!got) { console.log('[v265] no parts, falling back'); return await v265Base(chatId, text, mode, extra, modelName); }
+    const missing = got.parts.filter((p) => !p.a).map((p) => p.q || 'جزء');
+    const bad = v265Violation(got.reply, got, s);
+    console.log('[v265] parts=' + got.parts.length + ' missing=' + missing.length + (bad ? ' violation=' + bad : '') + (prev ? ' correction' : ''));
+    if (!missing.length && !bad) return got.reply;
+    const forced = 'السؤال: ' + s + '\n\n' +
+      'الأجزاء اللي لازم تتجاوب كلها:\n' +
+      got.parts.map((p, i) => (i + 1) + ') ' + (p.q || 'الجزء') + (p.a ? ' — إجابة مقترحة: ' + p.a : ' — لسه من غير إجابة')).join('\n') +
+      (missing.length ? '\nأجزاء ناقصة لازم تجاوبها: ' + missing.join(' / ') : '') +
+      (bad ? '\nممنوع: ' + bad : '') +
+      (prev ? '\nالخطة السابقة: ' + prev + '\nطبّق التصحيح بس، وممنوع تغيّر ترتيب أو حاجة تانية.' : '') +
+      '\nاكتب الرد النهائي بالمصري في جملة أو اتنين، يجاوب كل جزء، ويلتزم بأي قيد ذكره المستخدم.';
+    const second = await v265Base(chatId, forced, mode, extra, modelName);
+    if (second) { console.log('[v265] forced retry used'); return second; }
+    return got.reply;
+  } catch (e) { console.log('[v265] think failed: ' + String(e.message).slice(0, 40)); }
+  finally { v265Busy = false; }
+  return await v265Base(chatId, text, mode, extra, modelName);
+};
