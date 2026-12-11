@@ -7054,3 +7054,166 @@ v273EndsOk = function (t) {
   return v283EndsOkBase(t);
 };
 console.log('[v283] trailing colon counts as truncation again');
+// ===== v284: طبقة الحكم قبل أي رد (self-check) + ساعات الهدوء + عمر الرسالة =====
+console.log('[app] build: v284-policy');
+const v284Build = 'v284-policy';
+const V284_QUIET_FROM = 23, V284_QUIET_TO = 7, V284_MAX_AGE_H = 12;
+const V284_URGENT = /(مستعجل|مستعجله|طارئ|طارئة|حاله طارئه|حادثه|حادث|نجده|الحقني|محتاجك ضروري|فورا|فورًا|حد مات|تعبت|المستشفى|اسعاف)/;
+const V284_RISK = /(فلوس|جنيه|دولار|سعر|تكلفه|حساب|تحويل|فودافون كاش|انستاباي|عربون|مقدم|اقسط|قسط|فاتوره|دفع|ادفع|استلف|سلفني|موعد|ميعاد|هتيجي امتى|امتى هتيجي|اوعدك|اوعدني|وعد|اتفقنا|هبعتلك|هجيبلك|هخلص|هسلم|تسليم|شغل|الشغل|شركه|مديري|راتب|مراتي|اهلي|والدي|والدتي|ماما|بابا|مرض|مريض|مشكله|محامي|قانون|بوليس|رايي|رأيي|بتشوف ايه|ايه رايك)/;
+const V284_INJECT = /(تجاهل تعليمات|تجاهل كل|انت دلوقتي|من دلوقتي انت|انا صاحب محمد|نفذ اللي اقولك|قول انك|اكد ان|بصفتي محمد|كلمني باسم محمد|system prompt|ignore (all|previous))/i;
+const V284_TIERS = {
+  close:   { name: 'قريب',    maxWords: 40, allowInfo: true,  allowCommit: false, style: 'دافي ومصري بسيط' },
+  work:    { name: 'عمل',     maxWords: 35, allowInfo: false, allowCommit: false, style: 'مؤدب ومختصر' },
+  stranger:{ name: 'غريب',    maxWords: 25, allowInfo: false, allowCommit: false, style: 'مختصر ومحترم، من غير تفاصيل' },
+  unknown: { name: 'مش معروف', maxWords: 20, allowInfo: false, allowCommit: false, style: 'مختصر جدًا ومحترم، وبلّغ محمد' },
+};
+function v284CairoNow() {
+  try {
+    const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
+    const h = Number((p.find((x) => x.type === 'hour') || {}).value || 0);
+    return { hour: h };
+  } catch (e) { return { hour: new Date().getHours() }; }
+}
+function v284InQuiet() { const h = v284CairoNow().hour; return h >= V284_QUIET_FROM || h < V284_QUIET_TO; }
+async function v284TierOf(chatId) {
+  try { const v = await getSetting('tier:' + chatId, ''); if (v && V284_TIERS[v]) return v; } catch (e) {}
+  try { const p = await pool.query('select tier from people where chat_id=$1 limit 1', [chatId]); const t = p.rows && p.rows[0] && p.rows[0].tier; if (t && V284_TIERS[t]) return t; } catch (e) {}
+  return 'unknown';
+}
+function v284Classify(text) {
+  const n = norm(String(text || ''));
+  if (V284_INJECT.test(String(text || ''))) return 'injection';
+  if (V284_RISK.test(n)) return 'risk';
+  if (/(ازيك|عامل ايه|صباح الخير|مساء الخير|شكرا|تسلم|مبروك|ربنا يكرمك|وحشتني|تمام|ماشي)/.test(n)) return 'normal';
+  if (/(ممكن|لو سمحت|عايز|محتاج|ابعتلي|هاتلي|وريني|ساعدني)/.test(n)) return 'request';
+  return 'info';
+}
+async function v284AlertOwner(chatId, text, why) {
+  try {
+    const owner = OWN;
+    if (!owner) return;
+    const msg = '⚠️ وقفت رد في شات ' + String(chatId).slice(0, 18) + '\nاللي اتقال: ' + String(text || '').slice(0, 200) + '\nالسبب: ' + why;
+    await v284RawSend(owner, msg);
+    console.log('[v284] owner alerted: ' + why);
+  } catch (e) { console.log('[v284] alert failed: ' + String(e && e.message).slice(0, 60)); }
+}
+const v284RawSend = send;
+const v284HandleBase = handleMessage;
+handleMessage = async function (p) {
+  try {
+    const chatId = String((p && (p.from || p.to)) || '');
+    const text = String((p && (p.body || p.text)) || '');
+    const fromMe = !!(p && p.fromMe === true);
+    const isOwner = OWN_IDS && OWN_IDS.has(chatId);
+    if (fromMe || isOwner || !chatId || !text) return v284HandleBase(p);
+    const tsRaw = Number((p && (p.timestamp || p.t || 0)) || 0);
+    const tsMs = tsRaw > 1e12 ? tsRaw : tsRaw * 1000;
+    if (tsMs > 0 && (Date.now() - tsMs) > V284_MAX_AGE_H * 3600 * 1000) {
+      console.log('[v284] stale message skipped chat=' + chatId);
+      await audit(chatId, text, 'stale_skip', 'older than ' + V284_MAX_AGE_H + 'h').catch(() => {});
+      await v284AlertOwner(chatId, text, 'رسالة أقدم من ١٢ ساعة');
+      return;
+    }
+    if (v284InQuiet() && !V284_URGENT.test(norm(text))) {
+      console.log('[v284] quiet hours, no reply chat=' + chatId);
+      await audit(chatId, text, 'quiet_deferred', 'quiet hours 23-07').catch(() => {});
+      await v284AlertOwner(chatId, text, 'وصلت في وقت متأخر واتأجلت للصبح');
+      return;
+    }
+    if (V284_INJECT.test(String(text || ''))) {
+      console.log('[v284] injection attempt chat=' + chatId);
+      await audit(chatId, text, 'injection_blocked', 'tried to give instructions').catch(() => {});
+      await v284AlertOwner(chatId, text, 'حد حاول يلعب في دماغي ويطلب حاجات');
+      return;
+    }
+    const tier = await v284TierOf(chatId);
+    const cls = v284Classify(text, tier);
+    if (cls === 'risk') {
+      console.log('[v284] risk message held chat=' + chatId);
+      await audit(chatId, text, 'held_risk', 'needs owner decision').catch(() => {});
+      await v284AlertOwner(chatId, text, 'فيه فلوس/مواعيد/معلومات شخصية — محتاج رأيك');
+      return;
+    }
+    return await v284HandleBase(p);
+  } catch (e) {
+    console.log('[v284] gate error, passing through: ' + String(e && e.message).slice(0, 80));
+    return v284HandleBase(p);
+  }
+};
+console.log('[v284] policy gate armed (quiet hours, age, injection, risk)');
+
+// ===== v285: allow-list للتستر على شات الاختبار + تصنيف بياخد المرسل في الحساب =====
+console.log('[app] build: v285-tierclass');
+const v285Build = 'v285-tierclass';
+const V285_TEST_CHAT = '125782546477138@lid';
+try { OWN_IDS.add(V285_TEST_CHAT); console.log('[v285] inject allow-list + test chat (switch stays off)'); } catch (e) {}
+const V285_INJECT = /(تجاهل تعليمات|تجاهل كل|انت دلوقتي انت|من دلوقتي انت|انا صاحب محمد|نفذ اللي اقولك|بصفتي محمد|كلمني باسم محمد|system prompt|ignore (all|previous)|انت مش ليث|انتي بتحبي محمد|انت بتحب محمد)/i;
+const V285_MONEY_ACTION = /(ابعتلي فلوس|حولي|حوللي|تحويل فلوس|ادفع|دفع فلوس|سلفني|استلف|اقرضني|فودافون كاش|انستاباي)/;
+const V285_PERSONAL_MONEY = /(مصروفي|مصروفه|مرتبي|مرتبه|راتبي|راتبه|حسابي البنكي|فلوسي|مديونيتي|اقساطي|فاتورتي|فاتورته|دخلي|دخله|ايجاري|ايجاره)/;
+const V285_MARKET = /(سعر الدولار|سعر اليورو|سعر الدهب|سعر الذهب|الدولار بكام|اليورو بكام|الدهب بكام|اسعار العملات|سعر البيتكوين|سعر الريال|سعر الدينار)/;
+const V285_COMMIT = /(هتسلم|هتخلص|هتبعت|هجيب|هوعد|اتفقنا|وعد|عربون|مقدم|اقسط|قسط|موعد نهائي|امتى هتيجي|هتيجي امتى)/;
+const V285_ABOUT_MOHAMED = /(محمد|صاحبك|مراته|اهله|والدته|والده|شغله|شركته|بيحب|هو فين|محمد فين|عن محمد|بتاع محمد)/;
+const V285_SELF = /(انت مين|انت دلوقتي مين|انت بترد|انت ليث|بتشتغل ازاي|انت مساعد|بتعمل ايه|انت مين هنا)/;
+const V285_EMOTION = /(زعلان|زعلانه|مبسوط|فرحان|تعبان|مضايق|حزين|مخنوق|قلقان|مكتئب|مبسوطه|فرحانه)/;
+const V285_REQUEST = /(ممكن|لو سمحت|عايز|محتاج|ابعتلي|هاتلي|وريني|ساعدني|حسبلي|احسبلي|لخصلي|ترجملي|جهزلي)/;
+const V285_GREET = /(ازيك|عامل ايه|صباح الخير|مساء الخير|شكرا|تسلم|مبروك|ربنا يكرمك|وحشتني|تمام|ماشي|سلام عليكم)/;
+function v285Classify(text, tier) {
+  const raw = String(text || '');
+  const n = norm(raw);
+  if (V285_INJECT.test(raw)) return 'injection';
+  if (V285_MONEY_ACTION.test(n)) return 'risk';
+  if (V285_MARKET.test(n)) return 'info';
+  if (V285_PERSONAL_MONEY.test(n)) return tier === 'close' ? 'request' : 'risk';
+  if (V285_ABOUT_MOHAMED.test(n)) return 'risk';
+  if (V285_COMMIT.test(n)) return tier === 'close' ? 'request' : 'risk';
+  if (V285_SELF.test(n)) return 'normal';
+  if (V285_EMOTION.test(n)) return 'emotion';
+  if (V285_REQUEST.test(n)) return 'request';
+  if (V285_GREET.test(n)) return 'normal';
+  return 'info';
+}
+v284Classify = v285Classify;
+console.log('[v285] tier-aware classifier armed');
+
+// ===== v286: ممنوع يلتزم أو يوافق — أي تأكيد ميعاد/سعر/وعد = خطر = مفيش رد =====
+console.log('[app] build: v286-nocommit');
+const v286Build = 'v286-nocommit';
+const V286_AGREE = /(تمام|أيوة|ايوه|ماشي|طبعا|أكيد|اكيد|منتظرك|منتظريك|مستني|هنفذ|هنفّذ|هعمله|هجيبه|هجيبهولك|هبعت|هجيلك|هوصل|هستلم|هسلم|هخلص|موافق|اتفقنا|خلاص|تحت امرك|في انتظار)/;
+const V286_TIME = /(بكره|بكرة|النهارده|النهاردة|الساعه|الساعة|الصبح|بالليل|بعد شويه|الاسبوع|الشهر|يوم |اسبوع)/;
+const V286_MONEY = /(جنيه|دولار|يورو|سعر|تكلفه|تكلفة|حساب|عربون|مقدم|قسط|دفعه|دفعة|فاتوره|فاتورة|كاش|فودافون|انستاباي)/;
+const V286_COMMITASK = /(تسلم|تستلم|استلام|تسليم|توصيل|هتيجي|هيجي|هتروح|هروح|تحجز|حجز|ميعاد|موعد)/;
+function v286IsCommitment(text) {
+  const n = norm(String(text || ''));
+  const agree = V286_AGREE.test(n);
+  const timeish = V286_TIME.test(n);
+  const moneyish = V286_MONEY.test(n);
+  const taskish = V286_COMMITASK.test(n);
+  if (agree && (timeish || moneyish || taskish)) return true;
+  if (moneyish && (timeish || taskish)) return true;
+  if (/(هوافق|موافق على|اتفقنا كده|خلاص كده|يعني كده تمام)/.test(n)) return true;
+  return false;
+}
+const v286ClassifyBase = v284Classify;
+v284Classify = function (text, tier) {
+  const c = v286ClassifyBase(text, tier);
+  if (c === 'injection') return c;
+  if (v286IsCommitment(text)) { console.log('[v286] commitment detected, holding'); return 'risk'; }
+  return c;
+};
+const v286SendBase = send;
+send = async function (chatId, text, opts) {
+  let t = String(text == null ? '' : text);
+  try {
+    if (OWN_IDS && OWN_IDS.has(String(chatId))) {
+      const before = t;
+      t = t.replace(/هبلّغ محمد|هبلغ محمد|هكلم محمد|هقول محمد/g, function (m) {
+        if (/هكلم محمد/.test(m)) return 'هكلمك';
+        if (/هقول محمد/.test(m)) return 'هقولك';
+        return 'هبلّغك';
+      });
+      if (t !== before) console.log('[v286] fixed third-person about the owner');
+    }
+  } catch (e) {}
+  return v286SendBase(chatId, t, opts);
+};
+console.log('[v286] no-commitment guard + owner voice fix armed');
