@@ -195,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v180-auditfull';
+const BUILD = 'v181-memory';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -1594,7 +1594,7 @@ function tornSuspect(t) {
     const w = toks[i];
     if (!w) continue;
     const n = norm(w);
-    if (w.length <= 2 && !AR_SMALL.has(n)) return true;
+    if (w.length === 1 && !AR_SMALL.has(n)) return true;
     if (n === 'الم' && toks[i + 1] && toks[i + 1].length >= 4) return true;
   }
   return false;
