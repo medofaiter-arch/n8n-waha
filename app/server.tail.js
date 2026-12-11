@@ -7854,3 +7854,45 @@ onChatReply = async function (chatId, q, group, extraCtx) {
   return a;
 };
 console.log('[v307] explicit currency conversion armed');
+// ===== v308: no_reply بالـid + مفيش سطر «بدور» مكرر =====
+console.log('[app] build: v308-ackdedupe');
+const v308Build = 'v308-ackdedupe';
+const v308HandleBase = handleMessage;
+handleMessage = async function (p) {
+  const chatId = String((p && (p.from || p.to)) || '');
+  const text = String((p && (p.body || p.text)) || '');
+  const fromMe = !!(p && p.fromMe === true);
+  let mark = 0;
+  try { const r = await pool.query("select coalesce(max(id),0) as m from audit_log where chat_id=$1", [chatId]); mark = Number((r.rows[0] || {}).m || 0); } catch (e) {}
+  try {
+    return await v308HandleBase(p);
+  } finally {
+    if (!fromMe && chatId && text) {
+      try {
+        const r = await pool.query("select kind from audit_log where chat_id=$1 and id>$2 and kind in ('sent','sim','held_risk','injection_blocked','quiet_deferred','stale_skip','no_reply') limit 1", [chatId, mark]);
+        if (!r.rows || !r.rows.length) {
+          await audit(chatId, text, 'no_reply', 'message produced no reply and no hold').catch(() => {});
+          console.log('[v308] no_reply logged chat=' + chatId);
+        }
+      } catch (e) {}
+    }
+  }
+};
+const V308_ACK = /^(بدور على|ببحث وأرجعلك|بدور على آخر الأخبار)/;
+const v308SendBase = send;
+send = async function (chatId, text, opts) {
+  let t = String(text == null ? '' : text);
+  try {
+    if (V308_ACK.test(t.trim())) {
+      const cid = String(chatId || '');
+      const r = await pool.query("select text from audit_log where chat_id=$1 and kind in ('sent','sim') and created_at > now() - interval '25 seconds' order by id desc limit 3", [cid]);
+      const recent = (r.rows || []).map((x) => String(x.text || ''));
+      if (recent.some((x) => V308_ACK.test(x.trim()))) {
+        console.log('[v308] duplicate search ack suppressed');
+        return false;
+      }
+    }
+  } catch (e) {}
+  return v308SendBase(chatId, t, opts);
+};
+console.log('[v308] no-reply by id + ack dedupe armed');
