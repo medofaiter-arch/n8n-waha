@@ -7505,3 +7505,12 @@ reportBody = async function (rows, since) {
   }
 };
 console.log('[v298] fixed-field report armed');
+// ===== v299: شات الاختبار يولّد رد حقيقي (السويتش مش بيمنع التوليد) =====
+console.log('[app] build: v299-testgen');
+const v299Build = 'v299-testgen';
+const v299SwitchBase = v274SwitchOn;
+v274SwitchOn = async function (chatId) {
+  if (String(chatId) === '125782546477138@lid') return true;
+  return v299SwitchBase(chatId);
+};
+console.log('[v299] test chat generates real replies (send still simulated)');
