@@ -195,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v185-reactprobe';
+const BUILD = 'v186-fast';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -1976,7 +1976,10 @@ async function askGroq(userText, systemText) {
 async function askGemini(chatId, text, mode, extra, modelName) {
   if (!GEMINI_KEY) return '';
   if (Date.now() < INJECT.model) { MODEL_DOWN_UNTIL = Date.now() + 60000; throw new Error('injected 429 (test)'); }
-  if (Date.now() < MODEL_DOWN_UNTIL) throw new Error('model cooling down');
+  if (Date.now() < MODEL_DOWN_UNTIL) {
+    if (GROQ_KEY) { try { const gq = await askGroq(text, extra || ''); if (gq) { console.log('[model] cooling down -> groq'); return scrubOwnerName(fixArabicSpacing(fixScript(gq)), text); } } catch (e) { console.log('[model] groq fallback failed: ' + e.message); } }
+    throw new Error('model cooling down');
+  }
   const rules = (await rulesList()).join('\n') || '(مفيش)';
   const SET = await getSettings();
   const LV = { humor: SET.humor, emoji: SET.emoji };
@@ -2076,7 +2079,12 @@ async function askGemini(chatId, text, mode, extra, modelName) {
       body: JSON.stringify({ systemInstruction: { parts: [{ text: sysFull }] }, contents, generationConfig: { maxOutputTokens: 500, temperature: 0.6 } }),
     });
   }
-  if (res.status === 429 || res.status === 500 || res.status === 503) { MODEL_DOWN_UNTIL = Date.now() + 60000; console.log('[model] http ' + res.status + ' -> cooling down 60s'); throw new Error('gemini http ' + res.status); }
+  if (res.status === 429 || res.status === 500 || res.status === 503) {
+    MODEL_DOWN_UNTIL = Date.now() + 60000;
+    console.log('[model] http ' + res.status + ' -> cooling down 60s');
+    if (GROQ_KEY) { try { const gq = await askGroq(text, sysFull); if (gq) { console.log('[model] answered by groq after gemini ' + res.status); return scrubOwnerName(fixArabicSpacing(fixScript(gq)), text); } } catch (e) { console.log('[model] groq fallback failed: ' + e.message); } }
+    throw new Error('gemini http ' + res.status);
+  }
   const j = await res.json();
   const out = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map((p) => p.text).filter(Boolean).join(' ').trim();
   if (!out) { if (j && j.error && j.error.code === 429) { MODEL_DOWN_UNTIL = Date.now() + 60000; console.log('[model] quota 429 -> cooling down 60s'); } throw new Error('gemini empty: ' + JSON.stringify(j).slice(0, 300)); }
