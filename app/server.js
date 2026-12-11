@@ -1246,6 +1246,11 @@ function reactEmojiFor(text) {
   return '👌';
 }
 async function send(chatId, text, opts) {
+  // حرس الحدود: مفيش رسالة فاضية تخرج. أي نص فاضي أو مسافات بس بيتبدل بسطر واحد ثابت.
+  if (!String(text == null ? '' : text).trim()) {
+    text = 'معلش، مقدرتش أجهز رد دلوقتي. جرّب تاني بعد شوية.';
+    try { console.log('[guard] empty body replaced chat=' + chatId); } catch (e) {}
+  }
   // جدار الحماية: ليث مبيبعتش ولا كلمة في شات حد تاني. الاستثناء الوحيد مسودة موافق عليها هو بنفسه.
   if (!OWN_IDS.has(String(chatId)) && !(opts && opts.approved === true)) {
     await recordOutbox(chatId, text, true, 'non-self chat refused').catch(() => {});
