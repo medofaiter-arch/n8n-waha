@@ -2304,8 +2304,19 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/admin/reply') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
-      const q = String(url.searchParams.get('q') || '');
-      const chat = selfChatId();
+      const q0 = String(url.searchParams.get('q') || '');
+      const chat = String(url.searchParams.get('chat') || selfChatId());
+      // نفس قرار /admin/decide بالحرف: توضيح أو سؤال مبهم بيتحسب قبل أي رد
+      const cPrev = ctxGet(chat);
+      const vague = isVagueAsk(q0);
+      let q = q0;
+      let clar = false;
+      if (vague) {
+        const vr = vagueAskReply(q0);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ q: q0, chat: chat, route: 'vague', vague: true, clarification: false, merged: q0, raw: vr, raw_issues: [], presend: vr, final: vr }));
+      }
+      if (cPrev && cPrev.subject && isClarification(q0)) { q = applyClarification(cPrev.subject, q0); clar = true; }
       const route = await routeQuestion(q);
       let raw = '';
       if (route === 'context') raw = await contextReply(chat, q);
@@ -2315,7 +2326,7 @@ const server = http.createServer(async (req, res) => {
       const pre = await presendPass(chat, q, raw, null);
       const final = await emojiFix(chat, pre);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify({ q: q, route: route, raw: raw, raw_issues: presendIssues(raw), presend: pre, final: final }));
+      return res.end(JSON.stringify({ q: q0, chat: chat, vague: false, clarification: clar, merged: q, route: route, raw: raw, raw_issues: presendIssues(raw), presend: pre, final: final }));
     }
     if (url.pathname === '/admin/compose') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
