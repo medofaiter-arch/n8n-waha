@@ -195,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v210-followup';
+const BUILD = 'v211-guards';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -1224,6 +1224,15 @@ async function rewriteEgyptian(text, incoming, issues) {
 }
 async function presendPass(chatId, incoming, text, regen) {
   let out = String(text == null ? '' : text);
+  // v211: سؤال أخبار من غير أي مصدر في الرد — ممنوع رد يطمّن من غير مصدر
+  try {
+    if (isNewsAsk(incoming) && !replyHasSource(out) && !/مش لاقي مصادر/.test(out)) {
+      console.log('[news] blocked a no-source news reply chat=' + chatId + ' | ' + String(out).slice(0, 50));
+      return 'مش لاقي مصادر أخبار أتأكد منها دلوقتي، ومش هقولك حاجة من دماغي. جرّب تسألني تاني بعد شوية.';
+    }
+  } catch (e) { console.log('[news] guard failed: ' + e.message); }
+  // v211: في شات محمد، أي كلام عنه بصيغة الغائب بيتحول للمخاطب، وأي تأكيد بعد «مش متأكد» بيتشال
+  try { out = personaClean(out, incoming, OWN_IDS.has(String(chatId))); } catch (e) { console.log('[persona] clean failed: ' + e.message); }
   // v167: ممنوع تحية سلام على رسالة فيها سلام مش موجود
   if (!/(سلام|السلام)/.test(String(incoming || ''))) {
     const b4 = out;
@@ -1251,6 +1260,38 @@ async function presendPass(chatId, incoming, text, regen) {
   return after;
 }
 
+// ===== v211: حارس الأخبار وحارس الشخص =====
+const NEWS_WORD_RE = /(اخبار|أخبار|خبر|تطورات|مستجدات|ايه اللي حصل|ايه اللي بيحصل|breaking news|latest news)/;
+function isNewsAsk(t) {
+  const n = norm(String(t || ''));
+  if (!n) return false;
+  if (/(اخبارك|ازيك|عامل ايه|ايه الاخبارك|اخبار ايه)/.test(n)) return false;
+  if (/(اللي حصل معايا|اللي حصل معاك|اللي حصل بيني|اللي حصل بينا|اللي حصل ليا|اللي حصل ليك)/.test(n)) return false;
+  if (!NEWS_WORD_RE.test(n)) return false;
+  return n.split(' ').filter(Boolean).length >= 2;
+}
+const SELF3_RE = /((?:^|[\s،.])هو(?=[\s،.])|عنه|منه|حياته|شغله|فراغه|عنده|دنيته|حاله|بيحبهم)/;
+const HEDGE_RE = /(مش متأكد|مش عارف|معرفش|مش متابع|مش عندي)/;
+const HEDGE_CLAIM_RE = /(بس\s+(?:انت|هو|هي)(?=\s|$)|بس\s+عادة|بس\s+دايمًا|بس\s+دائما)/;
+function personaClean(out, incoming, ownerChat) {
+  let s = String(out || '');
+  if (!ownerChat || isDraftAsk(incoming)) return s;
+  if (SELF3_RE.test(s)) {
+    const before = s;
+    s = s.replace(/(^|[\s،.])هو(?=[\s،.])/g, '$1انت')
+      .replace(/عنه/g, 'عنك').replace(/منه/g, 'منك')
+      .replace(/حياته/g, 'حياتك').replace(/شغله/g, 'شغلك').replace(/فراغه/g, 'فراغك')
+      .replace(/عنده/g, 'عندك').replace(/دنيته/g, 'دنيتك').replace(/حاله/g, 'حالك')
+      .replace(/بيحبهم/g, 'بيحبوك');
+    if (s !== before) console.log('[persona] third person about him -> second person');
+  }
+  if (HEDGE_RE.test(s) && HEDGE_CLAIM_RE.test(s)) {
+    const parts = s.split(/(?<=[.!؟\n])/);
+    s = parts.map((p) => (HEDGE_RE.test(p) && HEDGE_CLAIM_RE.test(p)) ? p.split(/\s*بس\s+/)[0].replace(/[،,]\s*$/, '') + '.' : p).join('').trim();
+    console.log('[persona] dropped a claim that followed a hedge');
+  }
+  return s;
+}
 async function emojiFix(chatId, t) {
   let out = stripRefs(t).replace(WARM_BANNED_RE, '').replace(/[ ]{2,}/g, ' ').replace(/\s+$/, '');
   try { out = dedupeEmoji(out); } catch (e) {}
