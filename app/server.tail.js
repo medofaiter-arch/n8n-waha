@@ -980,15 +980,17 @@ async function onChatSearchAnswer(chatId, q) {
     try { ans = await askGroq('السؤال: ' + q + '\n\nالمصادر:\n' + ctx, prompt); if (ans) console.log('[onchat-search] answered by groq'); } catch (e) { console.log('[onchat-search] groq failed: ' + e.message); }
     ans = String(ans || '').trim();
   }
+  let modelEmpty = false;
   if (!ans) {
-    ans = 'مش لاقي إجابة واضحة في المصادر دلوقتي، دي أقرب مصادر لقيتها.';
-    console.log('[onchat-search] model empty after one retry, sources only');
+    modelEmpty = true;
+    ans = 'مش قادر أتأكد من ده دلوقتي، جرّب تسألني تاني بعد شوية.';
+    console.log('[onchat-search] model empty after one retry, no sources line');
   }
   try { ans = stripRefs(ans); } catch (e) {}
   try { ans = String(ans).replace(/\*\*/g, '').split('\n').filter((l) => !/^\s*\|/.test(l) && !/^\s*المصدر\s*[:：]/.test(l)).join('\n').replace(/\n{3,}/g, '\n\n').trim(); } catch (e) {}
   try { ans = await presendPass(chatId, q, ans, async () => ans); } catch (e) { console.log('[onchat-search] presend skipped: ' + e.message); }
   await audit(chatId, String(q).slice(0, 120), 'search_reply', 'web search in an on-chat, ' + srcs.length + ' sources').catch(() => {});
-  return withSourcesLine(ans, lines);
+  return modelEmpty ? ans : withSourcesLine(ans, lines);
 }
 const NUDGE_REPLY = 'تحت أمرك، قول.';
 function isBareNudge(t) {
@@ -1455,6 +1457,15 @@ async function ownerAnswer(chatId, text) {
   }
   let q = t;
   try { const prev = ctxGet(chatId); if (prev && prev.subject && isClarification(q)) { q = applyClarification(prev.subject, q); console.log('[answer] clarification merged chat=' + chatId); } } catch (e) { console.log('[answer] ctx failed: ' + e.message); }
+  // البيانات الحيّة قبل أي بحث: طقس/تاريخ/صلاة/هجري من مصدرها المباشر، مش من الموديل.
+  try {
+    let live = '';
+    if (looksLikeTodayQ(q)) live = await todayReply(q, chatId);
+    else if (looksLikePrayerQ(q)) live = await prayerReply(q, chatId);
+    else if (looksLikeHijriQ(q)) live = await hijriReply(q, chatId);
+    else if (looksLikeWeatherQ(q)) live = await weatherReply(q, chatId);
+    if (live) { console.log('[answer] live-data answered chat=' + chatId); return String(live).slice(0, 2600); }
+  } catch (e) { console.log('[answer] live-data failed: ' + e.message); }
   let ans = '';
   try { if (needsWebSearch(q)) ans = await onChatSearchAnswer(chatId, q); } catch (e) { console.log('[answer] search failed: ' + e.message); }
   if (!ans) { try { ans = await onChatReply(chatId, q, false); } catch (e) { console.log('[answer] reply failed: ' + e.message); } }
@@ -2685,6 +2696,20 @@ const server = http.createServer(async (req, res) => {
       const r = await pool.query('select id, chat_id, text, due_at, sent from reminders order by id desc limit 20').catch(() => ({ rows: [] }));
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ rows: r.rows }));
+    }
+    if (url.pathname === '/admin/remdelete') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const rid = Number(url.searchParams.get('id') || 0);
+      if (!rid) { res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ error: 'id required' })); }
+      const before = await pool.query('select id, chat_id, text, due_at, sent from reminders where id=$1', [rid]).catch(() => ({ rows: [] }));
+      const row = before.rows[0];
+      if (!row) { res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ deleted: false, error: 'not found' })); }
+      if (!OWN_IDS.has(String(row.chat_id))) { res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ deleted: false, error: 'chat not allowed', chat_id: row.chat_id })); }
+      const del = await pool.query('delete from reminders where id=$1', [rid]);
+      await audit(String(row.chat_id), 'reminder#' + rid, 'rem_delete', 'deleted reminder «' + String(row.text || '').slice(0, 80) + '» due ' + row.due_at).catch(() => {});
+      console.log('[remdelete] deleted reminder id=' + rid + ' chat=' + row.chat_id);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ deleted: del.rowCount === 1, row: row }));
     }
 
 
