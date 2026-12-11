@@ -195,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v207-nosearch';
+const BUILD = 'v208-numbers';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -1109,6 +1109,26 @@ function hasEnglishSentence(s) {
 }
 const THIRD_RE = /(لمحمد|عن محمد|لي محمد|محمد\s*(مش|هيرد|بيحب|قال|راح|عايز|لسه|مشغول|هيوصل|بيكره|بيشتغل|هو|بقى|هيعمل|محتاج|عنده|معندوش|بيقول|فاكر|ناوي))/;
 function isDraftAsk(t) { return /(اكتب|اكتبلي|رسالة|رساله|دعوة|دعوه|بوست|ايميل|مسج|كلام اقوله|مسجه)/.test(norm(String(t || ''))); }
+// v208: رقم سعر أو نسبة من غير أي مصدر في الرد — بنشيله بدل ما نأكده
+function replyHasSource(t) {
+  return /(المصادر|المصدر\s*:|api\.|https?:\/\/|open\.er-api|aladhan|open-meteo|tavily|xe\.com|binance)/i.test(String(t || ''));
+}
+const NUM_CLAIM = /(\d[\d,\.]*\s*(?:جنيه|ج\.م|دولار|ريال|درهم|دينار|يورو|ليره|شيكل))|(?:\d+(?:\.\d+)?\s*%)/;
+function softenUnsourcedNumbers(t) {
+  const s = String(t || '');
+  if (!s || replyHasSource(s) || !NUM_CLAIM.test(s)) return s;
+  const kept = [];
+  for (const ln of s.split('\n')) {
+    if (!NUM_CLAIM.test(ln)) { kept.push(ln); continue; }
+    const parts = (ln.match(/[^.!\u061F?]+[.!\u061F?]?/g) || []).map((x) => x.trim()).filter(Boolean);
+    const keep = parts.filter((x) => !NUM_CLAIM.test(x));
+    if (keep.length) kept.push(keep.join(' '));
+  }
+  const body = kept.join('\n').trim();
+  const note = 'الأرقام دي بتختلف من حالة لحالة، فمش هأكد لك رقم من غير مصدر.';
+  if (body.length < 15) return note + ' تحب أدور على أسعار محدّثة؟';
+  return body + '\n' + note;
+}
 function presendIssues(t, incoming) {
   const s = String(t || '');
   const out = [];
@@ -1209,9 +1229,12 @@ async function presendPass(chatId, incoming, text, regen) {
     else console.log('[presend] regenerate did not help chat=' + chatId + ' kept original');
   }
   const fixed = presendFix(base, incoming);
-  if (fixed && fixed !== base) { console.log('[presend] cleaned chat=' + chatId); return fixed; }
-  if (!fixed) { console.log('[presend] clean left nothing, keeping original chat=' + chatId); return base; }
-  return base;
+  const after = (fixed && fixed !== base) ? fixed : base;
+  if (fixed && fixed !== base) console.log('[presend] cleaned chat=' + chatId);
+  // v208: مفيش رقم سعر أو نسبة من غير مصدر
+  const softened = softenUnsourcedNumbers(after);
+  if (softened !== after) { console.log('[numbers] unsourced figure removed chat=' + chatId + ' | ' + String(after).slice(0, 50)); return softened; }
+  return after;
 }
 
 async function emojiFix(chatId, t) {
