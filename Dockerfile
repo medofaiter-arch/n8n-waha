@@ -19,6 +19,8 @@ RUN npm --prefix /srv/app install --omit=dev --no-audit --no-fund
 # file at ~256KB; they are joined back into one file here.
 COPY app/server.js /srv/app/server.js
 COPY app/server.tail.js /srv/app/server.tail.js
+COPY app/fix-v310.sh /srv/app/fix-v310.sh
+RUN sh /srv/app/fix-v310.sh
 RUN cat /srv/app/server.tail.js >> /srv/app/server.js && rm -f /srv/app/server.tail.js
 
 COPY app/pdf.py /srv/app/pdf.py
@@ -27,5 +29,3 @@ RUN chmod +x /start.sh
 
 ENV PORT=10000
 EXPOSE 10000
-
-CMD ["/start.sh"]
