@@ -6975,3 +6975,23 @@ onChatReply = async function (chatId, q, group, extraCtx) {
   return v280ReplyBase(chatId, q, group, extraCtx);
 };
 console.log('[v280] weather + followup + clock fixes armed');
+// ===== v281: الساعة/التاريخ قبل البحث + شيل الاسم الغلط جنب الناتج =====
+console.log('[app] build: v281-clock');
+const v281Build = 'v281-clock';
+const v281SearchBase = needsWebSearch;
+needsWebSearch = function (t) {
+  const n = norm(String(t || ''));
+  const newsish = /(اخبار|خبر|احداث|نتائج|اسعار|سعر|مباراه|مباريات|بورصه|دولار|يورو|ذهب)/.test(n);
+  const localQ = /(كام الساعه|الساعه كام|الوقت كام|كام الوقت|كام يوم|كام شهر|كام سنه|كام اسبوع|التاريخ كام|النهارده كام|بكره كام|تاريخ النهارده)/.test(n);
+  if (localQ && !newsish) { console.log('[v281] local time/date question, no web search'); return false; }
+  return v281SearchBase(t);
+};
+const v281SendBase = send;
+const V281_LABEL = /(الناتج|الحاصل|المجموع|النتيجة|المحصلة|المؤلف|الكاتب|الحل)\s+انت\s+/g;
+send = async function (chatId, text, opts) {
+  let t = String(text || '');
+  const t2 = t.replace(V281_LABEL, '$1 ');
+  if (t2 !== t) console.log('[v281] dropped stray name after result label');
+  return v281SendBase(chatId, t2, opts);
+};
+console.log('[v281] clock-before-search + label cleanup armed');
