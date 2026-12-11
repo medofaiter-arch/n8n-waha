@@ -2907,7 +2907,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end(panelHtml(st, nums, logs));
     }
-    if (url.pathname === '/admin/report') {
+    if (url.pathname === '/admin/deepreport') {
       const topic = String(url.searchParams.get('topic') || '').trim();
       if (!topic) { res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('topic required'); return; }
       const dry = url.searchParams.get('dry') !== '0';
