@@ -195,7 +195,7 @@ async function loadOwnIds() {
   }
 }
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
-const BUILD = 'v220-merge';
+const BUILD = 'v221-budget';
 // حقن أعطال صناعي للاختبار بس (من /admin/gate، محمي بالتوكن، نافذة 20 ثانية)
 const INJECT = { model: 0, finalize: 0, compose: 0 };
 // رد صادق قصير بدل الصمت لو الموديل وقع أو الكوتة خلصت
@@ -1173,6 +1173,15 @@ function softenUnsourcedNumbers(t, opts) {
   const letters = body.replace(/[^\u0621-\u064A]/g, '').length;
   // v218: بنشيل الأرقام الغريبة وبنسيب الكلام — ممنوع نستبدل رد حقيقي برفض
   if (letters >= 8) return unmaskUrls(body, _mk.urls);
+  // v221: لو شيل الجمل كلها ماسابش كلام، بنشيل الرقم الغريب لوحده وبنسيب النص والنصيحة
+  try {
+    const claimG = new RegExp(CLAIM_RE.source, 'g');
+    const bare = raw.split('\n').map((ln) => (claimIn(ln) ? ln.replace(claimG, '').replace(/\s{2,}/g, ' ').trim() : ln)).join('\n').trim();
+    if (bare.replace(/[^\u0621-\u064A]/g, '').length >= 8) {
+      console.log('[numbers] figures removed, advice kept chat=' + (o.chatId || '') + ' | ' + String(bare).slice(0, 50));
+      return unmaskUrls(bare, _mk.urls);
+    }
+  } catch (e) { console.log('[numbers] bare strip failed: ' + e.message); }
   return unmaskUrls('مش هأكد أرقام من غير مصدر.', _mk.urls);
 }
 function presendIssues(t, incoming) {
@@ -1293,7 +1302,8 @@ async function presendPass(chatId, incoming, text, regen, opts) {
   let dataAsk = false, srcInfo = null;
   try { dataAsk = !!(looksLikeWeatherQ(incoming) || looksLikePrayerQ(incoming) || looksLikeHijriQ(incoming) || looksLikeTodayQ(incoming) || looksLikePriceQuestion(incoming) || looksLikeNewsQ(incoming)); } catch (e) {}
   try { srcInfo = sourcedTurn(chatId); } catch (e) {}
-  const numOpts = { dataAsk: dataAsk, userText: String(incoming || ''), handlerText: (srcInfo && srcInfo.text) || '' };
+  // v221: المصادر اللي رد البحث اتبنى عليها هي مصدر أرقامه — بتتمرر للحارس مع نص الهاندلر
+  const numOpts = { dataAsk: dataAsk, userText: String(incoming || ''), handlerText: ((srcInfo && srcInfo.text) || '') + ' ' + String((opts && opts.srcText) || '') };
   const bad = presendIssues(out, incoming);
   if (!bad.length) return softenUnsourcedNumbers(out, numOpts);
   console.log('[presend] issues chat=' + chatId + ' ' + bad.join(','));
