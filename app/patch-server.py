@@ -137,6 +137,13 @@ rep('''        t = V324_SHORT;''',
     '''        t = (q && typeof V335_GREET !== 'undefined' && V335_GREET.test(norm(q))) ? V335_GREET_REPLY : V324_SHORT;''',
     'v324: greeting reply instead of canned line')
 
+
+# ١١) عدّاد الاستهلاك: احسب كل رد فعلي من مسار الشات
+rep('''  const out = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map((p) => p.text).filter(Boolean).join(' ').trim();''',
+    '''  const out = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map((p) => p.text).filter(Boolean).join(' ').trim();
+  try { await v342Bump('gemini'); } catch (e) {}''',
+    'usage: count chat-path model calls')
+
 # ٦) endpoint تشخيص الموديلات
 PROBE = """
 // ===== probe: /admin/model-probe =====
