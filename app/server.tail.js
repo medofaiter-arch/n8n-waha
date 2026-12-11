@@ -7041,3 +7041,16 @@ onChatReply = async function (chatId, q, group, extraCtx) {
   return 'معلش، مقدرتش أجاوب على ده دلوقتي. جرّب تسألني تاني بعد شوية.';
 };
 console.log('[v282] no-silence + math-first + date fixes armed');
+// ===== v283: النقطتين آخر الرد = تقطيع، مش نهاية =====
+console.log('[app] build: v283-colon');
+const v283Build = 'v283-colon';
+const v283EndsOkBase = v273EndsOk;
+v273EndsOk = function (t) {
+  const s = String(t || '').trim();
+  if (!s) return true;
+  if (/[:;]\s*$/.test(s)) return false;
+  const stripped = s.replace(/[\s\u200D\uFE0F\u{1F000}-\u{1FAFF}\u2600-\u27BF\u2B00-\u2BFF!؟?….,،)"'»]+$/gu, '');
+  if (stripped !== s && stripped.length >= 12) return true;
+  return v283EndsOkBase(t);
+};
+console.log('[v283] trailing colon counts as truncation again');
