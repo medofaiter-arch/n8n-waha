@@ -548,8 +548,9 @@ const SEARCH_ASK = 'السؤال ده محتاج بحث على النت. تحب 
 async function savePendingSearch(chatId, q) {
   await pool.query("insert into pending_search (chat_id, question, created_at) values ($1,$2,now()) on conflict (chat_id) do update set question=excluded.question, created_at=now()", [chatId, String(q).slice(0, 500)]);
 }
-async function getPendingSearch(chatId) {
-  const r = await pool.query("select question, created_at from pending_search where chat_id=$1 and created_at > now() - interval '6 hours'", [chatId]);
+async function getPendingSearch(chatId, minutes) {
+  const mins = Number(minutes) > 0 ? Number(minutes) : 30;
+  const r = await pool.query("select question, created_at from pending_search where chat_id=$1 and created_at > now() - ($2::int * interval '1 minute')", [chatId, mins]);
   return r.rows[0] || null;
 }
 async function clearPendingSearch(chatId) { await pool.query('delete from pending_search where chat_id=$1', [chatId]); }
@@ -569,7 +570,9 @@ async function searchTurn(chatId, text, opts) {
   const ps = await getPendingSearch(chatId);
   if (!ps) return { state: 'none', body: null };
   const n = norm(text);
-  if (o.forceYes || SEARCH_YES.includes(n)) {
+  const yw = n.split(' ').filter(Boolean);
+  const yesish = SEARCH_YES.includes(n) || (yw.length > 1 && yw.length <= 3 && yw.every((w) => SEARCH_YES.includes(w) || YES_WORDS.includes(w)));
+  if (o.forceYes || yesish) {
     await clearPendingSearch(chatId);
     console.log('[search] approval from ' + chatId + ' -> searching: ' + String(ps.question).slice(0, 60));
     const body = await composeDraft(ps.question, true, chatId, { notify: !!o.notify, approved: true, nolive: !!o.nolive });
@@ -1085,6 +1088,24 @@ function ctxSet(chatId, q) {
   const mk = t.match(/(مصر|السعودية|الامارات|الإمارات|امريكا|أمريكا|الكويت|قطر|الاردن|الأردن|دبي)/);
   CHAT_CTX.set(String(chatId), { subject: t, model: m ? m[0] : '', market: mk ? mk[1] : '', at: Date.now() });
 }
+// v210: متابعة قصيرة = سطر أو اتنين بيرجعوا على اللي قبله
+const FOLLOW_HEAD = /^(?:طب|طيب|و|وكمان|وبعدين|وبعده|وبعدها|بعده|بعدها|بكره|امتي|ازاي|ليه|كام|بكام|فين|قصدي|لأ|لا|ايوه|تمام|ماشي|يلا|بعدين)(?=\s|$)/;
+function isBareFollowUp(t) {
+  const raw = String(t || '').trim();
+  const s = norm(raw).replace(/\s+/g, ' ').trim();
+  if (!s) return false;
+  const w = s.split(' ').filter(Boolean);
+  if (w.length > 5) return false;
+  if (FOLLOW_HEAD.test(s)) return true;
+  return /^[وف]\s/.test(raw) && w.length <= 4;
+}
+function followMerge(prev, q) {
+  const a = String(prev || '').trim();
+  const b = String(q || '').trim().replace(/^(?:(?:طب|طيب|و)\s*)+/, ' ').replace(/\s+/g, ' ').trim();
+  if (!a) return b;
+  if (!b) return a;
+  return (a + ' ' + b).replace(/\s+/g, ' ').trim();
+}
 const VAGUE_RE = /^(?:ابحث|ابحثلي|ابحث لي|دور|دورلي|دور لي|هات|هاتلي|جيب|جيبلي|بكام|بكم|كام|سعر|اسعار|عايز اعرف|قولي|قول|شوف|كمل|وبعدين|يعني|ايه ده|ايه دا|ايه)$/;
 function isVagueAsk(t) {
   const n = norm(String(t || '')).replace(/[^\u0600-\u06FFa-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -1535,6 +1556,17 @@ async function ownerAnswer(chatId, text) {
   }
   let q = t;
   try { const prev = ctxGet(chatId); if (prev && prev.subject && isClarification(q)) { q = applyClarification(prev.subject, q); console.log('[answer] clarification merged chat=' + chatId); } } catch (e) { console.log('[answer] ctx failed: ' + e.message); }
+  try { noteUserQ(chatId, t); } catch (e) {}
+  // v210: متابعة قصيرة بتترجع لآخر رد فعلًا — مش لموضوع أقدم
+  let followCtx = '';
+  try {
+    const lt = lastTurn(chatId);
+    if (lt && isBareFollowUp(q)) {
+      if (lt.kind === 'live' && lt.lq) { q = followMerge(lt.lq, q); console.log('[follow] merged with last live question chat=' + chatId + ' | ' + String(q).slice(0, 60)); }
+      followCtx = '\n\nآخر تبادل في الشات ده: سؤاله كان «' + String(lt.q || '').slice(0, 200) + '» وردّك عليه كان «' + String(lt.a || '').slice(0, 400) + '». رسالته الجديدة متابعة قصيرة على الرد ده، مش على موضوع أقدم. جاوب على نفس الموضوع اللي في ردّك الأخير. ولو مش باين هو بيسأل عن إيه بالظبط، اسأله سؤال قصير واحد بس من غير ما تخمّن موضوع تاني.';
+      console.log('[follow] context attached chat=' + chatId + ' kind=' + (lt.kind || 'model'));
+    }
+  } catch (e) { console.log('[follow] failed: ' + e.message); }
   // طلب كتابة أو رسالة طويلة فيها سؤال مدفون: مش سؤال بيانات حيّة، ومش هنختصر على أول كلمة
   const nQ = norm(q);
   const writingAsk = /(اكتب|اكتبلي|اكتب لي|صيغ|صياغه|حرر|حررلي|اعمل لي|اعمللي|جهز لي|جهزلي|الف لي)/.test(nQ);
@@ -1549,7 +1581,7 @@ async function ownerAnswer(chatId, text) {
       else if (looksLikePrayerQ(q)) live = await prayerReply(q, chatId);
       else if (looksLikeHijriQ(q)) live = await hijriReply(q, chatId);
       else if (looksLikeWeatherQ(q)) live = await weatherReply(q, chatId);
-      if (live) { console.log('[answer] live-data answered chat=' + chatId); return String(live).slice(0, 2600); }
+      if (live) { try { noteLive(chatId, q); } catch (e) {} console.log('[answer] live-data answered chat=' + chatId); return String(live).slice(0, 2600); }
     }
   } catch (e) { console.log('[answer] live-data failed: ' + e.message); }
   // سعر/صرف/ذهب/عملة رقمية: نفس واجهة الأسعار اللحظية اللي المسار القديم بيستخدمها، قبل أي بحث
@@ -1562,15 +1594,15 @@ async function ownerAnswer(chatId, text) {
         return 'الأسعار اللي عندي لحظية، يعني سعر دلوقتي بس. مش عندي سعر امبارح من نفس المصدر، ومش هخمّن رقم. لو تحب أقولك سعر النهارده قولي.';
       }
       const mmAns = await multiMarketPrice(q, chatId);
-      if (mmAns) { console.log('[answer] multi-market price answered chat=' + chatId); return String(mmAns).slice(0, 2600); }
+      if (mmAns) { try { noteLive(chatId, q); } catch (e) {} console.log('[answer] multi-market price answered chat=' + chatId); return String(mmAns).slice(0, 2600); }
       const lpAns = await livePrice(q, chatId);
-      if (lpAns) { console.log('[answer] live price answered chat=' + chatId); return String(lpAns).slice(0, 2600); }
+      if (lpAns) { try { noteLive(chatId, q); } catch (e) {} console.log('[answer] live price answered chat=' + chatId); return String(lpAns).slice(0, 2600); }
       console.log('[answer] live price unavailable -> search chat=' + chatId);
     }
   } catch (e) { console.log('[answer] live price failed: ' + e.message); }
   let ans = '';
   try { if (needsWebSearch(q)) ans = await onChatSearchAnswer(chatId, q); } catch (e) { console.log('[answer] search failed: ' + e.message); }
-  if (!ans) { try { ans = await onChatReply(chatId, q, false); } catch (e) { console.log('[answer] reply failed: ' + e.message); } }
+  if (!ans) { try { ans = await onChatReply(chatId, q, false, followCtx); } catch (e) { console.log('[answer] reply failed: ' + e.message); } }
   if (ans) { try { ans = await presendPass(chatId, q, ans, async () => ans); } catch (e) { console.log('[answer] presend failed, keeping original: ' + e.message); } }
   if (!ans) { console.log('[answer] empty, fallback chat=' + chatId); return EMPTY_FALLBACK; }
   try { ctxSet(chatId, q); } catch (e) {}
@@ -1612,6 +1644,8 @@ async function handleMessage(p) {
   const chatId = p.from, textRaw = (p.body || '').trim(), waId = p.id, fromMe = p.fromMe === true, source = p.source;
   const text = stripCallWord(textRaw);
   if (!chatId || !waId) return;
+  // v210: بنسجّل الوارد في audit_log قبل أي معالجة — عشان أي رسالة ماتردّ عليها (التطبيق وقف) تتلقط أول ما يرجع
+  if (!fromMe && text && !String(chatId).endsWith('@g.us')) await audit(chatId, String(text).slice(0, 3000), 'inbound', 'inbound received').catch(() => {});
   if (!fromMe && blockedChat(chatId)) { console.log('[blocked] inbound from blocklisted number ignored: ' + chatId); return; }
   if (!(await seen(waId))) return;
   if (chatId.endsWith('@g.us')) { await handleGroupMessage(p, chatId, text, fromMe).catch((e) => console.error('[group]', e.message)); return; }
@@ -3045,6 +3079,33 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+// v210: أي رسالة دخلت قبل ما الخدمة تقع ومحدش ردّ عليها، بنرد عليها مرة واحدة لما ترجع
+let BOOT_SWEEP_DONE = false;
+async function bootSweep() {
+  if (BOOT_SWEEP_DONE) return;
+  BOOT_SWEEP_DONE = true;
+  try {
+    const r = await pool.query("select a.id, a.chat_id, a.text from audit_log a where a.kind='inbound' and a.created_at > now() - interval '30 minutes' and a.created_at < now() - interval '90 seconds' and not exists (select 1 from audit_log b where b.chat_id=a.chat_id and b.id > a.id and b.kind in ('sent','sim','blocked','failed','boot_sweep')) order by a.id asc limit 5");
+    const rows = r.rows || [];
+    if (!rows.length) { console.log('[boot] sweep: nothing unanswered'); return; }
+    console.log('[boot] sweep: ' + rows.length + ' unanswered inbound -> answering once');
+    for (const row of rows) {
+      const chat = String(row.chat_id);
+      await audit(chat, String(row.text).slice(0, 120), 'boot_sweep', 'answering a message that arrived before the restart').catch(() => {});
+      try {
+        const own = OWN_IDS.has(chat);
+        if (!own && !(await isChatOn(chat))) { console.log('[boot] sweep skip (switch off) chat=' + chat); continue; }
+        await handleMessage({ from: chat, id: 'sweep-' + row.id + '-' + Date.now(), type: 'chat', body: String(row.text), fromMe: false, source: 'sweep', timestamp: Math.floor(Date.now() / 1000) });
+        const after = await pool.query("select 1 from audit_log where chat_id=$1 and id>$2 and kind in ('sent','sim') limit 1", [chat, row.id]);
+        if (!after.rows.length && (own || (await isChatOn(chat)))) {
+          await sendInChat(chat, 'معلش، رسالتك دي وصلت وقت ما كنت واقف. ابعتلي تاني لو لسه محتاجها.').catch(() => {});
+          console.log('[boot] sweep: short line sent chat=' + chat);
+        } else { console.log('[boot] sweep: answered chat=' + chat); }
+      } catch (e) { console.log('[boot] sweep reply failed chat=' + chat + ': ' + e.message); }
+    }
+  } catch (e) { console.log('[boot] sweep failed: ' + e.message); }
+}
+
 init()
   .then(() => server.listen(PORT, '0.0.0.0', () => {
     refreshExtraBlock().catch(() => {});
@@ -3073,6 +3134,7 @@ init()
       }
     }, 10 * 60 * 1000);
     console.log('[app] build: ' + BUILD);
+    setTimeout(() => { bootSweep(); }, 4000);
     getSetting('own_lid', '').then((v) => { if (v && !OWN_IDS.has(v)) { OWN_IDS.add(v); console.log('[app] own id restored from db: ' + v); } }).catch(() => {});
     loadOwnIds().then(() => refreshGroups()).catch(() => {});
     setInterval(() => { refreshGroups().catch(() => {}); }, 60 * 60 * 1000).unref();
