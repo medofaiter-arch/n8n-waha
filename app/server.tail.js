@@ -3734,7 +3734,7 @@ async function writeReport(topic, sub, sources) {
   const lines = sources.map((s, i) => '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 120) + ' — ' + s.url + '\n' + String(s.text || '').slice(0, 1400)).join('\n\n');
   const sys = [
     'إنت باحث مصري بيكتب تقرير عربي منظم من المصادر اللي تحت بس.',
-    'ممنوع أي رقم مش موجود في المصادر. كل رقم جنبه رقم مصدره بالشكل [3].',
+    'ممنوع أي رقم مش موجود في المصادر. كل رقم جنبه رقم مصدره بالشكل [3]. ممنوع تستشهد بويكيبيديا.',
     'لو حاجة مش متأكد منها، اكتب إنها تقدير وسيبها من غير رقم أو شيلها.',
     'ممنوع تكتب «المصدر» جوه النص، وممنوع جداول ماركداون، وممنوع **.',
     'رد بـ JSON بس بالشكل: {"title":"...","summary":["جملة","جملة"],"sections":[{"h":"عنوان","p":["فقرة","فقرة"],"b":["نقطة","نقطة"]}],"sources_used":[1,2,3]}',
@@ -3798,8 +3798,9 @@ async function researchReport(topic, cid, opts) {
   catch (e) { console.log('[research] ack failed: ' + e.message); try { await new Promise((r) => setTimeout(r, 1500)); await send(cid, 'تمام، بجهز التقرير — هستغرق شوية والملف هيوصلك هنا.', { fast: true }); } catch (e2) { console.log('[research] ack retry failed: ' + e2.message); } }
   const plan = await researchQueries(topic);
   console.log('[research] topic «' + topic.slice(0, 60) + '» queries=' + plan.queries.length);
-  const sources = await gatherMany(plan.queries);
-  console.log('[research] unique sources=' + sources.length);
+  let sources = await gatherDeep(topic);
+  sources = await fetchPages(sources);
+  console.log('[research] usable sources=' + sources.length);
   if (sources.length < 4) return 'مش لاقي مصادر كفاية للموضوع ده دلوقتي. جرّب تصيغه أوسع شوية وأنا أعيد.';
   const top = sources.slice(0, 40);
   let doc = await writeReport(topic, plan.sub, top);
@@ -3845,7 +3846,12 @@ async function researchReport(topic, cid, opts) {
   }
   const dupRatio = totalSent ? 1 - (uniqSent.size / totalSent) : 0;
   console.log('[research] gate words=' + words + ' sources=' + top.length + ' dup=' + Math.round(dupRatio * 100) + '%');
-  if (words < 700 || top.length < 10 || dupRatio > 0.15) {
+  const hostCounts = new Map();
+  for (const s of top) { const h = hostOfUrl(s.url); hostCounts.set(h, (hostCounts.get(h) || 0) + 1); }
+  const biggest = Math.max(0, ...hostCounts.values());
+  const share = top.length ? biggest / top.length : 1;
+  console.log('[research] hosts=' + hostCounts.size + ' biggest share=' + Math.round(share * 100) + '%');
+  if (words < 700 || top.length < 10 || dupRatio > 0.15 || share > 0.34) {
     console.log('[research] gate failed, nothing sent');
     return 'جمعت ' + top.length + ' مصدر وكتبت ' + words + ' كلمة، وده مش كفاية لتقرير محترم، فمش هبعت ملف ناقص. هجرب تاني بعد شوية.';
   }
@@ -4042,4 +4048,74 @@ function pdfTokensEngine() {
     doc.end();
     return done;
   };
+}
+
+// ===== v236: بحث على مواقع محددة + فتح الصفحات + ترتيب بالمصداقية =====
+const RESEARCH_TARGETS = [
+  { tier: 5, domains: ['cbe.org.eg', 'capmas.gov.eg', 'gov.eg', 'mof.gov.eg'] },
+  { tier: 4, domains: ['imf.org', 'worldbank.org', 'oecd.org', 'bis.org', 'unctad.org'] },
+  { tier: 3, domains: ['reuters.com', 'ft.com', 'bloomberg.com', 'enterprise.press', 'ahramonline.com', 'dailynewsegypt.com', 'zawya.com', 'asharqbusiness.com'] },
+];
+const isWikiUrl = (u) => /wikipedia\.org/i.test(String(u || ''));
+function hostOfUrl(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return String(u || ''); } }
+
+async function gatherDeep(topic) {
+  const y = new Date().getFullYear();
+  const jobs = [];
+  for (const g of RESEARCH_TARGETS) {
+    jobs.push({ q: topic + ' ' + y, d: g.domains, tier: g.tier });
+    jobs.push({ q: topic + ' تقرير أرقام إحصاء', d: g.domains, tier: g.tier });
+    jobs.push({ q: topic + ' report statistics analysis', d: g.domains, tier: g.tier });
+  }
+  jobs.push({ q: topic + ' ' + y, d: null, tier: 2 });
+  jobs.push({ q: topic + ' ' + (y - 1), d: null, tier: 2 });
+  jobs.push({ q: topic + ' Egypt economy analysis', d: null, tier: 2 });
+  const all = [];
+  for (let i = 0; i < jobs.length; i += 3) {
+    const batch = jobs.slice(i, i + 3);
+    const res = await Promise.all(batch.map((x) => tavilySearch(x.q, 6, x.d).catch((e) => { console.log('[research] search failed: ' + e.message); return []; })));
+    for (let k = 0; k < res.length; k++) for (const s of (res[k] || [])) all.push(Object.assign({}, s, { tier: batch[k].tier }));
+    console.log('[research] wave ' + Math.min(i + 3, jobs.length) + '/' + jobs.length + ' raw=' + all.length);
+  }
+  const seen = new Set();
+  const list = [];
+  for (const s of all) {
+    const u = String(s.url || '').split('#')[0];
+    if (!u || seen.has(u) || isWikiUrl(u)) continue;
+    seen.add(u);
+    list.push(Object.assign({}, s, { url: u }));
+  }
+  list.sort((a, b) => (b.tier - a.tier) || (String(b.text || '').length - String(a.text || '').length));
+  const cap = Math.max(3, Math.ceil(list.length / 3));
+  const perHost = new Map();
+  const out = [];
+  for (const s of list) {
+    const h = hostOfUrl(s.url);
+    const n = perHost.get(h) || 0;
+    if (n >= cap) continue;
+    perHost.set(h, n + 1);
+    out.push(s);
+    if (out.length >= 26) break;
+  }
+  console.log('[research] candidates=' + out.length + ' hosts=' + perHost.size + ' cap=' + cap);
+  return out;
+}
+
+async function fetchPages(list) {
+  const out = [];
+  for (let i = 0; i < list.length; i += 4) {
+    const batch = list.slice(i, i + 4);
+    const res = await Promise.all(batch.map(async (s) => {
+      if (String(s.text || '').length > 1800) return s;
+      const html = await fetchHtml(s.url, 9000).catch(() => null);
+      if (!html) return null;
+      let txt = '';
+      try { txt = htmlToText(html); } catch (e) { txt = ''; }
+      if (!txt || txt.length < 250) return null;
+      return Object.assign({}, s, { text: String(txt).slice(0, 7000), fetched: true });
+    }));
+    for (const r of res) if (r) out.push(r);
+    console.log('[research] fetched ' + out.length + '/' + list.length);
+  }
+  return out;
 }
