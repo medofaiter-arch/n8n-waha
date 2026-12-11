@@ -950,6 +950,10 @@ async function onChatSearchAnswer(chatId, q) {
     ans = String(ans || '').trim();
   }
   if (!ans) {
+    try { ans = await askGroq('السؤال: ' + q + '\n\nالمصادر:\n' + ctx, prompt); if (ans) console.log('[onchat-search] answered by groq'); } catch (e) { console.log('[onchat-search] groq failed: ' + e.message); }
+    ans = String(ans || '').trim();
+  }
+  if (!ans) {
     ans = 'مش لاقي إجابة واضحة في المصادر دلوقتي، دي أقرب مصادر لقيتها.';
     console.log('[onchat-search] model empty after one retry, sources only');
   }
@@ -2160,6 +2164,14 @@ const server = http.createServer(async (req, res) => {
         return res.end(JSON.stringify({ q: q, incoming: inc, issues: presendIssues(q), fixed: presendFix(q), passed: passed }));
       }
       return res.end(JSON.stringify({ q: q, issues: presendIssues(q), fixed: presendFix(q) }));
+    }
+    if (url.pathname === '/admin/groq') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const doTest = String(url.searchParams.get('test') || '') === '1';
+      let sample = null;
+      if (doTest && GROQ_KEY) { try { sample = await askGroq('قول تمام', 'رد بكلمة واحدة'); } catch (e) { sample = 'ERR ' + e.message; } }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ configured: !!GROQ_KEY, model: GROQ_MODEL, sample: sample }));
     }
     if (url.pathname === '/admin/nudge') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
