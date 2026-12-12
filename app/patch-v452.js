@@ -1345,3 +1345,40 @@ try {
   };
   console.log('[v501] research bypass + honest research failure line armed');
 } catch (e) { console.log('[v501] skip ' + e.message); }
+
+// v502: سؤال مش سعري ميرجعش «مش لاقي سعر» + البحث كله ١٢ ثانية عشان الإجابة توصل في ١٥
+try {
+  var v502Neutral = 'مش لاقي إجابة واضحة للسؤال ده — جرّب تسألني بطريقة تانية وأنا أحاول تاني.';
+  var v502IsPriceQ = function (q) {
+    var s = String(q == null ? '' : q);
+    try { if (looksLikePriceQuestion(s) || priceishQ(s)) return true; } catch (e) {}
+    return /(سعر|بكام|بكم|كام|اسعار|أسعار|price)/.test(s);
+  };
+  var v502H = handleMessage;
+  handleMessage = async function (p) {
+    try { globalThis.v502Q = String((p && (p.body || p.text)) || ''); } catch (e) {}
+    return v502H(p);
+  };
+  var v502F = v364FixReply;
+  v364FixReply = function (text) {
+    var r = v502F(text);
+    var s = String(r == null ? '' : r);
+    if (s.indexOf('مش لاقي سعر في المصادر اللي عندي') >= 0 && !v502IsPriceQ(globalThis.v502Q)) {
+      console.log('[v502] non-price question got the price line -> neutral');
+      return v502Neutral;
+    }
+    return r;
+  };
+  v500Budget = 12000;
+  var v502P = presendPass;
+  presendPass = async function (chatId, incoming, text, regen, opts) {
+    var out = await v502P(chatId, incoming, text, regen, opts);
+    var s = String(out == null ? '' : out);
+    if (s.indexOf('مش لاقي سعر في المصادر اللي عندي') >= 0 && !v502IsPriceQ(incoming)) {
+      console.log('[v502] price line on a non-price turn -> neutral');
+      return v502Neutral;
+    }
+    return out;
+  };
+  console.log('[v502] non-price questions never get the price line, search capped 12s');
+} catch (e) { console.log('[v502] skip ' + e.message); }
