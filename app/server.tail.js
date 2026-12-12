@@ -5320,12 +5320,26 @@ pdfTokensEngine = function () {
       y += size * 1.72;
     };
     const para = (text, size, gap, indent) => {
-      for (const ln of wrap(text, size, indent)) { ensure(size * 1.72); drawLine(ln, size, indent); }
+      const lines = wrap(text, size, indent);
+      const fit = Math.floor((bottom - y) / (size * 1.72));
+      if (lines.length > 1 && fit < 2) { doc.addPage(); y = M; }
+      for (const ln of lines) { ensure(size * 1.72); drawLine(ln, size, indent); }
       y += gap == null ? 4 : gap;
+    };
+    const srcLine = (text) => {
+      const size = 8.5;
+      doc.font('ar').fontSize(size);
+      let buf = '';
+      for (const ch of String(text).trim()) {
+        if (doc.widthOfString(buf + ch) > CW) { ensure(size * 1.72); doc.text(buf, M, y, { lineBreak: false }); y += size * 1.72; buf = ch; }
+        else buf += ch;
+      }
+      if (buf) { ensure(size * 1.72); doc.text(buf, M, y, { lineBreak: false }); y += size * 1.72; }
+      y += 2;
     };
     for (const b of blocks) {
       if (b.type === 'title') { y += 6; ensure(40); para(b.text, 19, 10); }
-      else if (b.type === 'h2') { y += 8; ensure(30); para(b.text, 13.5, 4); }
+      else if (b.type === 'h2') { y += 8; ensure(72); para(b.text, 13.5, 4); }
       else if (b.type === 'p') para(b.text, 11.5, 5);
       else if (b.type === 'li') {
         ensure(11.5 * 1.72);
@@ -5334,7 +5348,8 @@ pdfTokensEngine = function () {
         doc.text('\u2022', M + CW - mw, y, { lineBreak: false });
         para(b.text, 11.5, 2, 12);
       }
-      else if (b.type === 'src') para(b.text, 8.5, 1);
+      else if (b.type === 'src') para(b.text, 9, 1);
+      else if (b.type === 'srcurl') srcLine(b.text);
       else if (b.type === 'space') y += (b.h || 6);
       else if (b.type === 'pagebreak') { doc.addPage(); y = M; }
     }
