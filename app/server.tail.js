@@ -2751,13 +2751,21 @@ const server = http.createServer(async (req, res) => {
       const simChat = String(url.searchParams.get('chat') || sb.chat || 'sim-other@sim');
       const simText = String(url.searchParams.get('text') || sb.text || '');
       if (!simText) { res.writeHead(400); return res.end(JSON.stringify({ error: 'text required' })); }
+      if (url.searchParams.get('reset') === '1') { try { v481Names.delete(simChat); } catch (e) {} }
       const simBase = Number((await pool.query('select coalesce(max(id),0) as m from audit_log')).rows[0].m) || 0;
       let simFinal = '';
       let simErr = '';
-      try { simFinal = await ownerAnswer(simChat, simText); } catch (e) { simErr = String((e && e.message) || e); }
+      let simCaptured = false;
+      try {
+        globalThis.v482Last = null;
+        globalThis.v482Dry = true;
+        await handleMessage({ from: simChat, id: 'sim-' + Date.now(), type: 'chat', body: simText, fromMe: true, source: 'simulate', timestamp: Math.floor(Date.now() / 1000) });
+      } catch (e) { simErr = String((e && e.message) || e); }
+      finally { globalThis.v482Dry = false; }
+      try { const cap = globalThis.v482Last; if (cap && String(cap.chat || '') === simChat) { simFinal = String(cap.text || ''); simCaptured = true; } } catch (e) {}
       const simRows = (await pool.query('select id, kind, reason, text from audit_log where id > $1 order by id', [simBase])).rows;
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify({ chat: simChat, text: simText, final: String(simFinal == null ? '' : simFinal), has_sources: /المصادر/.test(String(simFinal || '')), searched: simRows.some((r) => String(r.kind || '') === 'search_q'), audit: simRows, error: simErr }));
+      return res.end(JSON.stringify({ chat: simChat, text: simText, final: String(simFinal == null ? '' : simFinal), has_sources: /المصادر/.test(String(simFinal || '')), searched: simRows.some((r) => String(r.kind || '') === 'search_q'), audit: simRows, captured: simCaptured, error: simErr }));
     }
     if (url.pathname === '/admin/compose') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
