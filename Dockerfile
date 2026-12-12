@@ -133,3 +133,6 @@ ENV PORT=10000
 EXPOSE 10000
 
 CMD ["/start.sh"]
+
+COPY app/patch-v373.js /srv/app/patch-v373.js
+RUN cat /srv/app/patch-v373.js >> /srv/app/server.js && rm -f /srv/app/patch-v373.js
