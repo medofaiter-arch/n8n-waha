@@ -46,7 +46,7 @@ try {
           const hay = norm(String((s && s.title) || ''));
           return ty.words.some((w) => hay.indexOf(norm(w)) >= 0);
         });
-        if (keep.length) {
+        if (keep.length >= 3) {
           res.sources = keep;
           await audit('search', qq.slice(0, 160), 'search_filter', 'kept ' + keep.length + ' of ' + srcs.length).catch(() => {});
         } else {
@@ -62,7 +62,7 @@ function v364FixReply(text) {
   let t2 = String(text == null ? '' : text);
   try {
     const lines = t2.split('\n');
-    const bad = /بنفسك|اللي هتتأكد|هتتأكد لو|اتأكد إنت|تواصل مع محمد|يفضّل تتأكد|يفضل تتأكد|الأسعار مش موجودة في المصادر/;
+    const bad = /بنفسك|هتأكدلي|انت اللي|أنت اللي|اللي هتتأكد|هتتأكد لو|اتأكد إنت|تواصل مع محمد|يفضّل تتأكد|يفضل تتأكد|الأسعار مش موجودة في المصادر/;
     const kept = lines.filter((ln) => !bad.test(ln));
     if (kept.length !== lines.length) {
       t2 = kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
