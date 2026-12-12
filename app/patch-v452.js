@@ -545,3 +545,19 @@ try {
   };
   console.log('[v482] dryRun send capture armed');
 } catch (e) { console.log('[v482] skip ' + e.message); }
+
+// v483: typingOn كان بيرجع undefined دايمًا فـtyping-test كان بيقول transport_failed وهو شغال
+try {
+  typingOn = async function (chatId) {
+    var c = String(chatId || '');
+    try {
+      var g = (typeof outboundAllowed === 'function') ? await outboundAllowed(c, 'typing') : { ok: true };
+      if (g && g.ok === false) { console.log('[v483] typing gate_denied ' + String(g.reason || '')); return false; }
+      var r = await fetch(WAHA + '/api/' + SESSION + '/startTyping', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY }, body: JSON.stringify({ session: SESSION, chatId: c }) });
+      var okk = !!(r && r.ok);
+      console.log('[v483] typing ' + (okk ? 'ok' : 'status ' + String(r && r.status)));
+      return okk;
+    } catch (e) { console.log('[v483] typing failed: ' + String((e && e.message) || e)); return false; }
+  };
+  console.log('[v483] typingOn returns a real result');
+} catch (e) { console.log('[v483] skip ' + e.message); }
