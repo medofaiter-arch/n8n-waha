@@ -290,16 +290,8 @@ ROUTES = """
       return res.end(JSON.stringify(out));
     }
 """
-try:
-    assert src.count('''      const rows = (await pool.query('select id, created_at, chat_id, kind, reason, text, build from audit_log order by id desc limit 150')).rows;\n      const total = (await pool.query('select count(*)::int as n from audit_log')).rows[0].n;\n      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });\n      return res.end(JSON.stringify({ total, count: rows.length, rows }));\n    }''') == 1
-except AssertionError:
-    raise SystemExit('[ps] admin routes anchor not found exactly once')
-src = src.replace('''      const rows = (await pool.query('select id, created_at, chat_id, kind, reason, text, build from audit_log order by id desc limit 150')).rows;
-      const total = (await pool.query('select count(*)::int as n from audit_log')).rows[0].n;
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify({ total, count: rows.length, rows }));
-    }''', ROUTES)
-edits.append('admin summaries + service-state routes')
+# [v443] البلوك ده بقى موجود في server.js نفسه بعد فلتر audit، فمش بنستبدله تاني
+edits.append('admin routes already present (skip)')
 edits.append('probe endpoint appended')
 
 io.open(F, 'w', encoding='utf-8').write(src)
