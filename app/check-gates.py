@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-# v460: حارس وقت البناء
+# v470: حارس وقت البناء
 # 1) أي endpoint إرسال جديد لازم يتسجل
 # 2) أي هاندلر /admin بينادي دالة إرسال لازم يكون مقفول أو بيعدي على بوابة أو بيبعت لشات محمد نفسه
-# 3) بوابة الرد الفاضي لازم تكون موجودة
-# 4) ممنوع أي شات بالحرف في OWN_IDS
+# 3) بوابة الرد الفاضي + سلسلة الإعادة موجودة
+# 4) تتبع search_ok + حارس بلوك المصادر من غير بحث موجودين
+# 5) ممنوع أي شات بالحرف في OWN_IDS
 import io, re, sys
 
 F = '/srv/app/server.js'
@@ -22,7 +23,6 @@ found = sorted(set(m.group(0).split('/')[-1] for m in pat.finditer(src)))
 bad = [f for f in found if f not in ALLOWED_ENDPOINTS]
 if bad:
     print('[gates] FAIL: مسار إرسال مش مسجل: ' + ', '.join(bad))
-    print('[gates] سجّله في ALLOWED_ENDPOINTS وتأكد إنه بيعدي على outboundAllowed')
     sys.exit(1)
 
 marks = [(m.start(), m.group(1)) for m in re.finditer(r"url\.pathname === '/admin/([a-z0-9\-/]+)'", src)]
@@ -34,7 +34,6 @@ for i, (pos, name) in enumerate(marks):
         ungated.append(name)
 if ungated:
     print('[gates] FAIL: هاندلر أدمن بيبعت من غير بوابة: ' + ', '.join(sorted(set(ungated))))
-    print('[gates] يا إما تقفله (endpoint_closed)، يا إما تقصره على شات محمد (OWN_IDS/selfChatId)، يا إما تعدّيه على outboundAllowed')
     sys.exit(1)
 
 if src.count('outboundAllowed') < 2:
@@ -45,10 +44,26 @@ if '[v460] empty_reply blocked' not in src:
     print('[gates] FAIL: بوابة الرد الفاضي مش موجودة — أي رد فاضي لازم يترفض قبل الإرسال ويسجل empty_reply')
     sys.exit(1)
 
+if '[v464] empty reply chain armed' not in src:
+    print('[gates] FAIL: سلسلة الرد الفاضي (إعادة توليد ثم بديل مسجل) مش موجودة')
+    sys.exit(1)
+
+if '[v466] search_ok tracked per turn' not in src:
+    print('[gates] FAIL: تتبع search_ok مش موجود — بلوك المصادر لازم يرتبط ببحث فعلي في نفس الدورة')
+    sys.exit(1)
+
+if 'src_block_dropped' not in src:
+    print('[gates] FAIL: حارس بلوك المصادر (منع المصادر من غير بحث) مش موجود')
+    sys.exit(1)
+
+if '[v469] reply watchdog armed' not in src:
+    print('[gates] FAIL: حارس التعليق مش موجود — أي تعليق في التوليد لازم يطلّع بديل مسجل')
+    sys.exit(1)
+
 literal_adds = re.findall(r"OWN_IDS\.add\(\s*['\"]", src)
 if literal_adds:
     print('[gates] FAIL: فيه شات متضاف لـOWN_IDS بالحرف — مسموح بس OWN و OWN_LID')
     sys.exit(1)
 adds = len(re.findall(r"OWN_IDS\.add\(", src))
 
-print('[gates] ok — %d endpoint، %d هاندلر أدمن، %d إضافة OWN_IDS، بوابة الرد الفاضي موجودة' % (len(found), len(marks), adds))
+print('[gates] ok — %d endpoint، %d هاندلر أدمن، %d إضافة OWN_IDS، كل حراس الرد موجودة' % (len(found), len(marks), adds))
