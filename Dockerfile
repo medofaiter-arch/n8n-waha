@@ -4,11 +4,11 @@ USER root
 
 # أدوات توليد PDF العربي: python3 + reportlab + تشكيل الحروف + خطوط عربية
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      python3 python3-pip fonts-noto-core fonts-dejavu-core ca-certificates tesseract-ocr tesseract-ocr-ara tesseract-ocr-eng \
-    && rm -rf /var/lib/apt/lists/* \
-    && (pip3 install --break-system-packages --no-cache-dir reportlab arabic-reshaper python-bidi \
-        || pip3 install --no-cache-dir reportlab arabic-reshaper python-bidi) \
-    && python3 -c "import reportlab, arabic_reshaper, bidi; print('[build] pdf libs ok', reportlab.Version)"
+ python3 python3-pip fonts-noto-core fonts-dejavu-core ca-certificates tesseract-ocr tesseract-ocr-ara tesseract-ocr-eng \
+ && rm -rf /var/lib/apt/lists/* \
+ && (pip3 install --break-system-packages --no-cache-dir reportlab arabic-reshaper python-bidi \
+ || pip3 install --no-cache-dir reportlab arabic-reshaper python-bidi) \
+ && python3 -c "import reportlab, arabic_reshaper, bidi; print('[build] pdf libs ok', reportlab.Version)"
 
 # WAHA's own code lives in /app and its entrypoint runs `node dist/main` from there,
 # so the image's WORKDIR stays untouched. Our service goes in /srv/app.
@@ -57,6 +57,7 @@ COPY app/patch-v351.js /srv/app/patch-v351.js
 COPY app/patch-v352.js /srv/app/patch-v352.js
 COPY app/patch-v357.js /srv/app/patch-v357.js
 COPY app/patch-v358.js /srv/app/patch-v358.js
+COPY app/patch-v361.js /srv/app/patch-v361.js
 RUN sh /srv/app/fix-v310.sh
 RUN cat /srv/app/server.tail.js >> /srv/app/server.js && rm -f /srv/app/server.tail.js
 RUN cat /srv/app/patch-v315.js >> /srv/app/server.js && rm -f /srv/app/patch-v315.js
@@ -96,6 +97,7 @@ RUN cat /srv/app/patch-v351.js >> /srv/app/server.js && rm -f /srv/app/patch-v35
 RUN cat /srv/app/patch-v352.js >> /srv/app/server.js && rm -f /srv/app/patch-v352.js
 RUN cat /srv/app/patch-v357.js >> /srv/app/server.js && rm -f /srv/app/patch-v357.js
 RUN cat /srv/app/patch-v358.js >> /srv/app/server.js && rm -f /srv/app/patch-v358.js
+RUN cat /srv/app/patch-v361.js >> /srv/app/server.js && rm -f /srv/app/patch-v361.js
 COPY app/patch-server.py /srv/app/patch-server.py
 RUN python3 /srv/app/patch-server.py
 
