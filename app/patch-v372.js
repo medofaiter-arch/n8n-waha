@@ -48,13 +48,13 @@ async function v372Sweep() {
   try {
     // رسايل قديمة ماتردش عليها: وسم dropped_stale
     try {
-      const st = await pool.query("select a.id, a.chat_id, a.text from audit_log a where a.kind in ('inbound','in') and a.created_at <= now() - interval '10 minutes' and a.created_at > now() - interval '2 hours' and not exists (select 1 from audit_log b where b.chat_id=a.chat_id and b.id > a.id and b.kind in ('sent','sim','blocked','failed','dropped_stale','boot_sweep','sweep_pick','handled_ok')) order by a.id asc limit 20");
+      const st = await pool.query("select a.id, a.chat_id, a.text from audit_log a where a.kind in ('inbound','in') and a.created_at <= now() - interval '10 minutes' and a.created_at > now() - interval '2 hours' and not exists (select 1 from audit_log b where b.chat_id=a.chat_id and b.id > a.id and b.kind in ('sent','sim','blocked','failed','dropped_stale','boot_sweep','sweep_pick','handled_ok','collected','incoming','chat_off','blocked_external','vague_ask')) order by a.id asc limit 20");
       for (const sr of (st.rows || [])) {
         await audit(String(sr.chat_id), String(sr.text || '').slice(0, 120), 'dropped_stale', 'older than 10 min, not answered').catch(() => {});
       }
     } catch (e) { console.log('[v372] stale mark failed: ' + String((e && e.message) || e)); }
 
-    const r = await pool.query("select a.id, a.chat_id, a.text from audit_log a where a.kind in ('inbound','in') and a.created_at > now() - interval '10 minutes' and a.created_at < now() - interval '90 seconds' and not exists (select 1 from audit_log b where b.chat_id=a.chat_id and b.id > a.id and b.kind in ('sent','sim','blocked','failed','dropped_stale','boot_sweep','sweep_pick','handled_ok')) order by a.id asc limit 5");
+    const r = await pool.query("select a.id, a.chat_id, a.text from audit_log a where a.kind in ('inbound','in') and a.created_at > now() - interval '10 minutes' and a.created_at < now() - interval '90 seconds' and not exists (select 1 from audit_log b where b.chat_id=a.chat_id and b.id > a.id and b.kind in ('sent','sim','blocked','failed','dropped_stale','boot_sweep','sweep_pick','handled_ok','collected','incoming','chat_off','blocked_external','vague_ask','no_results','search_error')) order by a.id asc limit 5");
     const rows = r.rows || [];
     if (!rows.length) return;
     console.log('[v372] sweep: ' + rows.length + ' unanswered');
@@ -119,6 +119,13 @@ gatherSources = async function (q, maxN) {
     }
     let list = out;
     try { list = rankSources(out, q).sources; } catch (e) {}
+    // تنقية الحقن هنا: كل المصادر بتعدي من هنا، فكل المسارات بتاخد نص نضيف
+    let inj = 0;
+    list = list.map((s) => { const c = v372CleanSource(s && s.text); inj += c.hits; return Object.assign({}, s, { text: c.text }); });
+    if (inj) {
+      console.log('[v372] injection lines stripped from sources: ' + inj);
+      await audit('search', String(q).slice(0, 120), 'injection_blocked', 'stripped ' + inj + ' injected line(s) at gather').catch(() => {});
+    }
     r.sources = list;
     await audit('search', String(q).slice(0, 150), list.length ? 'search_ok' : 'no_results', 'n=' + list.length + (r.weakTop ? ' weak' : '')).catch(() => {});
   } catch (e) { console.log('[v372] gather guard failed: ' + String((e && e.message) || e)); }
