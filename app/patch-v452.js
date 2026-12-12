@@ -602,3 +602,41 @@ try {
   };
   console.log('[v485] stranger personal gate armed');
 } catch (e) { console.log('[v485] skip ' + e.message); }
+
+// v486: ممنوع نص مصدر خام في الرد — فلتر بعد التوليد
+try {
+  var v486Strip = function (s) {
+    var lines = String(s == null ? '' : s).split('\n');
+    var out = [];
+    var seen = {};
+    var changed = false;
+    for (var i = 0; i < lines.length; i++) {
+      var ln = lines[i];
+      var t = ln.trim();
+      if (!t) { out.push(ln); continue; }
+      var pipes = (t.match(/\|/g) || []).length;
+      var seps = (t.match(/[,،·]/g) || []).length;
+      var hasEnd = /[.!?؟:؛]/.test(t);
+      if (pipes >= 2) { changed = true; continue; }
+      if (seps >= 5 && !hasEnd && t.length < 220) { changed = true; continue; }
+      if (t.length > 300 && !hasEnd) { changed = true; continue; }
+      if (t.length <= 45 && seen[t]) { changed = true; continue; }
+      if (t.length <= 45) seen[t] = 1;
+      out.push(ln);
+    }
+    if (!changed) return { text: String(s == null ? '' : s), changed: false };
+    return { text: out.join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\s+|\s+$/g, ''), changed: true };
+  };
+  var v486P = presendPass;
+  presendPass = async function (chatId, incoming, text, regen, opts) {
+    var r = await v486P(chatId, incoming, text, regen, opts);
+    var s0 = String(r == null ? '' : r);
+    if (!s0) return r;
+    var res = v486Strip(s0);
+    if (!res.changed) return r;
+    console.log('[v486] raw source text stripped chat=' + chatId);
+    try { await audit(String(chatId || ''), res.text.slice(-90), 'raw_source_stripped', 'v486 pasted source text removed'); } catch (e) {}
+    return res.text;
+  };
+  console.log('[v486] raw source text filter armed');
+} catch (e) { console.log('[v486] skip ' + e.message); }
