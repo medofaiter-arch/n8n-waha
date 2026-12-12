@@ -531,3 +531,17 @@ try {
   };
   console.log('[v481] other-party identity + chat-scoped name capture armed');
 } catch (e) { console.log('[v481] skip ' + e.message); }
+
+// v482: وضع المحاكاة — نفس مسار handleMessage بالحرف، بس الإرسال بيتلقط بدل ما يتبعت
+try {
+  var v482Base = send;
+  send = async function (chatId, text, opts) {
+    if (globalThis.v482Dry) {
+      try { globalThis.v482Last = { chat: String(chatId || ''), text: String(text == null ? '' : text), at: Date.now() }; } catch (e) {}
+      console.log('[v482] dryRun: send suppressed chat=' + chatId);
+      return true;
+    }
+    return v482Base(chatId, text, opts);
+  };
+  console.log('[v482] dryRun send capture armed');
+} catch (e) { console.log('[v482] skip ' + e.message); }
