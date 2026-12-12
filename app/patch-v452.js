@@ -1541,3 +1541,67 @@ try {
   };
   console.log('[v508] research runs from the raw ask with an honest fallback');
 } catch (e) { console.log('[v508] skip ' + e.message); }
+
+// v509: مصادر السوشيال تتشال من التقرير + التقرير بيكمّل ويقول «مصادر محدودة» + مفيش سطر ريستارت للمستخدم
+try {
+  var v509Social = /(facebook\.com|fb\.com|youtube\.com|youtu\.be|instagram\.com|tiktok\.com|twitter\.com|x\.com|pinterest\.)/i;
+  var v509Deep = gatherDeep;
+  var v509LastCount = -1;
+  gatherDeep = async function (topic) {
+    var list = await v509Deep(topic);
+    try {
+      var arr = Array.isArray(list) ? list : [];
+      var kept = arr.filter(function (s) { return !v509Social.test(String((s && s.url) || '')); });
+      v509LastCount = kept.length;
+      console.log('[v509] research sources: ' + arr.length + ' -> ' + kept.length + ' after dropping social');
+      if (kept.length) return kept;
+      return arr;
+    } catch (e) { return list; }
+  };
+  var v509RR = researchReport;
+  researchReport = async function (topic, cid, opts) {
+    v509LastCount = -1;
+    var out = await v509RR(topic, cid, opts);
+    var s = String(out == null ? '' : out).trim();
+    if (!s) {
+      if (v509LastCount >= 0 && v509LastCount < 5) {
+        try { await send(cid, 'ملاحظة: المصادر المتاحة للموضوع ده محدودة (' + v509LastCount + ' مصدر بعد استبعاد السوشيال ميديا).', { fast: true }); } catch (e) {}
+      }
+      return '';
+    }
+    console.log('[v509] research returned a line: ' + s.slice(0, 60));
+    try { await send(cid, s.slice(0, 600)); } catch (e) {}
+    return '';
+  };
+  var v509SIC = sendInChat;
+  sendInChat = async function (chatId, text, opts) {
+    var t = String(text == null ? '' : text);
+    if (t.indexOf('وقت ما كنت واقف') >= 0) {
+      console.log('[v509] restart line blocked before it reaches the user');
+      try { await audit(String(chatId || ''), 'restart', 'dropped_restart', 'v509 no user-facing restart line'); } catch (e) {}
+      return true;
+    }
+    return v509SIC(chatId, text, opts);
+  };
+  console.log('[v509] social sources dropped, limited-sources note, restart line never sent');
+} catch (e) { console.log('[v509] skip ' + e.message); }
+
+// v510: رسالة فاضية بتاخد رد قصير بدل صمت
+try {
+  var v510H = handleMessage;
+  handleMessage = async function (p) {
+    try {
+      var c = String((p && (p.from || p.chatId)) || '');
+      var t = String((p && (p.body || p.text)) || '').trim();
+      var hasMedia = !!(p && (p.hasMedia || p.media));
+      if (c && !t && !hasMedia && p && p.fromMe !== true) {
+        console.log('[v510] empty message -> short line chat=' + c);
+        try { await audit(c, 'empty', 'empty_message', 'v510 empty inbound'); } catch (e) {}
+        try { await send(c, 'مبعتش حاجة — اكتب سؤالك وأنا أرد.'); } catch (e) {}
+        return;
+      }
+    } catch (e) {}
+    return v510H(p);
+  };
+  console.log('[v510] empty messages get a short line');
+} catch (e) { console.log('[v510] skip ' + e.message); }
