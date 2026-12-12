@@ -110,3 +110,40 @@ try {
   };
   console.log('[v461] report queue armed (one at a time)');
 } catch (e) { console.log('[v461] skip ' + e.message); }
+
+
+// v462: بلوك المصادر من بحث نفس الرسالة بس — ممنوع يتضاف من بولات قديمة
+try {
+  var v462P = presendPass;
+  presendPass = async function (chatId, incoming, text, regen, opts) {
+    var o = opts || {};
+    var r = await v462P(chatId, incoming, text, regen, o);
+    var s = String(r == null ? '' : r);
+    var hadOwn = String(o.srcText || '').trim().length > 0;
+    if (!hadOwn) {
+      var before = s;
+      s = s.replace(/\n*\s*المصادر اللي دوّرت فيها:\s*[^\n]*\s*$/g, '').replace(/\n*\s*المصادر:\s*[^\n]*\s*$/g, '').trim();
+      if (s !== before) {
+        console.log('[v462] dropped a sources block with no search this turn');
+        try { await audit('src_block', s.slice(-100), 'src_block_dropped', 'v462 no search this turn'); } catch (e) {}
+      }
+    }
+    return s;
+  };
+  console.log('[v462] sources block only from this turn\'s search');
+} catch (e) { console.log('[v462] skip ' + e.message); }
+
+// v463: أسئلة شخصية أو عن ليث نفسه ممنوع تروح لمزوّد بحث خارجي
+try {
+  var v463Base = needsWebSearch;
+  needsWebSearch = function (q) {
+    var t = String(q || '');
+    if (/(أنا مين|انا مين|مين أنا|مين انا|بالنسبة لك|بالنسبالك|رقم موبايل|رقم تليفون|رقم الموبايل|انت مين|إنت مين|انتي مين|إنتي مين|عن نفسك|بتعرفني|تعرفني|علاقتنا|بيني وبينك)/.test(t)) {
+      console.log('[v463] personal question, search skipped');
+      try { audit('search', t.slice(0, 80), 'search_skipped_personal', 'v463 personal'); } catch (e) {}
+      return false;
+    }
+    return v463Base(q);
+  };
+  console.log('[v463] personal questions never hit a search provider');
+} catch (e) { console.log('[v463] skip ' + e.message); }
