@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
-# v453: حارس وقت البناء — أي مسار إرسال جديد لـWAHA، وأي هاندلر أدمن بينادي دالة إرسال
-# من غير بوابة، وأي زيادة في OWN_IDS، بتفشل البناء.
+# v460: حارس وقت البناء
+# 1) أي endpoint إرسال جديد لازم يتسجل
+# 2) أي هاندلر /admin بينادي دالة إرسال لازم يكون مقفول أو بيعدي على بوابة أو بيبعت لشات محمد نفسه
+# 3) بوابة الرد الفاضي لازم تكون موجودة
+# 4) ممنوع أي شات بالحرف في OWN_IDS
 import io, re, sys
 
 F = '/srv/app/server.js'
@@ -11,10 +14,7 @@ ALLOWED_ENDPOINTS = {
     'reaction', 'sendReaction', 'startTyping',
 }
 
-# أي نداء لدالة إرسال، في أي مكان (مش الـURL بس)
 SEND_CALLS = re.compile(r"(sendInChat\(|sendFileBytes\(|sendStickerById\(|voiceNote\(|reactTo\(|typingOn\(|makePdfAndSend\(|await send\(|/api/send|/api/reaction)")
-
-# علامات إن الهاندلر مقفول: بوابة، أو قصر على شات محمد نفسه، أو مقفول خالص
 GATES = re.compile(r"(outboundAllowed|OWN_IDS\.has|fileGate|gate_override|gate_denied|selfChatId\(\)|endpoint_closed)")
 
 pat = re.compile(r"/api/(?:send[A-Za-z]+|reaction|startTyping)\b")
@@ -41,10 +41,14 @@ if src.count('outboundAllowed') < 2:
     print('[gates] FAIL: outboundAllowed مش مستخدمة — البوابة مش متسلحة')
     sys.exit(1)
 
+if '[v460] empty_reply blocked' not in src:
+    print('[gates] FAIL: بوابة الرد الفاضي مش موجودة — أي رد فاضي لازم يترفض قبل الإرسال ويسجل empty_reply')
+    sys.exit(1)
+
 literal_adds = re.findall(r"OWN_IDS\.add\(\s*['\"]", src)
 if literal_adds:
     print('[gates] FAIL: فيه شات متضاف لـOWN_IDS بالحرف — مسموح بس OWN و OWN_LID')
     sys.exit(1)
 adds = len(re.findall(r"OWN_IDS\.add\(", src))
 
-print('[gates] ok — %d endpoint، %d هاندلر أدمن، %d إضافة OWN_IDS' % (len(found), len(marks), adds))
+print('[gates] ok — %d endpoint، %d هاندلر أدمن، %d إضافة OWN_IDS، بوابة الرد الفاضي موجودة' % (len(found), len(marks), adds))
