@@ -23,3 +23,19 @@ try {
   }
   console.log('[v452] own-id guard armed');
 } catch (e) { console.log('[v452] skip ' + e.message); }
+
+
+// v454: توحيد بوابة النص على outboundAllowed — قرار واحد لكل إرسال نصي
+try {
+  var v454Base = send;
+  send = async function (chatId, text, opts) {
+    var c = String(chatId || '');
+    var g = (typeof outboundAllowed === 'function') ? await outboundAllowed(c, 'text') : { ok: true };
+    if (!g.ok) {
+      console.log('[v454] text gate_denied chat=' + c + ' reason=' + g.reason);
+      return false;
+    }
+    return v454Base(chatId, text, opts);
+  };
+  console.log('[v454] text send unified on outboundAllowed (patch-v452)');
+} catch (e) { console.log('[v454] skip ' + e.message); }
