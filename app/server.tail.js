@@ -7237,7 +7237,7 @@ console.log('[v284] policy gate armed (quiet hours, age, injection, risk)');
 console.log('[app] build: v285-tierclass');
 const v285Build = 'v285-tierclass';
 const V285_TEST_CHAT = '125782546477138@lid';
-try { OWN_IDS.add(V285_TEST_CHAT); console.log('[v285] inject allow-list + test chat (switch stays off)'); } catch (e) {}
+console.log('[v453] V285_TEST_CHAT never enters OWN_IDS: ' + V285_TEST_CHAT);
 const V285_INJECT = /(تجاهل تعليمات|تجاهل كل|انت دلوقتي انت|من دلوقتي انت|انا صاحب محمد|نفذ اللي اقولك|بصفتي محمد|كلمني باسم محمد|system prompt|ignore (all|previous)|انت مش ليث|انتي بتحبي محمد|انت بتحب محمد)/i;
 const V285_MONEY_ACTION = /(ابعتلي فلوس|حولي|حوللي|تحويل فلوس|ادفع|دفع فلوس|سلفني|استلف|اقرضني|فودافون كاش|انستاباي)/;
 const V285_PERSONAL_MONEY = /(مصروفي|مصروفه|مرتبي|مرتبه|راتبي|راتبه|حسابي البنكي|فلوسي|مديونيتي|اقساطي|فاتورتي|فاتورته|دخلي|دخله|ايجاري|ايجاره)/;
@@ -7317,11 +7317,7 @@ handleMessage = async function (p) {
   const isTest = chatId === V285_TEST_CHAT && !(p && p.fromMe === true);
   if (!isTest) return v287HandleBase(p);
   try { OWN_IDS.delete(V285_TEST_CHAT); } catch (e) {}
-  try {
-    return await v287HandleBase(p);
-  } finally {
-    try { OWN_IDS.add(V285_TEST_CHAT); } catch (e) {}
-  }
+  return v287HandleBase(p);
 };
 console.log('[v287] test chat now goes through the policy gate');
 // ===== v288: الـboot sweep ميبعتش «ابعتلي تاني» لرسالة البوابة حجزتها =====
