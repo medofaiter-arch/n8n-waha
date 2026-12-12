@@ -2944,7 +2944,8 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (url.pathname === '/admin/lastpdf') {
-      if (!LAST_PDF.buf) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('no pdf yet'); return; }
+      if (!LAST_PDF.buf && !(LAST_PDF.path && require('fs').existsSync(LAST_PDF.path))) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('no pdf yet'); return; }
+      if (!LAST_PDF.buf) { try { LAST_PDF.buf = require('fs').readFileSync(LAST_PDF.path); console.log('[v472] served pdf from disk ' + LAST_PDF.buf.length); } catch (e) { LAST_PDF.buf = null; } }
       res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Disposition': 'attachment; filename="report.pdf"', 'Content-Length': String(LAST_PDF.buf.length) });
       res.end(LAST_PDF.buf);
       console.log('[pdf] served last pdf ' + LAST_PDF.buf.length + ' bytes');
@@ -3989,7 +3990,20 @@ async function researchReport(topic, cid, opts) {
   if (!pdf) return 'مش قادر أطلع الملف دلوقتي، جرّب تاني بعد شوية.';
   const fname = 'تقرير-' + String(topic).replace(/[^\u0600-\u06FFa-zA-Z0-9 ]+/g, '').trim().slice(0, 30).replace(/\s+/g, '-') + '.pdf';
   const cap = String(doc.title || topic).slice(0, 120) + '\n' + top.length + ' مصدر — ' + new Date().toLocaleDateString('ar-EG');
-  try { LAST_PDF.name = fname; LAST_PDF.buf = pdf; LAST_PDF.at = Date.now(); if (!dry) await sendFileBytes(cid, pdf, fname, 'application/pdf', cap); }
+  try {
+    LAST_PDF.name = fname; LAST_PDF.at = Date.now();
+    try {
+      require('fs').writeFileSync('/tmp/lieth-last.pdf', pdf);
+      LAST_PDF.path = '/tmp/lieth-last.pdf';
+      console.log('[v472] pdf_disk_ok bytes=' + pdf.length + ' path=' + LAST_PDF.path);
+      LAST_PDF.buf = null;
+    } catch (e472) {
+      console.log('[v472] pdf_disk_write_failed: ' + e472.message);
+      try { await audit(cid, String(topic).slice(0, 80), 'pdf_disk_write_failed', String(e472.message).slice(0, 120)); } catch (x472) {}
+      LAST_PDF.buf = pdf;
+    }
+    if (!dry) await sendFileBytes(cid, pdf, fname, 'application/pdf', cap);
+  }
   catch (e) { console.log('[research] send failed: ' + e.message); return 'جهزت الملف بس مش قادر أبعته دلوقتي، جرّب تاني.'; }
   await audit(cid, String(topic).slice(0, 150), 'research_pdf', 'sources=' + top.length + ' pages=~' + Math.max(1, Math.round(pdf.length / 40000)));
   console.log('[research] pdf sent ' + pdf.length + ' bytes sources=' + top.length);
