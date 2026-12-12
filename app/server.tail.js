@@ -3953,7 +3953,7 @@ function pdfkitEngine() {
     for (let i = 0; i < range.count; i++) {
       doc.switchToPage(range.start + i);
       doc.font('ar').fontSize(8).fillColor('#666');
-      const label = 'صفحة ' + (i + 1) + ' من ' + range.count;
+      const label = 'صفحة ' + '\u2066' + (i + 1) + '\u2069' + ' من ' + '\u2066' + range.count + '\u2069';
       const w = doc.widthOfString(label);
       doc.text(label, M + (CW - w) / 2, PAGE_H - M - 8, { lineBreak: false });
       doc.fillColor('#000');
@@ -4019,7 +4019,12 @@ function pdfTokensEngine() {
       y += size * 1.72;
     };
     const para = (text, size, gap) => {
-      for (const ln of wrap(text, size)) { ensure(size * 1.72); drawLine(ln, size); }
+      const parts = String(text).split(/(?<=[.!؟])\s+/).filter(Boolean);
+      for (let pi = 0; pi < parts.length; pi++) {
+        const lines = wrap(parts[pi], size);
+        if (lines.length && y + size * 1.72 * Math.min(lines.length, 3) > bottom) { doc.addPage(); y = M; }
+        for (const ln of lines) { ensure(size * 1.72); drawLine(ln, size); }
+      }
       y += gap == null ? 4 : gap;
     };
     for (const b of blocks) {
