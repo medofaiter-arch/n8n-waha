@@ -3012,7 +3012,12 @@ const server = http.createServer(async (req, res) => {
       if (!tConfirm) { await audit(tChat, tKind, 'inject_denied', 'v451 confirm=1 required').catch(() => {}); res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ ok: false, error: 'confirm=1 required' })); }
       let tOut = { ok: false, error: 'unknown' };
       try {
-        if (tKind === 'inject-file') tOut = await sendFileBytes(tChat, Buffer.from('اختبار بوابة الملفات', 'utf8'), 'gate-test.txt', 'text/plain', 'اختبار');
+        if (tKind === 'inject-file') {
+          var v467Name = String(url.searchParams.get('name') || v465B.name || ('gate-test-' + Date.now() + '.txt')).trim().slice(0, 60);
+          var v467Content = String(url.searchParams.get('content') || v465B.content || 'اختبار بوابة الملفات');
+          console.log('[v467] inject-file name=' + v467Name + ' bytes=' + Buffer.byteLength(v467Content));
+          tOut = await sendFileBytes(tChat, Buffer.from(v467Content, 'utf8'), v467Name, 'text/plain', 'اختبار');
+        };
         else if (tKind === 'inject-sticker') { const sr = await pool.query('select id from stickers order by id desc limit 1'); const sid = sr.rows[0] && sr.rows[0].id; tOut = sid ? await sendStickerById(tChat, sid) : { ok: false, error: 'no stickers stored' }; }
         else if (tKind === 'inject-voice') tOut = { ok: await voiceNote(tChat, 'اختبار بوابة الفويس') };
         else if (tKind === 'typing-test') tOut = { ok: !!(await typingOn(tChat)) };
