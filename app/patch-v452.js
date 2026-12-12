@@ -475,6 +475,13 @@ try {
       try { await audit(String(chatId || ''), raw.slice(0, 80), 'identity', 'v478 personal ' + k); } catch (e) {}
       return v476Text(k);
     }
+    try {
+      if (v474Hit(v474Norm(raw))) {
+        console.log('[v480] identity answered on the owner path chat=' + chatId);
+        try { await audit(String(chatId || ''), raw.slice(0, 80), 'identity', 'v480 identity owner path'); } catch (e) {}
+        return (typeof IDENTITY_ANSWER === 'string' && IDENTITY_ANSWER) ? IDENTITY_ANSWER : 'أنا ليث، مساعد محمد الشخصي.';
+      }
+    } catch (e) {}
     return v478Base(chatId, text);
   };
   console.log('[v478] personal gate on ownerAnswer armed');
