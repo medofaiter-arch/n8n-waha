@@ -176,3 +176,36 @@ try {
   };
   console.log('[v464] empty reply chain armed (regen x2 then fallback)');
 } catch (e) { console.log('[v464] skip ' + e.message); }
+
+
+// v466: صيغة السؤال (مذكر/مؤنث) مش بتغيّر هوية ليث — كل أشكال السؤال تروح بلوك التعريف
+try {
+  var v466Base = identityReply;
+  identityReply = function (t) {
+    var r = v466Base(t);
+    if (r) return r;
+    var s = String(t == null ? '' : t).trim();
+    if (!s || s.length > 80) return '';
+    var n = (typeof norm === 'function') ? norm(s) : s;
+    if (/(انتي مين|انت مين|مين انت|مين انتي|انتى مين|انت مين انت|انتي مين انت|مين انت بالظبط|انت مين بالظبط|انتي مين بالظبط|هو انت مين)/.test(n)) {
+      console.log('[v466] identity answered (broadened forms)');
+      try { audit('identity', s.slice(0, 80), 'identity', 'v466 broadened identity forms'); } catch (e) {}
+      return (typeof IDENTITY_ANSWER === 'string' && IDENTITY_ANSWER) ? IDENTITY_ANSWER : 'أنا ليث، مساعد محمد الشخصي.';
+    }
+    return r;
+  };
+  console.log('[v466] identity forms broadened (masculine/feminine)');
+} catch (e) { console.log('[v466] skip ' + e.message); }
+
+// v466b: تعريف search_ok — علم بيقول إن فيه بحث فعلي حصل في الدورة دي
+try {
+  if (typeof globalThis.search_ok === 'undefined') globalThis.search_ok = 0;
+  var v466bP = presendPass;
+  presendPass = async function (chatId, incoming, text, regen, opts) {
+    var o = opts || {};
+    globalThis.search_ok = String(o.srcText || '').trim().length > 0 ? 1 : 0;
+    console.log('[v466] search_ok=' + globalThis.search_ok + ' chat=' + chatId);
+    return await v466bP(chatId, incoming, text, regen, o);
+  };
+  console.log('[v466] search_ok tracked per turn');
+} catch (e) { console.log('[v466b] skip ' + e.message); }
