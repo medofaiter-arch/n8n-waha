@@ -1436,3 +1436,48 @@ try {
   };
   console.log('[v504] price search capped 8s, canned answers go out fast');
 } catch (e) { console.log('[v504] skip ' + e.message); }
+
+// v506: موضوع التقرير من السؤال الخام بس — مفيش سياق تيرن سابق، ومفيش وعد بملف مش جاي
+try {
+  var v506Self = /(بجهز تقرير|\*ليث:\*)/;
+  var v506Res = /(تقرير|ريبورت|report|بحث عميق|ابحث بعمق|دراسه|دراسة)/;
+  var v506Clean = function (raw) {
+    return String(raw == null ? '' : raw)
+      .replace(/\*ليث:\*/g, ' ')
+      .replace(/(?:اعمل|اعملي|اعمل لي|عايز|عاوز|ممكن|لو سمحت|من فضلك|يا ليث)\s*/g, ' ')
+      .replace(/(?:تقرير|ريبورت|report|بحث عميق|ابحث بعمق|دراسه جدوى|دراسة جدوى|دراسه|دراسة)/g, ' ')
+      .replace(/^(?:\s*(?:عن|حول|في|على|بخصوص)\s*)+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  };
+  var v506IsRes = isResearchAsk;
+  isResearchAsk = function (t) {
+    var s = String(t == null ? '' : t);
+    if (v506Self.test(s)) return false;
+    return v506Res.test(s) ? true : v506IsRes(t);
+  };
+  var v506OA = ownerAnswer;
+  ownerAnswer = async function (chatId, text) {
+    var raw = String(text == null ? '' : text);
+    if (v506Self.test(raw)) {
+      console.log('[v506] our own report line, not a new ask');
+      return 'التقرير بيتجهز، هستغرق شوية وهتلاقي الملف هنا.';
+    }
+    if (!v506Res.test(raw)) return v506OA(chatId, raw);
+    var topic = v506Clean(raw);
+    if (topic.length < 4) return 'تقرير عن إيه بالظبط؟ اكتبلي الموضوع وأنا أعمله.';
+    console.log('[v506] research topic from the raw ask only: ' + topic.slice(0, 60));
+    try { await audit(String(chatId || ''), topic.slice(0, 100), 'research_topic', 'v506 raw ask only'); } catch (e) {}
+    var out = '';
+    try { out = await researchReport(topic, chatId); } catch (e) { console.log('[v506] research failed: ' + String((e && e.message) || e)); out = ''; }
+    if (out && String(out).trim()) return String(out).trim();
+    console.log('[v506] research produced no file -> sources summary instead of a promise');
+    try { await audit(String(chatId || ''), topic.slice(0, 100), 'research_failed', 'v506 no file, summary instead'); } catch (e) {}
+    var sum = '';
+    try { sum = await onChatSearchAnswer(chatId, topic); } catch (e) { sum = ''; }
+    sum = String(sum == null ? '' : sum).trim();
+    if (sum && sum.indexOf('مش لاقي') < 0) return 'مقدرتش أطلع التقرير كملف دلوقتي، وده ملخص سريع بمصادره:\n\n' + sum.slice(0, 900);
+    return 'مقدرتش أطلع التقرير كملف دلوقتي ومفيش مصادر كفاية أعمل منها ملخص موثوق. جرّب تحدد الموضوع أكتر (بلد/سنة/نوع العقار) وأنا أعيد المحاولة.';
+  };
+  console.log('[v506] research: raw-ask topic, honest fallback, no file promise');
+} catch (e) { console.log('[v506] skip ' + e.message); }
