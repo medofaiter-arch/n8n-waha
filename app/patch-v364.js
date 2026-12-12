@@ -43,7 +43,7 @@ try {
       const srcs = (res && res.sources) || [];
       if (ty && srcs.length) {
         const keep = srcs.filter((s) => {
-          const hay = norm(String((s && s.title) || '') + ' ' + String((s && (s.text || s.snippet || s.desc || '')) || ''));
+          const hay = norm(String((s && s.title) || ''));
           return ty.words.some((w) => hay.indexOf(norm(w)) >= 0);
         });
         if (keep.length) {
@@ -58,29 +58,31 @@ try {
   };
   console.log('[v364] search query clean + type filter armed');
 } catch (e) { console.log('[v364] gather wrap failed: ' + String((e && e.message) || e)); }
-try {
-  const v364Send = send;
-  send = async function (chat, text, opts) {
-    let t2 = String(text == null ? '' : text);
+function v364FixReply(text) {
+  let t2 = String(text == null ? '' : text);
+  try {
     const lines = t2.split('\n');
-    const bad = /بنفسك/;
+    const bad = /بنفسك|اللي هتتأكد|هتتأكد لو|اتأكد إنت|تواصل مع محمد|يفضّل تتأكد|يفضل تتأكد|الأسعار مش موجودة في المصادر/;
     const kept = lines.filter((ln) => !bad.test(ln));
     if (kept.length !== lines.length) {
       t2 = kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
-      if (!t2) t2 = 'مش لاقي المعلومة دي في المصادر اللي عندي.';
+      if (!t2) t2 = 'مش لاقي سعر في المصادر اللي عندي.';
       console.log('[v364] dropped handoff lines');
     }
-    try {
-      let cnt = 0;
-      const ls = t2.split('\n');
-      for (const ln of ls) { if (/^\s*\[\d+\]/.test(ln)) cnt++; }
-      if (cnt > 0) {
-        t2 = t2.replace(/اتأكدت من \d+ مصدر[^\n]*/g, 'اتأكدت من ' + cnt + ' مصدر مستقل.');
-        t2 = t2.replace(/قرأت \d+ مصدر[^\n]*/g, '');
-        t2 = t2.replace(/\n{3,}/g, '\n\n').trim();
-      }
-    } catch (e3) { console.log('[v364] count rewrite failed: ' + String((e3 && e3.message) || e3)); }
-    return v364Send(chat, t2, opts);
-  };
-  console.log('[v364] handoff phrase filter armed');
+    let cnt = 0;
+    for (const ln of t2.split('\n')) { if (/^\s*\[\d+\]/.test(ln)) cnt++; }
+    if (cnt > 0) {
+      t2 = t2.replace(/اتأكدت من \d+ مصدر[^\n]*/g, 'اتأكدت من ' + cnt + ' مصدر.');
+      t2 = t2.replace(/قرأت \d+ مصدر[^\n]*/g, '');
+      t2 = t2.replace(/\n{3,}/g, '\n\n').trim();
+    }
+  } catch (e3) { console.log('[v364] reply fix failed: ' + String((e3 && e3.message) || e3)); }
+  return t2;
+}
+try {
+  const v364Send = send;
+  send = async function (chat, text, opts) { return v364Send(chat, v364FixReply(text), opts); };
+  const v364SIC = sendInChat;
+  sendInChat = async function (chatId, text, opts) { return v364SIC(chatId, v364FixReply(text), opts); };
+  console.log('[v364] handoff phrase filter armed (send + sendInChat)');
 } catch (e) { console.log('[v364] send wrap failed: ' + String((e && e.message) || e)); }
