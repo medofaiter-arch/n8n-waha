@@ -2294,3 +2294,47 @@ try {
   };
   console.log('[v523] facts scoped per chat + async-local chat id');
 } catch (e) { console.log('[v523] skip ' + e.message); }
+
+// v524: استرجاع الحقائق بالكود — مطابقة كلمات السؤال بنص الحقيقة، بلا موديل
+try {
+  var v524Stop = /^(?:ايه|إيه|فين|امتى|إمتى|متى|هو|هي|بتاعي|بتاعتي|اللي|قلتلك|حفظت|سجلت|قولي|فاكر|فاكرة|افتكرت|الموعد|الميعاد|كان|كانت|على|عن|من|في|ال|يا|دلوقتي|امبارح|النهاردة)$/;
+  var v524Toks = function (s) {
+    return String(s == null ? '' : s).replace(/[^\u0621-\u064A0-9\s]/g, ' ').split(/\s+/).filter(function (w) { return w && w.length > 1 && !v524Stop.test(w); });
+  };
+  var v524Pick = function (q, facts) {
+    var qt = v524Toks(q);
+    if (!qt.length) return null;
+    var scored = [];
+    for (var i = 0; i < facts.length; i++) {
+      var ft = v524Toks(facts[i]);
+      var hit = 0;
+      for (var j = 0; j < qt.length; j++) { if (ft.indexOf(qt[j]) >= 0) hit++; }
+      if (hit) scored.push({ fact: String(facts[i]), hit: hit });
+    }
+    if (!scored.length) return null;
+    scored.sort(function (a, b) { return b.hit - a.hit; });
+    var top = [];
+    for (var k = 0; k < scored.length && k < 3; k++) { if (scored[k].hit === scored[0].hit) top.push(scored[k].fact); }
+    return top;
+  };
+  var v524H = handleMessage;
+  handleMessage = async function (p) {
+    try {
+      var c = String((p && (p.from || p.chatId)) || '');
+      var t = String((p && (p.body || p.text)) || '');
+      if (c && t && v521Recall.test(t) && !v517IsSocial(t) && !v519Ours.test(t.trim())) {
+        var fs = [];
+        try { fs = await factsList(c); } catch (e) { fs = []; }
+        var pick = fs.length ? v524Pick(t, fs) : null;
+        if (pick && pick.length) {
+          var ans = (pick.length === 1) ? pick[0] : ('اللي عندي:\n' + pick.map(function (x, k) { return (k + 1) + ') ' + x; }).join('\n'));
+          try { await audit(c, t.slice(0, 80), 'facts_recall_code', 'v524 matched ' + pick.length); } catch (e) {}
+          try { await send(c, String(ans).slice(0, 900)); } catch (e) {}
+          return;
+        }
+      }
+    } catch (e) { console.log('[v524] recall failed: ' + String((e && e.message) || e)); }
+    return v524H(p);
+  };
+  console.log('[v524] deterministic fact recall, zero model');
+} catch (e) { console.log('[v524] skip ' + e.message); }
