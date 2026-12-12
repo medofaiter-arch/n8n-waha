@@ -136,3 +136,8 @@ if 'if (!t.trim() && !media)' not in src:
     print('[gates] FAIL: بوابة النص الفاضي قبل الإرسال مش موجودة')
     sys.exit(1)
 print('[gates] ok: no filter empties a reply, empty sends blocked')
+
+if 'final validation stage' not in src:
+    print('[gates] FAIL: مرحلة التحقق النهائي v528 مش موجودة')
+    sys.exit(1)
+print('[gates] ok: final validation stage present')
