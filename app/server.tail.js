@@ -2581,6 +2581,8 @@ const server = http.createServer(async (req, res) => {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       if (!(await adminSendOn())) { res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ error: 'admin sending is off; set admin_send=1 in settings' })); }
       const chat = String(url.searchParams.get('chat') || '').trim();
+      const v450Gate = (typeof outboundAllowed === 'function') ? await outboundAllowed(chat, 'say_override') : { ok: true };
+      await audit(chat || 'admin', '/admin/say', 'gate_override', 'v450 manual override (gate ' + (v450Gate.ok ? 'allow' : 'deny:' + v450Gate.reason) + ')').catch(() => {});
       let text = String(url.searchParams.get('text') || '');
       const why = String(url.searchParams.get('why') || 'manual override').slice(0, 120);
       const dry = String(url.searchParams.get('dry') || '') === '1';
@@ -3059,6 +3061,9 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/admin/reacttest') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
+      await audit('admin', '/admin/reacttest', 'endpoint_closed', 'v450 react test disabled').catch(() => {});
+      res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end('{"ok":false,"error":"/admin/reacttest is disabled"}');
       const chat = String(url.searchParams.get('chat') || selfChatId());
       const emoji = String(url.searchParams.get('emoji') || '👍');
       const out = { chat: chat, emoji: emoji, attempts: [] };
