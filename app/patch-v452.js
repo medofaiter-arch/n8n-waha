@@ -536,7 +536,7 @@ try {
 try {
   var v482Base = send;
   send = async function (chatId, text, opts) {
-    if (globalThis.v482Dry) {
+    if (globalThis.v482DryChat && String(chatId || '') === String(globalThis.v482DryChat) && Date.now() < Number(globalThis.v482DryUntil || 0)) {
       try { globalThis.v482Last = { chat: String(chatId || ''), text: String(text == null ? '' : text), at: Date.now() }; } catch (e) {}
       console.log('[v482] dryRun: send suppressed chat=' + chatId);
       return true;
