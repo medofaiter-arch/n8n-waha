@@ -2446,7 +2446,11 @@ try {
       return;
     }
     if (id) {
-      if (v529Seen[id]) { console.log('[v529] duplicate inbound id ignored'); return; }
+      if (v529Seen[id]) {
+        console.log('[v529] duplicate inbound id ignored chat=' + c);
+        try { await audit(c, t.slice(0, 60), 'duplicate_inbound_id', 'v529 same message id'); } catch (e) {}
+        return;
+      }
       v529Seen[id] = Date.now();
       if (Object.keys(v529Seen).length > 500) { v529Seen = {}; }
     }
