@@ -652,6 +652,7 @@ try {
     var n = String(txt || '').length;
     var base = 1200 + Math.round(n * (1000 / 12));
     base = Math.max(1500, Math.min(10000, base));
+    if (n <= 60) base = 1500 + Math.round(Math.random() * 900);
     var jitter = 0.75 + Math.random() * 0.5;
     return Math.max(1200, Math.min(12000, Math.round(base * jitter)));
   };
