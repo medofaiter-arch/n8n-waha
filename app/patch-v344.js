@@ -24,7 +24,7 @@ const v344SendBase = send;
 send = async function (chatId, text, opts) {
   let t = String(text == null ? '' : text);
   try {
-    const s = v344Search.get('last');
+    const s = (globalThis.search_ok === 1) ? v344Search.get('last') : null;
     if (s && s.urls.length && Date.now() - s.at < 90000) {
       const q = String((v335LastUser.get(String(chatId || '')) || {}).t || '');
       const same = q && v344Overlap(q, s.q) >= 0.34;
