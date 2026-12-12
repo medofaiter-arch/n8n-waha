@@ -640,3 +640,68 @@ try {
   };
   console.log('[v486] raw source text filter armed');
 } catch (e) { console.log('[v486] skip ' + e.message); }
+
+// v487: إحساس بشري — presence typing + تأخير على قد طول الرد + تفاوت ±25%
+try {
+  var v487Presence = async function (chatId, p) {
+    try {
+      await fetch(WAHA + '/api/' + SESSION + '/presence', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY }, body: JSON.stringify({ session: SESSION, chatId: String(chatId || ''), presence: p }) });
+    } catch (e) {}
+  };
+  var v487Calc = function (txt) {
+    var n = String(txt || '').length;
+    var base = 1200 + Math.round(n * (1000 / 12));
+    base = Math.max(1500, Math.min(10000, base));
+    var jitter = 0.75 + Math.random() * 0.5;
+    return Math.max(1200, Math.min(12000, Math.round(base * jitter)));
+  };
+  var v487Base = send;
+  send = async function (chatId, text, opts) {
+    var t = String(text == null ? '' : text);
+    var c = String(chatId || '');
+    if (!/^sim[-_]/i.test(c)) {
+      var ms = v487Calc(t);
+      try { await v487Presence(c, 'typing'); } catch (e) {}
+      try { await new Promise(function (r) { setTimeout(r, ms); }); } catch (e) {}
+      try { await v487Presence(c, 'paused'); } catch (e) {}
+      try { await audit(c, String(ms), 'human_delay_ms', 'v487 len=' + t.length); } catch (e) {}
+      console.log('[v487] human delay ' + ms + 'ms len=' + t.length + ' chat=' + c);
+    }
+    return v487Base(chatId, t, opts);
+  };
+  console.log('[v487] human typing + delay armed');
+} catch (e) { console.log('[v487] skip ' + e.message); }
+
+// v487b: فلتر أقوى لنص المصادر الملزوق (عناوين مقطوعة بشرطة)
+try {
+  var v487Strip = function (s) {
+    var lines = String(s == null ? '' : s).split('\n');
+    var out = [];
+    var changed = false;
+    for (var i = 0; i < lines.length; i++) {
+      var ln = lines[i];
+      var t = ln.trim();
+      if (!t) { out.push(ln); continue; }
+      var head = /(^|\s)[—–-]\s*$/.test(t);
+      var dashy = (t.match(/[—–]/g) || []).length >= 1 && t.length < 140;
+      var noEnd = !/[.!?؟]/.test(t);
+      if (head && noEnd && t.length < 160) { changed = true; continue; }
+      if (dashy && noEnd && t.length < 140) { changed = true; continue; }
+      out.push(ln);
+    }
+    if (!changed) return { text: String(s == null ? '' : s), changed: false };
+    return { text: out.join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\s+|\s+$/g, ''), changed: true };
+  };
+  var v487P = presendPass;
+  presendPass = async function (chatId, incoming, text, regen, opts) {
+    var r = await v487P(chatId, incoming, text, regen, opts);
+    var s0 = String(r == null ? '' : r);
+    if (!s0) return r;
+    var res = v487Strip(s0);
+    if (!res.changed) return r;
+    console.log('[v487] headline fragments stripped chat=' + chatId);
+    try { await audit(String(chatId || ''), res.text.slice(-90), 'raw_source_stripped', 'v487 headline fragments'); } catch (e) {}
+    return res.text;
+  };
+  console.log('[v487] headline fragment filter armed');
+} catch (e) { console.log('[v487b] skip ' + e.message); }
