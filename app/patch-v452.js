@@ -228,3 +228,44 @@ try {
   };
   console.log('[v469] reply watchdog armed (' + v469Limit + 'ms)');
 } catch (e) { console.log('[v469] skip ' + e.message); }
+
+// v471: إعادة تدوير WAHA عند سقف RSS في لحظة هادية (الجلسة محفوظة في Postgres، مفيش QR)
+try {
+  var v471Ceil = 380;
+  var v471LastMsg = Date.now();
+  var v471Base = handleMessage;
+  handleMessage = async function (p) { v471LastMsg = Date.now(); return v471Base(p); };
+  var v471Rss = function () {
+    var fs2 = require('fs');
+    var total = 0;
+    var dirs = [];
+    try { dirs = fs2.readdirSync('/proc'); } catch (e) { return 0; }
+    for (var i = 0; i < dirs.length; i++) {
+      var d = '/proc/' + dirs[i];
+      if (!/^\d+$/.test(dirs[i])) continue;
+      var cmd = '';
+      try { cmd = fs2.readFileSync(d + '/cmdline', 'utf8'); } catch (e) { continue; }
+      if (cmd.indexOf('dist/main') < 0) continue;
+      try {
+        var st = fs2.readFileSync(d + '/status', 'utf8');
+        var m = st.match(/VmRSS:\s+(\d+)\s+kB/);
+        if (m) total += Number(m[1]);
+      } catch (e) {}
+    }
+    return Math.round(total / 1024);
+  };
+  var v471Tick = async function () {
+    var mb = v471Rss();
+    if (!mb) return;
+    var idle = (Date.now() - v471LastMsg) > 300000;
+    var busyReport = (typeof v461Busy !== 'undefined') ? v461Busy : false;
+    if (mb >= v471Ceil && idle && !busyReport) {
+      console.log('[v471] waha_restart by rss ceiling ' + mb + 'MB >= ' + v471Ceil + 'MB (idle)');
+      try { await audit('system', 'waha', 'waha_restart', 'v471 rss ' + mb + 'MB >= ' + v471Ceil + 'MB'); } catch (e) {}
+      try { require('child_process').exec('pkill -f "dist/main" || true', function () {}); } catch (e) {}
+      v471LastMsg = Date.now();
+    }
+  };
+  setInterval(function () { v471Tick().catch(function () {}); }, 60000);
+  console.log('[v471] waha rss recycler armed (ceil ' + v471Ceil + 'MB, idle 5min)');
+} catch (e) { console.log('[v471] skip ' + e.message); }
