@@ -3835,7 +3835,8 @@ async function researchReport(topic, cid, opts) {
   blocks.push({ type: 'h2', text: 'المصادر' });
   top.forEach((s, i) => {
     let shown = String(s.url); try { shown = decodeURIComponent(shown); } catch (e) {}
-    blocks.push({ type: 'src', text: '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 110) + ' — ' + shown });
+    blocks.push({ type: 'src', text: '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 110) });
+    blocks.push({ type: 'srcurl', text: shown });
   });
   if (dropped.length) console.log('[research] dropped figures with no source: ' + dropped.slice(0, 6).join(' | '));
   const words = blocks.filter((b) => b.type === 'p' || b.type === 'li').reduce((n, b) => n + String(b.text).split(/\s+/).length, 0);
@@ -4013,7 +4014,9 @@ function pdfTokensEngine() {
       const total = widths.reduce((a, b) => a + b, 0) + SPACE * Math.max(0, ordered.length - 1);
       let x = M + CW - total;
       for (let i = 0; i < ordered.length; i++) {
-        doc.text(ordered[i], x, y, { lineBreak: false });
+        const tok = ordered[i];
+        const lat = (!/[؀-ۿ]/.test(tok) && /[\[\]0-9A-Za-z]/.test(tok)) ? '\u200E' + tok + '\u200E' : tok;
+        doc.text(lat, x, y, { lineBreak: false });
         x += widths[i] + SPACE;
       }
       y += size * 1.72;
@@ -4022,17 +4025,29 @@ function pdfTokensEngine() {
       const parts = String(text).split(/(?<=[.!؟])\s+/).filter(Boolean);
       for (let pi = 0; pi < parts.length; pi++) {
         const lines = wrap(parts[pi], size);
-        if (lines.length && y + size * 1.72 * lines.length > bottom) { doc.addPage(); y = M; }
+        if (lines.length) { const fit = Math.floor((bottom - y) / (size * 1.72)); if (fit < Math.min(2, lines.length)) { doc.addPage(); y = M; } }
         for (const ln of lines) { ensure(size * 1.72); drawLine(ln, size); }
       }
       y += gap == null ? 4 : gap;
+    };
+    const srcLine = (text) => {
+      const size = 8.5;
+      doc.font('ar').fontSize(size);
+      let buf = '';
+      for (const ch of String(text).trim()) {
+        if (doc.widthOfString(buf + ch) > CW) { ensure(size * 1.72); doc.text(buf, M, y, { lineBreak: false }); y += size * 1.72; buf = ch; }
+        else buf += ch;
+      }
+      if (buf) { ensure(size * 1.72); doc.text(buf, M, y, { lineBreak: false }); y += size * 1.72; }
+      y += 2;
     };
     for (const b of blocks) {
       if (b.type === 'title') { y += 6; ensure(40); para(b.text, 19, 10); }
       else if (b.type === 'h2') { y += 8; ensure(72); para(b.text, 13.5, 4); }
       else if (b.type === 'p') para(b.text, 11.5, 5);
       else if (b.type === 'li') para('- ' + b.text, 11.5, 2);
-      else if (b.type === 'src') para(b.text, 8.5, 1);
+      else if (b.type === 'src') para(b.text, 9, 1);
+      else if (b.type === 'srcurl') srcLine(b.text);
       else if (b.type === 'space') y += (b.h || 6);
       else if (b.type === 'pagebreak') { doc.addPage(); y = M; }
     }
