@@ -2465,6 +2465,7 @@ try {
     if (v529Recent[k] && (now - v529Recent[k]) < 60000) {
       console.log('[v529] duplicate send suppressed chat=' + c);
       try { await audit(c, t.slice(0, 60), 'duplicate_suppressed', 'v529 same text within 60s'); } catch (e) {}
+      try { var st9 = v526ALS && v526ALS.getStore(); if (st9 && String(chatId || '') === st9.chat) st9.sent = true; } catch (e) {}
       return false;
     }
     v529Recent[k] = now;
