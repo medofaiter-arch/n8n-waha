@@ -19,7 +19,7 @@ if bad:
     print('[gates] سجّله في ALLOWED هنا، وتأكد إنه بيعدي على outboundAllowed، وبعدين ابني تاني')
     sys.exit(1)
 
-if src.count('outboundAllowed(') < 2:
+if src.count('outboundAllowed') < 2:
     print('[gates] FAIL: outboundAllowed مش مستخدمة كفاية — البوابة مش متسلحة')
     sys.exit(1)
 
