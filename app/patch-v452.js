@@ -590,7 +590,7 @@ try {
       if (c && t && !OWN_IDS.has(c) && t.length < 140) {
         var k = v476Kind(v474Norm(t));
         if (k) {
-          var ans = v476Text(k);
+          var ans = (k === 'attr') ? 'معنديش المعلومة دي.' : 'مش هقدر أتكلم عن محمد أو عن علاقتي بيه. أنا مساعد ليث الآلي، وأقدر أساعدك في أي حاجة تانية.';
           console.log('[v485] stranger personal (' + k + ') deterministic refusal chat=' + c);
           try { await audit(c, t.slice(0, 80), 'identity', 'v485 stranger personal ' + k); } catch (e) {}
           try { await send(c, ans); } catch (e) {}
