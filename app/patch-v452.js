@@ -330,3 +330,58 @@ try {
   };
   console.log('[v474] identity/self questions broadened');
 } catch (e) { console.log('[v474] skip ' + e.message); }
+
+// v475: بلوك المصادر من بحث الدورة دي بس — البولين العالميين (V385_SRC / v392Hosts / v344Search) مقفولين لأي دورة مفيهاش بحث
+try {
+  var v475Strip = function (s) {
+    var t = String(s == null ? '' : s);
+    var lines = t.split('\n');
+    var out = [];
+    var changed = false;
+    var rx = /(?:^|\s)((?:المصادر(?:\s+اللي\s+دوّرت\s+فيها)?|أرقام\s+من\s+المصادر)\s*:)/;
+    for (var i = 0; i < lines.length; i++) {
+      var ln = lines[i];
+      var m = ln.match(rx);
+      if (!m) { out.push(ln); continue; }
+      changed = true;
+      var em = (ln.match(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF\uFE0F]+/gu) || []).join(' ');
+      var cut = ln.slice(0, m.index).replace(/[\s.،,؛;]+$/, '');
+      if (cut) out.push(em ? cut + ' ' + em : cut);
+      else if (em && out.length) out[out.length - 1] = out[out.length - 1].replace(/\s+$/, '') + ' ' + em;
+    }
+    if (!changed) return { text: t, changed: false };
+    return { text: out.join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\s+|\s+$/g, ''), changed: true };
+  };
+  var v475P = presendPass;
+  presendPass = async function (chatId, incoming, text, regen, opts) {
+    var o = opts || {};
+    var own = String(o.srcText || '').trim().length > 0;
+    var savedSrc = '';
+    var savedHosts = [];
+    if (!own) {
+      try { savedSrc = String(typeof V385_SRC === 'undefined' ? '' : V385_SRC); V385_SRC = ''; } catch (e) {}
+      try { if (typeof v392Hosts !== 'undefined') { savedHosts = v392Hosts.slice(); v392Hosts.length = 0; } } catch (e) {}
+      try { if (typeof v344Search !== 'undefined') v344Search.delete('last'); } catch (e) {}
+    }
+    var r;
+    try {
+      r = await v475P(chatId, incoming, text, regen, o);
+    } finally {
+      if (!own) {
+        try { V385_SRC = savedSrc; } catch (e) {}
+        try { if (typeof v392Hosts !== 'undefined') { v392Hosts.length = 0; for (var z = 0; z < savedHosts.length; z++) v392Hosts.push(savedHosts[z]); } } catch (e) {}
+      }
+    }
+    var out = String(r == null ? '' : r);
+    if (!own && out) {
+      var res = v475Strip(out);
+      if (res.changed) {
+        console.log('[v475] sources block stripped (no search this turn) chat=' + chatId);
+        try { await audit(String(chatId || ''), res.text.slice(-90), 'src_block_dropped', 'v475 no search this turn'); } catch (e) {}
+        out = res.text;
+      }
+    }
+    return out;
+  };
+  console.log('[v475] sources only from this turn search (pools closed)');
+} catch (e) { console.log('[v475] skip ' + e.message); }
