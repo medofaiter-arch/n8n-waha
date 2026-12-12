@@ -169,3 +169,5 @@ COPY app/patch-v388.js /srv/app/patch-v388.js
 RUN cat /srv/app/patch-v388.js >> /srv/app/server.js && rm -f /srv/app/patch-v388.js
 COPY app/patch-v389.js /srv/app/patch-v389.js
 RUN cat /srv/app/patch-v389.js >> /srv/app/server.js && rm -f /srv/app/patch-v389.js
+COPY app/patch-v390.js /srv/app/patch-v390.js
+RUN cat /srv/app/patch-v390.js >> /srv/app/server.js && rm -f /srv/app/patch-v390.js
