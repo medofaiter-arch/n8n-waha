@@ -2474,3 +2474,29 @@ try {
   };
   console.log('[v529] own lines ignored, duplicate sends suppressed');
 } catch (e) { console.log('[v529] skip ' + e.message); }
+// v531: قفل الخدمة مايتفتحش لوحده — env له أولوية، وأوامر التشغيل من الـsweep replay بتتجاهل
+try {
+  var v531Get = getSetting;
+  getSetting = async function (k, d) {
+    if (String(k) === 'paused') {
+      var e = String(process.env.PAUSED || process.env.V531_PAUSED || '').trim();
+      if (e === '1') return '1';
+    }
+    return v531Get(k, d);
+  };
+  var v531Cmd = /^(?:تشغيل|كمل|resume|start|شغل تاني|شيل الوقف|الغاء الوقف|إلغاء الوقف)$/;
+  var v531H = handleMessage;
+  handleMessage = async function (p) {
+    try {
+      var src = String((p && p.source) || '');
+      var t = String((p && (p.body || p.text)) || '').trim();
+      if (/sweep/i.test(src) && v531Cmd.test(norm(t))) {
+        console.log('[v531] command from a sweep replay ignored');
+        try { await audit(String((p && (p.from || p.chatId)) || ''), t.slice(0, 60), 'sweep_command_ignored', 'v531 replay cannot flip paused'); } catch (e) {}
+        return;
+      }
+    } catch (e) {}
+    return v531H(p);
+  };
+  console.log('[v531] paused env priority + sweep replay cannot flip it');
+} catch (e) { console.log('[v531] skip ' + e.message); }
