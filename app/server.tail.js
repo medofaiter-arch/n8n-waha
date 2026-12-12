@@ -2492,7 +2492,18 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/admin/audit') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
-      const rows = (await pool.query('select id, created_at, chat_id, kind, reason, text, build from audit_log order by id desc limit 150')).rows;
+      const fChat = String(url.searchParams.get('chat') || '').trim();
+      const fQ = String(url.searchParams.get('q') || '').trim();
+      const fKind = String(url.searchParams.get('kind') || '').trim();
+      const fLim = Math.min(2000, Math.max(1, Number(url.searchParams.get('limit') || 150)));
+      const fp = [];
+      let fsql = 'select id, created_at, chat_id, kind, reason, text, build from audit_log where 1=1';
+      if (fChat) { fp.push('%' + fChat + '%'); fsql += ' and chat_id ilike $' + fp.length; }
+      if (fQ) { fp.push('%' + fQ + '%'); fsql += ' and (text ilike $' + fp.length + ' or reason ilike $' + fp.length + ' or chat_id ilike $' + fp.length + ')'; }
+      if (fKind) { fp.push(fKind); fsql += ' and kind = $' + fp.length; }
+      fp.push(fLim);
+      fsql += ' order by id desc limit $' + fp.length;
+      const rows = (await pool.query(fsql, fp)).rows;
       const total = (await pool.query('select count(*)::int as n from audit_log')).rows[0].n;
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ total, count: rows.length, rows }));
