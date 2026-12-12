@@ -579,3 +579,26 @@ try {
   };
   console.log('[v484] typing via /presence');
 } catch (e) { console.log('[v484] skip ' + e.message); }
+
+// v485: البوابة الشخصية على مسار الشاتس التانية (الغرباء) — رد حتمي قبل الكوفر، صفر موديل وصفر بحث
+try {
+  var v485Base = handleMessage;
+  handleMessage = async function (p) {
+    try {
+      var c = String((p && (p.from || p.chatId)) || '');
+      var t = String((p && (p.body || p.text)) || '');
+      if (c && t && !OWN_IDS.has(c) && t.length < 140) {
+        var k = v476Kind(v474Norm(t));
+        if (k) {
+          var ans = v476Text(k);
+          console.log('[v485] stranger personal (' + k + ') deterministic refusal chat=' + c);
+          try { await audit(c, t.slice(0, 80), 'identity', 'v485 stranger personal ' + k); } catch (e) {}
+          try { await send(c, ans); } catch (e) {}
+          return;
+        }
+      }
+    } catch (e) {}
+    return v485Base(p);
+  };
+  console.log('[v485] stranger personal gate armed');
+} catch (e) { console.log('[v485] skip ' + e.message); }
