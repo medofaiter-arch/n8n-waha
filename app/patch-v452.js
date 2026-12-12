@@ -1605,3 +1605,69 @@ try {
   };
   console.log('[v510] empty messages get a short line');
 } catch (e) { console.log('[v510] skip ' + e.message); }
+
+// v511: إقرار التقرير صادق (مفيش وعد بملف) + الكاتب بيبني التقرير قسم قسم + فشل الكتابة = ملخص موسوم
+try {
+  var v511Send = send;
+  send = async function (chatId, text, opts) {
+    var t = String(text == null ? '' : text);
+    if (t.indexOf('بجهز تقرير عن') >= 0 || t.indexOf('بجهز التقرير') >= 0) {
+      return v511Send(chatId, 'تمام، شغال على التقرير — هبعتلك أول ما يجهز.', opts);
+    }
+    if (t.indexOf('مش قادر أكتب التقرير') >= 0) {
+      console.log('[v511] writer failed -> labelled summary');
+      try { await audit(String(chatId || ''), t.slice(0, 80), 'report_write_failed', 'v511 writer empty'); } catch (e) {}
+      var sum = '';
+      try { sum = await onChatSearchAnswer(String(chatId || ''), String(globalThis.v502Q || '')); } catch (e) { sum = ''; }
+      sum = String(sum == null ? '' : sum).trim();
+      if (sum && sum.indexOf('مش لاقي') < 0) {
+        return v511Send(chatId, 'مش قادر أطلع تقرير كامل دلوقتي. ده ملخص سريع مش تقرير:\n\n' + sum.slice(0, 900), opts);
+      }
+      return v511Send(chatId, 'مش قادر أطلع تقرير كامل دلوقتي ومفيش مصادر كفاية أعمل منها ملخص موثوق. حدد الموضوع أكتر وأنا أعيد.', opts);
+    }
+    return v511Send(chatId, t, opts);
+  };
+  var v511Parse = function (s) {
+    try { var m = String(s || '').match(/\{[\s\S]*\}/); if (!m) return null; return JSON.parse(m[0]); } catch (e) { return null; }
+  };
+  var v511Lines = function (sources) {
+    return (sources || []).map(function (s, i) { return '[' + (i + 1) + '] ' + String((s && s.title) || '').slice(0, 120) + ' — ' + (s && s.url) + '\n' + String((s && s.text) || '').slice(0, 1200); }).join('\n\n');
+  };
+  var v511W = writeReport;
+  writeReport = async function (topic, sub, sources) {
+    try {
+      var lines = v511Lines(sources);
+      var sys1 = 'إنت باحث مصري. رد بـ JSON بس بالشكل: {"title":"...","summary":["جملة","جملة"],"sections":["عنوان قسم","عنوان قسم"]} — من غير أي كلام تاني.';
+      var ask1 = 'الموضوع: ' + topic + '\n' + (sub && sub.length ? 'الأسئلة الفرعية: ' + sub.join(' | ') + '\n' : '') + 'اكتب عنوان التقرير، ملخص تنفيذي في ٥ جمل، و٧ عناوين أقسام تغطي: الأرقام الرسمية، التمويل والتشغيل، الأسعار، القطاعات الأكثر تأثرًا، المقارنة الدولية، التوقعات، وما ينقص من البيانات.\n\nالمصادر:\n' + lines;
+      var o1 = '';
+      try { o1 = await askGemini('research', ask1, 'auto', sys1); } catch (e) { o1 = ''; }
+      var head = v511Parse(o1);
+      if (!head || !head.title || !Array.isArray(head.sections) || !head.sections.length) {
+        console.log('[v511] outline failed, falling back to one-shot');
+        return await v511W(topic, sub, sources);
+      }
+      var sections = [];
+      for (var i = 0; i < head.sections.length; i++) {
+        var h = String(head.sections[i] == null ? '' : head.sections[i]).slice(0, 120);
+        if (!h) continue;
+        var sys2 = 'إنت باحث مصري. رد بـ JSON بس بالشكل: {"p":["فقرة","فقرة","فقرة"],"b":["نقطة","نقطة"]} — ممنوع أي رقم مش في المصادر، وكل رقم جنبه [رقم المصدر].';
+        var ask2 = 'القسم المطلوب: ' + h + '\nالموضوع: ' + topic + '\nاكتب ٣ فقرات (٤٠-٧٠ كلمة للفقرة) و٢-٤ نقاط من المصادر اللي تحت بس.\n\nالمصادر:\n' + lines;
+        var o2 = '';
+        try { o2 = await askGemini('research', ask2, 'auto', sys2); } catch (e) { o2 = ''; }
+        var sec = v511Parse(o2);
+        if (!sec || !Array.isArray(sec.p) || !sec.p.length) { console.log('[v511] section failed: ' + h.slice(0, 30)); continue; }
+        sections.push({ h: h, p: sec.p.map(String), b: (sec.b || []).map(String) });
+      }
+      if (sections.length < 4) {
+        console.log('[v511] only ' + sections.length + ' sections, falling back to one-shot');
+        return await v511W(topic, sub, sources);
+      }
+      console.log('[v511] report built section by section: ' + sections.length + ' sections');
+      return { title: String(head.title), summary: (head.summary || []).map(String), sections: sections };
+    } catch (e) {
+      console.log('[v511] section builder failed: ' + String((e && e.message) || e));
+      return await v511W(topic, sub, sources);
+    }
+  };
+  console.log('[v511] honest ack + section-by-section writer + labelled summary on failure');
+} catch (e) { console.log('[v511] skip ' + e.message); }
