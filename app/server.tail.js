@@ -3168,6 +3168,38 @@ const server = http.createServer(async (req, res) => {
       return res.end(JSON.stringify({ build: BUILD, count: rows.length, rows }));
     }
 
+    if (url.pathname === '/admin/waha-store') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      if (req.method !== 'POST') { res.writeHead(404); return res.end('not found'); }
+      let out = { ok: false };
+      try {
+        const gr = await fetch(WAHA + '/api/sessions', { headers: { 'X-Api-Key': WAHA_KEY } });
+        const list = await gr.json().catch(() => null);
+        const s0 = Array.isArray(list) ? (list.find((x) => x && x.name === SESSION) || list[0]) : null;
+        if (!s0) { res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ ok: false, error: 'no session' })); }
+        const cfg = JSON.parse(JSON.stringify(s0.config || {}));
+        cfg.noweb = cfg.noweb || {};
+        cfg.noweb.store = Object.assign({}, cfg.noweb.store || {}, { enabled: false, fullSync: false });
+        const nm = String(s0.name || SESSION);
+        const pr = await fetch(WAHA + '/api/sessions/' + encodeURIComponent(nm), {
+          method: 'PUT',
+          headers: { 'X-Api-Key': WAHA_KEY, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: nm, config: cfg })
+        });
+        const pb = await pr.text();
+        const gr2 = await fetch(WAHA + '/api/sessions', { headers: { 'X-Api-Key': WAHA_KEY } });
+        const l2 = await gr2.json().catch(() => null);
+        const s2 = Array.isArray(l2) ? (l2.find((x) => x && x.name === nm) || l2[0]) : null;
+        out = { ok: pr.status >= 200 && pr.status < 300, status: pr.status, wa: pb.slice(0, 300), sent_config: (cfg.noweb && cfg.noweb.store) || null, now: (s2 && s2.config && s2.config.noweb && s2.config.noweb.store) || null, session_status: s2 ? s2.status : null };
+        await audit('system', '/admin/waha-store', 'waha_store_off', 'v459 store off -> ' + pr.status).catch(() => {});
+        console.log('[v459] waha store off -> ' + pr.status + ' now=' + JSON.stringify(out.now));
+      } catch (e) {
+        out = { ok: false, error: String((e && e.message) || e) };
+        console.log('[v459] waha store off failed: ' + String((e && e.message) || e));
+      }
+      res.writeHead(out.ok ? 200 : 502, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify(out));
+    }
     if (url.pathname === '/admin/voice') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const text = String(url.searchParams.get('text') || 'أهلاً بيك، أنا ليث مساعد محمد الشخصي.');
