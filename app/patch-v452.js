@@ -294,3 +294,33 @@ try {
   setInterval(v473Tick, 300000);
   console.log('[v473] waha rss breakdown armed');
 } catch (e) { console.log('[v473] skip ' + e.message); }
+
+// v474: أي سؤال عن ليث نفسه أو عن مزوّده — يتجاهل البحث خالص ويترد من البلوك الداخلي
+try {
+  var v474Pat = /(طبعتك|طبعتك ايه|طبيعتك|موديل|شغال على انهي|شغال علي انهي|شغال على أي|بتعملي ايه|بتعمل ايه|بتعملى ايه|بتعملوا ايه|بتشتغل ايه|مساعدة مين|مساعد مين|بتساعد مين|بتساعدي مين|تبع مين|مين عملك|مين عاملك|مين اللي عملك|مين صنعك|مين برمجك|مين مطورك|مين مبرمجك|انتي مساعدة مين|انت مساعد مين|مين محمد ده|انت مين بظبط|انتي مين بظبط)/;
+  var v474Base = needsWebSearch;
+  needsWebSearch = function (q) {
+    var t = String(q || '');
+    if (v474Pat.test(t)) {
+      console.log('[v474] self/identity question, search skipped');
+      try { audit('search', t.slice(0, 80), 'search_skipped_personal', 'v474 self/identity'); } catch (e) {}
+      return false;
+    }
+    return v474Base(q);
+  };
+  var v474Id = identityReply;
+  identityReply = function (t) {
+    var r = v474Id(t);
+    if (r) return r;
+    var s = String(t == null ? '' : t).trim();
+    if (!s || s.length > 120) return '';
+    var n = (typeof norm === 'function') ? norm(s) : s;
+    if (v474Pat.test(n)) {
+      console.log('[v474] identity answered from internal block');
+      try { audit('identity', s.slice(0, 80), 'identity', 'v474 self/identity answer'); } catch (e) {}
+      return (typeof IDENTITY_ANSWER === 'string' && IDENTITY_ANSWER) ? IDENTITY_ANSWER : 'أنا ليث، مساعد محمد الشخصي. برد على رسايله وأعمل بحث وملفات.';
+    }
+    return r;
+  };
+  console.log('[v474] identity/self questions broadened');
+} catch (e) { console.log('[v474] skip ' + e.message); }
