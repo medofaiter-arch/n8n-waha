@@ -2973,6 +2973,36 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ count: (await numbersList()).length, rows: await numbersList() }));
     }
+    if (/^\/admin\/(inject-file|inject-sticker|inject-voice|react-test|typing-test)$/.test(url.pathname)) {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const tChat = String(url.searchParams.get('chat') || '').trim();
+      const tConfirm = String(url.searchParams.get('confirm') || '') === '1';
+      const tKind = url.pathname.split('/').pop();
+      if (!OWN_IDS.has(tChat)) { await audit(tChat || 'admin', tKind, 'inject_denied', 'v451 owner chats only').catch(() => {}); res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ ok: false, error: 'owner chats only' })); }
+      if (req.method !== 'POST') { res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ ok: false, error: 'POST only' })); }
+      if (!tConfirm) { await audit(tChat, tKind, 'inject_denied', 'v451 confirm=1 required').catch(() => {}); res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ ok: false, error: 'confirm=1 required' })); }
+      let tOut = { ok: false, error: 'unknown' };
+      try {
+        if (tKind === 'inject-file') tOut = await sendFileBytes(tChat, Buffer.from('اختبار بوابة الملفات', 'utf8'), 'gate-test.txt', 'text/plain', 'اختبار');
+        else if (tKind === 'inject-sticker') { const sr = await pool.query('select id from stickers order by id desc limit 1'); const sid = sr.rows[0] && sr.rows[0].id; tOut = sid ? await sendStickerById(tChat, sid) : { ok: false, error: 'no stickers stored' }; }
+        else if (tKind === 'inject-voice') tOut = { ok: await voiceNote(tChat, 'اختبار بوابة الفويس') };
+        else if (tKind === 'typing-test') tOut = { ok: await typingOn(tChat) };
+        else if (tKind === 'react-test') {
+          let mid = '';
+          try {
+            const lr = await fetch(WAHA + '/api/' + SESSION + '/chats/' + encodeURIComponent(tChat) + '/messages?limit=1&downloadMedia=false', { headers: { 'X-Api-Key': WAHA_KEY } });
+            const lj = await lr.json().catch(() => null);
+            const first = Array.isArray(lj) ? lj[0] : (lj && lj.messages ? lj.messages[0] : null);
+            const idObj = first && (first.id || (first._data && first._data.id));
+            mid = typeof idObj === 'string' ? idObj : (idObj && (idObj._serialized || idObj.id)) || (first && first.messageId) || '';
+          } catch (e) {}
+          tOut = { ok: await reactTo(tChat, String(mid || ''), '👍'), messageId: String(mid || '') };
+        }
+      } catch (e) { tOut = { ok: false, error: String(e && e.message || e).slice(0, 160) }; }
+      await audit(tChat, tKind, 'test_endpoint', JSON.stringify(tOut).slice(0, 240)).catch(() => {});
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify(tOut));
+    }
     if (url.pathname === '/admin/pdf') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       console.log('[v449] /admin/pdf is closed');
