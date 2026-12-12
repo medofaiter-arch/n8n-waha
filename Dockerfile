@@ -273,5 +273,7 @@ COPY app/patch-v445.js /srv/app/patch-v445.js
 RUN cat /srv/app/patch-v445.js >> /srv/app/server.js && rm -f /srv/app/patch-v445.js
 COPY app/patch-v446.js /srv/app/patch-v446.js
 RUN cat /srv/app/patch-v446.js >> /srv/app/server.js && rm -f /srv/app/patch-v446.js
+COPY app/patch-v452.js /srv/app/patch-v452.js
+RUN cat /srv/app/patch-v452.js >> /srv/app/server.js && rm -f /srv/app/patch-v452.js
 COPY app/check-gates.py /srv/app/check-gates.py
 RUN python3 /srv/app/check-gates.py
