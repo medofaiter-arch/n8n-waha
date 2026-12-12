@@ -922,3 +922,28 @@ try {
   };
   console.log('[v494] definition/programming model-first armed');
 } catch (e) { console.log('[v494] skip ' + e.message); }
+
+// v495: ميزانية على الموديل — طلب إجابة قصيرة في المسار السريع + سقف ١١ ثانية ببديل مسجل (مفيش رد مقطوع)
+try {
+  var v495Base = askGemini;
+  askGemini = async function (chatId, text, mode, extra, modelName) {
+    var brief = '';
+    if (globalThis.v495ModelFirst) brief = '\n\nمهم: جاوب في سطرين كحد أقصى، من غير مقدمات ولا قوايم ولا عناوين.';
+    var p = v495Base(chatId, text, mode, String(extra || '') + brief, modelName);
+    if (!globalThis.v495ModelFirst) return p;
+    var r = await Promise.race([p, new Promise(function (res) { setTimeout(function () { res('__V495__'); }, 11000); })]);
+    if (r === '__V495__') {
+      console.log('[v495] model budget hit, short alternative');
+      try { await audit(String(chatId || ''), 'model_budget', 'model_budget', 'v495 11s cap'); } catch (e) {}
+      return 'السؤال ده محتاج وقت أطول شوية مني دلوقتي — ابعتلي تاني وأجاوبك 🙏';
+    }
+    return r;
+  };
+  var v495Route = needsWebSearch;
+  needsWebSearch = function (q) {
+    var r = v495Route(q);
+    try { globalThis.v495ModelFirst = (r === false); } catch (e) {}
+    return r;
+  };
+  console.log('[v495] model budget armed');
+} catch (e) { console.log('[v495] skip ' + e.message); }
