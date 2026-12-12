@@ -147,3 +147,32 @@ try {
   };
   console.log('[v463] personal questions never hit a search provider');
 } catch (e) { console.log('[v463] skip ' + e.message); }
+
+
+// v464: سلسلة الرد الفاضي — إعادة توليد مرتين وبعدها بديل مسجل. مفيش مستخدم يخرج من غير رد
+try {
+  var v464Base = presendPass;
+  var v464Fallback = 'معلش، مش قادر أرد دلوقتي — جرّب تاني 🙏';
+  var v464Clean = function (x) { return String(x == null ? '' : x).replace(/\s+/g, ' ').trim(); };
+  presendPass = async function (chatId, incoming, text, regen, opts) {
+    var out = await v464Base(chatId, incoming, text, regen, opts);
+    if (v464Clean(out)) return out;
+    if (typeof regen === 'function') {
+      for (var k = 1; k <= 2; k++) {
+        try {
+          var r = await regen();
+          if (v464Clean(r)) {
+            console.log('[v464] regenerated (try ' + k + ') chat=' + chatId);
+            try { await audit(chatId, 'reply_regenerated', 'reply_regenerated', 'v464 retry ' + k); } catch (e) {}
+            return await v464Base(chatId, incoming, r, null, opts);
+          }
+          console.log('[v464] regen try ' + k + ' still empty');
+        } catch (e) { console.log('[v464] regen try ' + k + ' failed: ' + e.message); }
+      }
+    }
+    console.log('[v464] fallback_sent chat=' + chatId);
+    try { await audit(chatId, 'fallback_sent', 'fallback_sent', 'v464 empty after 2 retries'); } catch (e) {}
+    return v464Fallback;
+  };
+  console.log('[v464] empty reply chain armed (regen x2 then fallback)');
+} catch (e) { console.log('[v464] skip ' + e.message); }
