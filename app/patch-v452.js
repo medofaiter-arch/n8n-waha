@@ -1297,3 +1297,51 @@ try {
   };
   console.log('[v500] search capped 15s, price needs a fresh date, no generic fallback on prices, guard unblocked');
 } catch (e) { console.log('[v500] skip ' + e.message); }
+
+// v501: أي طلب «تقرير/بحث عميق» بيتجاوز كل التصنيفات ويروح مسار التقرير، وأي سؤال مش سعري مايدخلش مسار الأسعار
+try {
+  var v501Res = /(تقرير|ريبورت|report|بحث عميق|ابحث بعمق|دراسه|دراسة|دراسه جدوى)/;
+  var v501Is = isResearchAsk;
+  isResearchAsk = function (t) {
+    var n = '';
+    try { n = norm(String(t == null ? '' : t)); } catch (e) { n = String(t == null ? '' : t); }
+    if (!n) return false;
+    if (v501Res.test(n)) {
+      console.log('[v501] research ask detected');
+      return true;
+    }
+    return v501Is(t);
+  };
+  var v501W = needsWebSearch;
+  needsWebSearch = function (q) {
+    var t = String(q == null ? '' : q);
+    var n = '';
+    try { n = norm(t); } catch (e) { n = t; }
+    if (v501Res.test(n)) {
+      try { audit('router', t.slice(0, 90), 'route_decided', 'v501 research bypass'); } catch (e) {}
+      console.log('[v501] research ask -> no search classification');
+      globalThis.v495ModelFirst = false;
+      return false;
+    }
+    return v501W(q);
+  };
+  var v501OA = ownerAnswer;
+  ownerAnswer = async function (chatId, text) {
+    var t = String(text == null ? '' : text);
+    var n = '';
+    try { n = norm(t); } catch (e) { n = t; }
+    if (v501Res.test(n)) {
+      try { globalThis.v495ModelFirst = false; } catch (e) {}
+      console.log('[v501] research ask on the owner path chat=' + chatId);
+    }
+    var r = await v501OA(chatId, text);
+    var s = String(r == null ? '' : r);
+    if (v501Res.test(n) && /(الملف فوق|مقدرتش أجهز رد|مش قادر أتأكد|مش قادر أديك تقرير|مش هقدر أديك تقرير)/.test(s)) {
+      console.log('[v501] research produced no file -> honest line');
+      try { await audit(String(chatId || ''), t.slice(0, 80), 'research_failed', 'v501 no file'); } catch (e) {}
+      return 'مقدرتش أطلع التقرير كملف دلوقتي. تحب أعملك ملخص قصير بمصادره في الشات بدل الملف؟';
+    }
+    return r;
+  };
+  console.log('[v501] research bypass + honest research failure line armed');
+} catch (e) { console.log('[v501] skip ' + e.message); }
