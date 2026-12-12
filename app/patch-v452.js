@@ -1832,3 +1832,52 @@ try {
   };
   console.log('[v515] stale guard only on the price route + research never blocks the chat');
 } catch (e) { console.log('[v515] skip ' + e.message); }
+
+// v516: التحية مسار حتمي قبل أي حاجة + مفيش «جرّب تسألني تاني» بدل إجابة + مين كتب/مؤلف = موديل
+try {
+  var v516Greet = /^(?:السلام عليكم|السلام عليكم ورحمة الله|السلام عليكم ورحمه الله|سلام عليكم|سلام)$/;
+  var v516H = handleMessage;
+  handleMessage = async function (p) {
+    try {
+      var c = String((p && (p.from || p.chatId)) || '');
+      var t = String((p && (p.body || p.text)) || '').trim();
+      if (c && t && (p && p.fromMe !== true) && t.length <= 40) {
+        var n = String(t).replace(/[\u064B-\u0652\u0670\u0640]/g, '').replace(/[^\u0621-\u064Aa-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+        if (v516Greet.test(n)) {
+          console.log('[v516] deterministic greeting chat=' + c);
+          try { await audit(c, t.slice(0, 60), 'fast_greeting', 'v516 greeting gate first'); } catch (e) {}
+          try { await send(c, 'وعليكم السلام ورحمة الله وبركاته 🌿'); } catch (e) {}
+          return;
+        }
+      }
+    } catch (e) {}
+    return v516H(p);
+  };
+  var v516S = send;
+  send = async function (chatId, text, opts) {
+    var t = String(text == null ? '' : text);
+    if (t.indexOf('لسه بدور') >= 0) {
+      var line = 'مش لاقي إجابة موثوقة للسؤال ده دلوقتي.';
+      try {
+        var m = t.match(/المصادر اللي دوّرت فيها:[^\n]*/);
+        if (m) line += '\n\n' + m[0];
+      } catch (e) {}
+      console.log('[v516] punt line -> honest not-found');
+      try { await audit(String(chatId || ''), t.slice(0, 90), 'no_answer_line', 'v516 replaced the punt'); } catch (e) {}
+      return v516S(chatId, line, opts);
+    }
+    return v516S(chatId, t, opts);
+  };
+  var v516W = needsWebSearch;
+  needsWebSearch = function (q) {
+    var s = String(q == null ? '' : q);
+    if (/(مين كتب|مين مؤلف|مين الف|مؤلف كتاب|كاتب رواية|مين اللي كتب)/.test(s)) {
+      console.log('[v516] who-wrote question -> model');
+      try { globalThis.v495ModelFirst = true; } catch (e) {}
+      try { audit('router', s.slice(0, 90), 'route_decided', 'v516 who-wrote model-first'); } catch (e) {}
+      return false;
+    }
+    return v516W(q);
+  };
+  console.log('[v516] greeting first, no punt line, who-wrote goes to the model');
+} catch (e) { console.log('[v516] skip ' + e.message); }
