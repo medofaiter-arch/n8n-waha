@@ -2429,3 +2429,43 @@ try {
   globalThis.v528Stage = true;
   console.log('[v528] final validation stage: empty, alert, sources, one-result — one place');
 } catch (e) { console.log('[v528] skip ' + e.message); }
+
+// v529: وقف حلقة البلع — ردودنا نفسها مايتعاملش معاها كرسالة داخلة + البديل مرة واحدة لكل رسالة
+try {
+  var v529Own = /^(?:\*ليث:\*\s*)?(?:مش لاقي إجابة واضحة للسؤال ده|تمام، شغال على التقرير|مش قادر أطلع تقرير|جمعت \d+ مصدر|ملاحظة: المصادر|اللي عندي:|وعليكم السلام|أهلاً بيك|صباح النور|مساء النور|مش لاقي سعر محدّث)/;
+  var v529Seen = {};
+  var v529Recent = {};
+  var v529H = handleMessage;
+  handleMessage = async function (p) {
+    var c = String((p && (p.from || p.chatId)) || '');
+    var t = String((p && (p.body || p.text)) || '');
+    var id = String((p && p.id) || '');
+    if (t && v529Own.test(t.trim())) {
+      console.log('[v529] our own line ignored chat=' + c);
+      try { await audit(c, t.slice(0, 60), 'own_line_ignored', 'v529 loop guard'); } catch (e) {}
+      return;
+    }
+    if (id) {
+      if (v529Seen[id]) { console.log('[v529] duplicate inbound id ignored'); return; }
+      v529Seen[id] = Date.now();
+      if (Object.keys(v529Seen).length > 500) { v529Seen = {}; }
+    }
+    return v529H(p);
+  };
+  var v529Send = send;
+  send = async function (chatId, text, opts) {
+    var c = String(chatId || '');
+    var t = String(text == null ? '' : text);
+    var k = c + '|' + t.slice(0, 120);
+    var now = Date.now();
+    if (v529Recent[k] && (now - v529Recent[k]) < 60000) {
+      console.log('[v529] duplicate send suppressed chat=' + c);
+      try { await audit(c, t.slice(0, 60), 'duplicate_suppressed', 'v529 same text within 60s'); } catch (e) {}
+      return false;
+    }
+    v529Recent[k] = now;
+    if (Object.keys(v529Recent).length > 300) { v529Recent = {}; }
+    return v529Send(chatId, t, opts);
+  };
+  console.log('[v529] own lines ignored, duplicate sends suppressed');
+} catch (e) { console.log('[v529] skip ' + e.message); }
