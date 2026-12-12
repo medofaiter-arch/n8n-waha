@@ -2761,7 +2761,7 @@ const server = http.createServer(async (req, res) => {
       try {
         globalThis.v482Last = null;
         globalThis.v482Dry = true;
-        await handleMessage({ from: simChat, id: 'sim-' + Date.now(), type: 'chat', body: simText, fromMe: true, source: 'simulate', timestamp: Math.floor(Date.now() / 1000) });
+        await handleMessage({ from: simChat, id: 'sim-' + Date.now(), type: 'chat', body: simText, fromMe: false, source: 'simulate', timestamp: Math.floor(Date.now() / 1000) });
       } catch (e) { simErr = String((e && e.message) || e); }
       finally { globalThis.v482Dry = false; }
       try { const cap = globalThis.v482Last; if (cap && String(cap.chat || '') === simChat) { simFinal = String(cap.text || ''); simCaptured = true; } } catch (e) {}
