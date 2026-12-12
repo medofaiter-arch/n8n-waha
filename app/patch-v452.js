@@ -39,3 +39,33 @@ try {
   };
   console.log('[v454] text send unified on outboundAllowed (patch-v452)');
 } catch (e) { console.log('[v454] skip ' + e.message); }
+
+// v455: حارس WAHA — يلاحظ إن WAHA مش بيرد، يسجل، ويعيد تشغيله بعد ٥ دقايق
+try {
+  var v455Fails = 0;
+  var v455Tick = async function () {
+    var ok = false;
+    try {
+      var r = await fetch('http://127.0.0.1:3000/ping', { signal: AbortSignal.timeout(8000) });
+      ok = r.status === 200;
+    } catch (e) { ok = false; }
+    if (ok) {
+      if (v455Fails >= 3) console.log('[v455] waha back after ' + v455Fails + ' failed pings');
+      v455Fails = 0;
+      return;
+    }
+    v455Fails++;
+    if (v455Fails === 3) {
+      console.log('[v455] waha_down (3 failed pings)');
+      try { await audit('system', 'waha', 'waha_down', 'v455 ping failed 3x'); } catch (e) {}
+    }
+    if (v455Fails >= 10) {
+      console.log('[v455] waha_restart: killing hung WAHA after ' + v455Fails + ' failed pings');
+      try { await audit('system', 'waha', 'waha_restart', 'v455 pkill after ' + v455Fails + ' failed pings'); } catch (e) {}
+      try { require('child_process').exec('pkill -f "dist/main" || true', function () {}); } catch (e) {}
+      v455Fails = 0;
+    }
+  };
+  setInterval(function () { v455Tick().catch(function () {}); }, 30000);
+  console.log('[v455] waha watchdog armed (30s ping, restart after ~5min down)');
+} catch (e) { console.log('[v455] skip ' + e.message); }
