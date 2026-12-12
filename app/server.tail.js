@@ -2453,7 +2453,13 @@ const server = http.createServer(async (req, res) => {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       const chat = String(url.searchParams.get('chat') || selfChatId() || '');
       const id = String(url.searchParams.get('id') || '');
+      const v453post = (req.method === 'POST' || url.searchParams.get('confirm') === '1');
       if (!chat || !id) { res.writeHead(400); return res.end('{"error":"chat and id required"}'); }
+      if (!v453post || !OWN_IDS.has(chat)) {
+        await audit(chat || 'admin', '/admin/sticker/send', 'gate_denied', 'v453 sticker blocked method=' + req.method + ' own=' + OWN_IDS.has(chat)).catch(() => {});
+        res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ ok: false, error: 'own chats only; POST or confirm=1 required' }));
+      }
       const out = await sendStickerById(chat, id);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ chat: chat, id: id, sent: out.ok, status: out.status, body: out.body }));
