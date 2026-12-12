@@ -463,3 +463,20 @@ try {
   };
   console.log('[v477] empty-reply guard on ownerAnswer armed');
 } catch (e) { console.log('[v477] skip ' + e.message); }
+
+// v478: بوابة الأسئلة الشخصية على مسار ownerAnswer نفسه — مفيش بحث، مفيش مصادر، إجابة من البلوك الداخلي
+try {
+  var v478Base = ownerAnswer;
+  ownerAnswer = async function (chatId, text) {
+    var raw = String(text == null ? '' : text);
+    var k = '';
+    try { k = v476Kind(v474Norm(raw)); } catch (e) { k = ''; }
+    if (k) {
+      console.log('[v478] personal (' + k + ') answered on the owner path, no search chat=' + chatId);
+      try { await audit(String(chatId || ''), raw.slice(0, 80), 'identity', 'v478 personal ' + k); } catch (e) {}
+      return v476Text(k);
+    }
+    return v478Base(chatId, text);
+  };
+  console.log('[v478] personal gate on ownerAnswer armed');
+} catch (e) { console.log('[v478] skip ' + e.message); }
