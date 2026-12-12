@@ -3015,7 +3015,7 @@ const server = http.createServer(async (req, res) => {
         if (tKind === 'inject-file') tOut = await sendFileBytes(tChat, Buffer.from('اختبار بوابة الملفات', 'utf8'), 'gate-test.txt', 'text/plain', 'اختبار');
         else if (tKind === 'inject-sticker') { const sr = await pool.query('select id from stickers order by id desc limit 1'); const sid = sr.rows[0] && sr.rows[0].id; tOut = sid ? await sendStickerById(tChat, sid) : { ok: false, error: 'no stickers stored' }; }
         else if (tKind === 'inject-voice') tOut = { ok: await voiceNote(tChat, 'اختبار بوابة الفويس') };
-        else if (tKind === 'typing-test') tOut = { ok: await typingOn(tChat) };
+        else if (tKind === 'typing-test') tOut = { ok: !!(await typingOn(tChat)) };
         else if (tKind === 'react-test') {
           let mid = '';
           try {
