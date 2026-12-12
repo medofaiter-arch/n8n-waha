@@ -2252,3 +2252,45 @@ try {
   };
   console.log('[v522] filters never empty a reply + empty sends blocked');
 } catch (e) { console.log('[v522] skip ' + e.message); }
+
+// v523: الحقائق مربوطة بالشات — ممنوع معلومة شات تبان في شات تاني
+try {
+  var v523ALS = null;
+  try { v523ALS = new (require('async_hooks').AsyncLocalStorage)(); } catch (e) { v523ALS = null; }
+  var v523Cur = function () {
+    try { var st = v523ALS && v523ALS.getStore(); return String((st && st.chat) || ''); } catch (e) { return ''; }
+  };
+  try { pool.query('alter table facts add column if not exists chat_id text').catch(function () {}); } catch (e) {}
+  var v523FL = factsList;
+  factsList = async function (chatId) {
+    var c = String(chatId || v523Cur() || '');
+    if (!c) return await v523FL();
+    var r = await pool.query('select text from facts where chat_id = $1 or chat_id is null order by id', [c]);
+    return r.rows.map(function (x) { return x.text; });
+  };
+  var v523FC = factsCommand;
+  factsCommand = async function (text, chatId) {
+    var c = String(chatId || v523Cur() || '');
+    var t = String(text == null ? '' : text).trim();
+    var m = t.match(/^(?:حفظت|احفظ|احفظلي|أحفظ|سجل|سجللي|خد\s*بالك|افتكر|افتكرلي|معلومة)\s*[:،]?\s+([\s\S]+)$/);
+    if (m && String(m[1]).trim().length >= 2) {
+      var fact = String(m[1]).trim();
+      await pool.query('insert into facts (text, chat_id) values ($1, $2)', [fact, c || null]);
+      console.log('[v523] fact saved chat=' + (c || '-'));
+      return 'تمام، حفظت: ' + fact;
+    }
+    if (/^(?:امسح الحقائق|مسح الحقائق|clear facts)$/.test(norm(t))) {
+      if (!c) return 'مش عارف أمسح من غير شات معروف.';
+      await pool.query('delete from facts where chat_id = $1', [c]);
+      return 'مسحت حقائق الشات ده.';
+    }
+    return v523FC(t, c);
+  };
+  var v523H = handleMessage;
+  handleMessage = async function (p) {
+    var c = String((p && (p.from || p.chatId)) || '');
+    if (!v523ALS) return v523H(p);
+    return v523ALS.run({ chat: c }, function () { return v523H(p); });
+  };
+  console.log('[v523] facts scoped per chat + async-local chat id');
+} catch (e) { console.log('[v523] skip ' + e.message); }
