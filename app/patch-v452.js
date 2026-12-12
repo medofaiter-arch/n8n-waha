@@ -2381,3 +2381,32 @@ try {
   };
   console.log('[v525] route activation guards: sources need a search, alerts are not replies, inbox needs an inbox ask');
 } catch (e) { console.log('[v525] skip ' + e.message); }
+
+// v526: شات محمد مايفضلش ساكت — لو الدورة مابعتتش أي حاجة، رد حتمي بدل البلع
+try {
+  var v526ALS = new (require('async_hooks').AsyncLocalStorage)();
+  var v526Send = send;
+  send = async function (chatId, text, opts) {
+    try { var st0 = v526ALS.getStore(); if (st0 && String(chatId || '') === st0.chat) st0.sent = true; } catch (e) {}
+    return v526Send(chatId, text, opts);
+  };
+  var v526H = handleMessage;
+  handleMessage = async function (p) {
+    var c = String((p && (p.from || p.chatId)) || '');
+    var t = String((p && (p.body || p.text)) || '');
+    var own = false;
+    try { own = OWN_IDS.has(c); } catch (e) { own = false; }
+    if (!c || !t || !own) return v526H(p);
+    var st = { chat: c, sent: false };
+    await v526ALS.run(st, function () { return v526H(p); });
+    await new Promise(function (r) { setTimeout(r, 2000); });
+    var mode = 'canned';
+    try { mode = await getSetting('mode', 'canned'); } catch (e) {}
+    if (!st.sent && mode !== 'smart') {
+      console.log('[v526] no reply this turn -> deterministic fallback chat=' + c);
+      try { await audit(c, t.slice(0, 80), 'no_reply_fallback', 'v526 deterministic fallback'); } catch (e) {}
+      try { await send(c, 'مش لاقي إجابة واضحة للسؤال ده. اكتبه بطريقة تانية أو قولي محتاج إيه بالظبط وأنا أساعدك.'); } catch (e) {}
+    }
+  };
+  console.log('[v526] owner chat never ends silent in canned mode');
+} catch (e) { console.log('[v526] skip ' + e.message); }
