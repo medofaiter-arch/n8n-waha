@@ -298,10 +298,11 @@ try {
 // v474: أي سؤال عن ليث نفسه أو عن مزوّده — يتجاهل البحث خالص ويترد من البلوك الداخلي
 try {
   var v474Pat = /(طبعتك|طبعتك ايه|طبيعتك|موديل|شغال على انهي|شغال علي انهي|شغال على أي|بتعملي ايه|بتعمل ايه|بتعملى ايه|بتعملوا ايه|بتشتغل ايه|مساعدة مين|مساعد مين|بتساعد مين|بتساعدي مين|تبع مين|مين عملك|مين عاملك|مين اللي عملك|مين صنعك|مين برمجك|مين مطورك|مين مبرمجك|انتي مساعدة مين|انت مساعد مين|مين محمد ده|انت مين بظبط|انتي مين بظبط)/;
+  var v474Norm = function (x) { return String(x || '').replace(/[\u064B-\u0652\u0670\u0640]/g, '').replace(/[\u0623\u0625\u0622\u0671]/g, '\u0627'); };
   var v474Base = needsWebSearch;
   needsWebSearch = function (q) {
     var t = String(q || '');
-    if (v474Pat.test(t)) {
+    if (v474Pat.test(v474Norm(t))) {
       console.log('[v474] self/identity question, search skipped');
       try { audit('search', t.slice(0, 80), 'search_skipped_personal', 'v474 self/identity'); } catch (e) {}
       return false;
