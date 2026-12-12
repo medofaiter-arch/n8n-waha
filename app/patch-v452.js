@@ -784,7 +784,7 @@ try {
     try {
       if (t0) {
         var ms = Date.now() - t0;
-        await audit(c, String(ms), 'total_latency_ms', 'v489 from inbound to send');
+        await audit(c, String(ms), 'total_latency_ms', 'route=' + (Number(globalThis.search_ok) === 1 ? 'search' : 'model') + ' v489 inbound->send');
         console.log('[v489] total latency ' + ms + 'ms chat=' + c);
         v489Start.delete(c);
       }
