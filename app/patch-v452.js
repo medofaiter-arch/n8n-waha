@@ -385,3 +385,61 @@ try {
   };
   console.log('[v475] sources only from this turn search (pools closed)');
 } catch (e) { console.log('[v475] skip ' + e.message); }
+
+// v476: أي سؤال عن محمد أو ليث أو علاقتهم = صفر بحث خارجي، وإجابة من البلوك الداخلي بس
+try {
+  var v476Subj = /(محمد|ليث)/;
+  var v476Attr = /(عمره|كام سنة|سنه كام|عاش|عايش|مواليد|ميلاده|تاريخ ميلاده|رقمه|رقم موبايله|رقم تليفونه|رقم الموبايل|رقم التليفون|شغله|بيشتغل|وظيفته|اهله|اسرته|عياله|مراته|اخوه|اخته|ابوه|امه|عنوانه|ساكن فين|فلوسه|حسابه)/;
+  var v476Poss = /(اهله|اسرته|عياله|مراته|اخوه|اخته|ابوه|امه|عمره|شغله|رقمه|بيته|عنوانه)/;
+  var v476Rel = /(انا مين|مين انا|بالنسبة لك|بالنسبالك|علاقتنا|بيني وبينك|بتعرفني|تعرفني|بتعرف عني|تعرف عني|مين محمد|محمد مين|اسم محمد|اسمه ايه|عن نفسك|اسمك ايه)/;
+  var v476Love = /(بتحبني|بتحب محمد|بتكرهني|بتكره محمد|بتحب حد|مشاعرك|بتحس ناحيتي)/;
+  var v476World = /(صلاح|مباراة|ماتش|لاعب|المنتخب|فيلم|مسلسل|ممثل|مطرب|اغنية|أغنية|النبي|صلى الله|شركة|بنك|مطعم|مستشفى|جامعة|مدرسه|مدرسة)/;
+  var v476Recent = function () {
+    var best = 0, txt = '';
+    try {
+      Array.from(v349Raw.values()).forEach(function (x) {
+        if (x && x.at && (Date.now() - x.at) < 300000 && x.at > best) { best = x.at; txt = String(x.t || ''); }
+      });
+    } catch (e) {}
+    return txt;
+  };
+  var v476Kind = function (n) {
+    if (!n) return '';
+    if (v476World.test(n)) return '';
+    if (v476Love.test(n)) return 'love';
+    if (v476Rel.test(n)) return 'rel';
+    if (v476Subj.test(n) && v476Attr.test(n)) return 'attr';
+    var prev = v476Recent();
+    if (prev && v476Poss.test(n) && v476Subj.test(v474Norm(prev))) return 'attr';
+    return '';
+  };
+  var v476Text = function (k) {
+    if (k === 'rel') return 'إنت محمد، وأنا ليث مساعدك الشخصي.';
+    if (k === 'love') return 'أنا مساعدك يا محمد، ومش عندي مشاعر — بس شغلي إني أساعدك في أي حاجة.';
+    return 'معنديش المعلومة دي.';
+  };
+  var v476W = needsWebSearch;
+  needsWebSearch = function (q) {
+    var t = String(q == null ? '' : q);
+    var k = v476Kind(v474Norm(t));
+    if (k) {
+      console.log('[v476] personal (' + k + '), search skipped');
+      try { audit('search', t.slice(0, 80), 'search_skipped_personal', 'v476 personal ' + k); } catch (e) {}
+      return false;
+    }
+    return v476W(q);
+  };
+  var v476I = identityReply;
+  identityReply = function (t) {
+    var r = v476I(t);
+    if (r) return r;
+    var s = String(t == null ? '' : t).trim();
+    if (!s || s.length > 140) return '';
+    var k = v476Kind(v474Norm(s));
+    if (!k) return r;
+    console.log('[v476] personal answered from internal block (' + k + ')');
+    try { audit('identity', s.slice(0, 80), 'identity', 'v476 personal ' + k); } catch (e) {}
+    return v476Text(k);
+  };
+  console.log('[v476] personal subject gate armed');
+} catch (e) { console.log('[v476] skip ' + e.message); }
