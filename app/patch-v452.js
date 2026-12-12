@@ -947,3 +947,35 @@ try {
   };
   console.log('[v495] model budget armed');
 } catch (e) { console.log('[v495] skip ' + e.message); }
+
+// v496: حارس صمت على كل المسارات — لو مفيش رد اتبعت في ٢٠ ثانية، بديل مسجل
+try {
+  globalThis.v496Sent = globalThis.v496Sent || {};
+  var v496Base = handleMessage;
+  handleMessage = async function (p) {
+    var c = String((p && (p.from || p.chatId)) || '');
+    if (!c) return v496Base(p);
+    var t0 = Date.now();
+    var fired = false;
+    var timer = setTimeout(async function () {
+      try {
+        if (fired) return;
+        var last = Number((globalThis.v496Sent || {})[c] || 0);
+        if (last >= t0) return;
+        fired = true;
+        console.log('[v496] silence guard fired chat=' + c);
+        try { await audit(c, 'silence_20s', 'silence_guard', 'v496 no reply in 20s'); } catch (e) {}
+        try { await send(c, 'معلش، الرد واخد وقت أطول من المعتاد — ابعتلي تاني 🙏'); } catch (e) {}
+      } catch (e) {}
+    }, 20000);
+    if (timer.unref) timer.unref();
+    try { return await v496Base(p); }
+    finally { clearTimeout(timer); }
+  };
+  var v496Send = send;
+  send = async function (chatId, text, opts) {
+    try { globalThis.v496Sent[String(chatId || '')] = Date.now(); } catch (e) {}
+    return v496Send(chatId, text, opts);
+  };
+  console.log('[v496] silence guard armed (20s)');
+} catch (e) { console.log('[v496] skip ' + e.message); }
