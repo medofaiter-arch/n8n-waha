@@ -2109,3 +2109,116 @@ try {
   };
   console.log('[v520] local arithmetic without eval, zero model');
 } catch (e) { console.log('[v520] skip ' + e.message); }
+
+// v521: تحية+سؤال = التحية بادئة والباقي يتحسب · الحفظ والاسترجاع · رسالة نتيجة واحدة لكل تقرير
+try {
+  var v521Greet = /^(?:السلام\s*عليكم(?:\s*ورحمة\s*الله(?:\s*وبركاته)?)?|سلام\s*عليكم|أهلا|اهلا|أهلًا|هاي|هلا|هلو|صباح\s*الخير|صباح\s*النور|مساء\s*الخير|مساء\s*النور|ازيك|إزيك)[\s،,.:!؟?-]+/;
+  var v521GreetBack = function (g) {
+    var s = String(g || '');
+    if (/(السلام|سلام)/.test(s)) return 'وعليكم السلام';
+    if (/(صباح)/.test(s)) return 'صباح النور';
+    if (/(مساء)/.test(s)) return 'مساء النور';
+    return 'أهلاً بيك';
+  };
+  var v521H = handleMessage;
+  handleMessage = async function (p) {
+    try {
+      var c = String((p && (p.from || p.chatId)) || '');
+      var t = String((p && (p.body || p.text)) || '');
+      if (c && t && !v519Ours.test(t.trim())) {
+        var g = String(t).match(v521Greet);
+        if (g) {
+          var rest = String(t).slice(g[0].length).trim();
+          if (rest.length > 2) {
+            var r = v520Calc(rest);
+            if (r) {
+              console.log('[v521] greeting + math: ' + r.expr + ' = ' + r.value);
+              try { await audit(c, String(t).slice(0, 80), 'local_math', 'v521 greet+math ' + r.expr); } catch (e) {}
+              try { await send(c, v521GreetBack(g[0]) + ' — الناتج: ' + v520Fmt(r.value)); } catch (e) {}
+              return;
+            }
+          }
+        }
+      }
+    } catch (e) { console.log('[v521] greet+math failed: ' + String((e && e.message) || e)); }
+    return v521H(p);
+  };
+  var v521FC = factsCommand;
+  factsCommand = async function (text) {
+    var t = String(text == null ? '' : text).trim();
+    var m = t.match(/^(?:حفظت|احفظ|احفظلي|أحفظ|سجل|سجللي|خد\s*بالك|افتكر|افتكرلي|معلومة)\s*[:،]?\s+([\s\S]+)$/);
+    if (m && String(m[1]).trim().length >= 2) {
+      var fact = String(m[1]).trim();
+      await pool.query('insert into facts (text) values ($1)', [fact]);
+      console.log('[v521] fact saved: ' + fact.slice(0, 80));
+      return 'تمام، حفظت: ' + fact;
+    }
+    return v521FC(text);
+  };
+  var v521Recall = /(بتاعي|بتاعتي|اللي قلتلك|اللي حفظت|اللي سجلت|فاكر|فاكرة|افتكرت|قولي اللي|الموعد|الميعاد|حفظته)/;
+  var v521H2 = handleMessage;
+  handleMessage = async function (p) {
+    try {
+      var c = String((p && (p.from || p.chatId)) || '');
+      var t = String((p && (p.body || p.text)) || '');
+      if (c && t && v521Recall.test(t) && !v517IsSocial(t) && !v519Ours.test(t.trim())) {
+        var facts = [];
+        try { facts = await factsList(); } catch (e) { facts = []; }
+        if (facts.length) {
+          console.log('[v521] recall question with ' + facts.length + ' facts');
+          var a = '';
+          try { a = await composeFromFacts(t, facts, c); } catch (e) { a = ''; }
+          if (a && a !== CANNOT_ANSWER) {
+            try { await audit(c, t.slice(0, 80), 'facts_recall', 'v521 answered from ' + facts.length + ' facts'); } catch (e) {}
+            try { await send(c, String(a).slice(0, 900)); } catch (e) {}
+            return;
+          }
+        }
+      }
+    } catch (e) { console.log('[v521] recall failed: ' + String((e && e.message) || e)); }
+    return v521H2(p);
+  };
+  // حالة التقرير: إقرار واحد + نتيجة واحدة بالظبط لكل طلب
+  var v521State = {};
+  var v521Key = function (chatId) { return String(chatId || ''); };
+  var v521New = function (chatId) { v521State[v521Key(chatId)] = { ack: false, result: false, at: Date.now() }; };
+  var v521S = send;
+  send = async function (chatId, text, opts) {
+    var t = String(text == null ? '' : text);
+    var k = v521Key(chatId);
+    var st = v521State[k];
+    if (st && (Date.now() - st.at) < 600000) {
+      if (t.indexOf('شغال على التقرير') >= 0 || t.indexOf('بجهز تقرير') >= 0) {
+        if (st.ack) {
+          console.log('[v521] duplicate ack suppressed');
+          try { await audit(k, 'ack', 'report_duplicate_suppressed', 'v521 ack already sent'); } catch (e) {}
+          return true;
+        }
+        st.ack = true;
+        return v521S(chatId, t, opts);
+      }
+      if (/(مش قادر أكتب|مش لاقي مصادر كفاية|جهزت الملف|ملخص سريع مش تقرير|تحليل شامل|مش قادر أطلع تقرير)/.test(t)) {
+        if (st.result) {
+          console.log('[v521] duplicate report result suppressed');
+          try { await audit(k, t.slice(0, 60), 'report_duplicate_suppressed', 'v521 result already sent'); } catch (e) {}
+          return true;
+        }
+        st.result = true;
+        return v521S(chatId, t, opts);
+      }
+    }
+    return v521S(chatId, t, opts);
+  };
+  var v521H3 = handleMessage;
+  handleMessage = async function (p) {
+    try {
+      var c = String((p && (p.from || p.chatId)) || '');
+      var t = String((p && (p.body || p.text)) || '');
+      if (c && t && v506Res.test(t) && !v519Ours.test(t.trim())) {
+        v521New(c);
+      }
+    } catch (e) {}
+    return v521H3(p);
+  };
+  console.log('[v521] greeting prefix + facts save/recall + one result per report');
+} catch (e) { console.log('[v521] skip ' + e.message); }
