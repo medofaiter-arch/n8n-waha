@@ -4029,7 +4029,7 @@ function pdfTokensEngine() {
     };
     for (const b of blocks) {
       if (b.type === 'title') { y += 6; ensure(40); para(b.text, 19, 10); }
-      else if (b.type === 'h2') { y += 8; ensure(30); para(b.text, 13.5, 4); }
+      else if (b.type === 'h2') { y += 8; ensure(72); para(b.text, 13.5, 4); }
       else if (b.type === 'p') para(b.text, 11.5, 5);
       else if (b.type === 'li') para('- ' + b.text, 11.5, 2);
       else if (b.type === 'src') para(b.text, 8.5, 1);
