@@ -1,3 +1,4 @@
+
 // ===== v362: صف in لكل رسالة داخلة + تعطيل livePrice + شيل وقت الهدوء =====
 console.log('[app] build: v362-inlog-noprice-noquiet');
 try {
@@ -13,8 +14,12 @@ handleMessage = async function (p) {
   try {
     const chat = String((p && (p.from || p.chatId)) || '');
     const raw = String((p && (p.body || p.text)) || '');
-    const isMine = p && (p.fromMe === true);
-    if (raw && !isMine) {
+    let isEcho = false;
+    try {
+      const last = sentRecent.get(chat);
+      isEcho = !!(last && last.text === raw && Date.now() - last.ts < 120000);
+    } catch (e2) {}
+    if (raw && !isEcho) {
       await audit(chat, raw.slice(0, 2000), 'in', 'v362 incoming');
     }
   } catch (e) { console.log('[v362] in-log failed: ' + String((e && e.message) || e)); }
