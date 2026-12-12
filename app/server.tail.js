@@ -3293,7 +3293,7 @@ async function bootSweep() {
   if (BOOT_SWEEP_DONE) return;
   BOOT_SWEEP_DONE = true;
   try {
-    const r = await pool.query("select a.id, a.chat_id, a.text from audit_log a where a.kind='inbound' and a.created_at > now() - interval '30 minutes' and a.created_at < now() - interval '90 seconds' and not exists (select 1 from audit_log b where b.chat_id=a.chat_id and b.id > a.id and b.kind in ('sent','sim','blocked','failed','boot_sweep')) order by a.id asc limit 5");
+    const r = await pool.query("select a.id, a.chat_id, a.text from audit_log a where a.kind in ('inbound','in') and a.created_at > now() - interval '30 minutes' and a.created_at < now() - interval '90 seconds' and not exists (select 1 from audit_log b where b.chat_id=a.chat_id and b.id > a.id and b.kind in ('sent','sim','blocked','failed','boot_sweep','file_out','research_pdf','handled_ok','dropped_stale','no_reply','chat_inactive','blocked_external','answered')) order by a.id asc limit 5");
     const rows = r.rows || [];
     if (!rows.length) { console.log('[boot] sweep: nothing unanswered'); return; }
     console.log('[boot] sweep: ' + rows.length + ' unanswered inbound -> answering once');
