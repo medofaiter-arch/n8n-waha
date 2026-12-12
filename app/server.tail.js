@@ -2757,7 +2757,7 @@ const server = http.createServer(async (req, res) => {
       try { simFinal = await ownerAnswer(simChat, simText); } catch (e) { simErr = String((e && e.message) || e); }
       const simRows = (await pool.query('select id, kind, reason, text from audit_log where id > $1 order by id', [simBase])).rows;
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify({ chat: simChat, text: simText, final: String(simFinal == null ? '' : simFinal), has_sources: /المصادر/.test(String(simFinal || '')), searched: simRows.some((r) => String(r.kind || '').indexOf('search') === 0), audit: simRows, error: simErr }));
+      return res.end(JSON.stringify({ chat: simChat, text: simText, final: String(simFinal == null ? '' : simFinal), has_sources: /المصادر/.test(String(simFinal || '')), searched: simRows.some((r) => String(r.kind || '') === 'search_q'), audit: simRows, error: simErr }));
     }
     if (url.pathname === '/admin/compose') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
