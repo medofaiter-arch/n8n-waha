@@ -704,3 +704,41 @@ try {
   };
   console.log('[v487] headline fragment filter armed');
 } catch (e) { console.log('[v487b] skip ' + e.message); }
+
+// v488: شيل أي سطر بعد الأول مفيهوش علامة جملة — دي بقايا نص مصادر ملزوق
+try {
+  var v488Strip = function (s) {
+    var lines = String(s == null ? '' : s).split('\n');
+    if (lines.length < 2) return { text: String(s == null ? '' : s), changed: false };
+    var out = [lines[0]];
+    var changed = false;
+    for (var i = 1; i < lines.length; i++) {
+      var t = lines[i].trim();
+      if (!t) { out.push(lines[i]); continue; }
+      var isBullet = /^([•\-*]|[\u0661-\u0669]|\d+[.)])/.test(t);
+      var hasEnd = /[.!?؟]/.test(t);
+      if (!hasEnd && !isBullet && t.length < 240) { changed = true; continue; }
+      out.push(lines[i]);
+    }
+    if (!changed) return { text: String(s == null ? '' : s), changed: false };
+    return { text: out.join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\s+|\s+$/g, ''), changed: true };
+  };
+  var v488P = presendPass;
+  presendPass = async function (chatId, incoming, text, regen, opts) {
+    var r = await v488P(chatId, incoming, text, regen, opts);
+    var s0 = String(r == null ? '' : r);
+    if (!s0) return r;
+    var res = v488Strip(s0);
+    if (!res.changed) return r;
+    console.log('[v488] trailing fragments stripped chat=' + chatId);
+    try { await audit(String(chatId || ''), res.text.slice(-90), 'raw_source_stripped', 'v488 trailing fragments'); } catch (e) {}
+    return res.text;
+  };
+  var v488Base = send;
+  send = async function (chatId, text, opts) {
+    var t = String(text == null ? '' : text);
+    try { var f = v488Strip(t); if (f.changed) { console.log('[v488] final strip before send'); t = f.text; } } catch (e) {}
+    return v488Base(chatId, t, opts);
+  };
+  console.log('[v488] trailing fragment filter armed');
+} catch (e) { console.log('[v488] skip ' + e.message); }
