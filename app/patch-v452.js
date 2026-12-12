@@ -1506,3 +1506,38 @@ try {
   };
   console.log('[v507] clean research topic + no self-reply on our own report lines');
 } catch (e) { console.log('[v507] skip ' + e.message); }
+
+// v508: مسار التقرير بيتنفذ من فوق خالص — الموضوع من السؤال الخام، والفشل بيطلع ملخص بمصادره
+try {
+  var v508H = handleMessage;
+  handleMessage = async function (p) {
+    try {
+      var chat = String((p && (p.from || p.chatId)) || '');
+      var raw = String((p && (p.body || p.text)) || '');
+      var own = false;
+      try { own = !!(OWN_IDS && OWN_IDS.has(chat)); } catch (e) { own = false; }
+      if (own && raw && !v507Self.test(raw.trim()) && v506Res.test(raw)) {
+        var topic = v507Clean(raw);
+        if (topic && topic.length > 3) {
+          console.log('[v508] research topic from the raw ask: ' + topic.slice(0, 60));
+          try { await audit(chat, topic.slice(0, 120), 'research_started', 'v508 raw ask'); } catch (e) {}
+          var out = '';
+          try { out = await researchReport(topic, chat, {}); } catch (e) { console.log('[v508] research failed: ' + String((e && e.message) || e)); out = ''; }
+          if (out && String(out).trim()) return;
+          console.log('[v508] no file -> sources summary instead of a promise');
+          try { await audit(chat, topic.slice(0, 100), 'research_failed', 'v508 no file, summary instead'); } catch (e) {}
+          var sum = '';
+          try { sum = await onChatSearchAnswer(chat, topic); } catch (e) { sum = ''; }
+          sum = String(sum == null ? '' : sum).trim();
+          try {
+            if (sum && sum.indexOf('مش لاقي') < 0) await send(chat, 'مقدرتش أطلع التقرير كملف دلوقتي، وده ملخص سريع بمصادره:\n\n' + sum.slice(0, 900));
+            else await send(chat, 'مقدرتش أطلع التقرير كملف دلوقتي ومفيش مصادر كفاية أعمل منها ملخص موثوق. حدد الموضوع أكتر (بلد/سنة/نوع العقار) وأنا أعيد المحاولة.');
+          } catch (e) { console.log('[v508] fallback send failed: ' + String((e && e.message) || e)); }
+          return;
+        }
+      }
+    } catch (e) { console.log('[v508] research guard failed: ' + String((e && e.message) || e)); }
+    return v508H(p);
+  };
+  console.log('[v508] research runs from the raw ask with an honest fallback');
+} catch (e) { console.log('[v508] skip ' + e.message); }
