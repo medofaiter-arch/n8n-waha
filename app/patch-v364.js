@@ -46,7 +46,7 @@ try {
           const hay = norm(String((s && s.title) || ''));
           return ty.words.some((w) => hay.indexOf(norm(w)) >= 0);
         });
-        if (keep.length >= 1) {
+        if (keep.length >= 3) {
           res.sources = keep;
           await audit('search', qq.slice(0, 160), 'search_filter', 'kept ' + keep.length + ' of ' + srcs.length).catch(() => {});
         } else {
