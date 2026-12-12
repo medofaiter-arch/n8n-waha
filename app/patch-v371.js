@@ -27,6 +27,7 @@ try {
         if (done >= 3) break;
         const u = String((s && s.url) || '');
         if (!u || !/^https?:/i.test(u)) continue;
+        if (/(facebook|instagram|tiktok|twitter|x\.com|pinterest|youtube|youtu\.be)/i.test(u)) { await audit('search', u.slice(0, 160), 'page_blocked', 'social host skipped').catch(() => {}); continue; }
         if (String((s && s.text) || '').length > 400) continue;
         try {
           const r = await publicFetch(u, { timeout: 6000, maxBytes: 2 * 1024 * 1024 });
@@ -41,7 +42,7 @@ try {
           }
           const html = await r.text();
           const txt = v371Strip(html).slice(0, 4000);
-          if (txt.length < 200) {
+          if (txt.length < 80) {
             await audit('search', u.slice(0, 160), 'page_blocked', 'too little text ' + txt.length).catch(() => {});
             continue;
           }
