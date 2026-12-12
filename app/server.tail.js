@@ -2988,10 +2988,26 @@ const server = http.createServer(async (req, res) => {
     }
     if (/^\/admin\/(inject-file|inject-sticker|inject-voice|react-test|typing-test)$/.test(url.pathname)) {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
-      const tChat = String(url.searchParams.get('chat') || '').trim();
-      const tConfirm = String(url.searchParams.get('confirm') || '') === '1';
       const tKind = url.pathname.split('/').pop();
-      if (!OWN_IDS.has(tChat)) { await audit(tChat || 'admin', tKind, 'inject_denied', 'v451 owner chats only').catch(() => {}); res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ ok: false, error: 'owner chats only' })); }
+      let v465B = {};
+      if (req.method === 'POST') { try { v465B = (await readReqJson(req)) || {}; } catch (e) { v465B = {}; } }
+      const v465Pick = String(url.searchParams.get('chat') || url.searchParams.get('to') || url.searchParams.get('jid') || v465B.chat || v465B.to || v465B.jid || '').trim();
+      const v465Norm = function (x) {
+        var s = String(x || '').trim().toLowerCase();
+        if (!s) return '';
+        if (s.indexOf('@') < 0) {
+          var d = s.replace(/[^0-9]/g, '');
+          if (d && OWN_IDS.has(d + '@c.us')) return d + '@c.us';
+          if (d && OWN_IDS.has(d + '@lid')) return d + '@lid';
+        }
+        return s;
+      };
+      let tChat = v465Norm(v465Pick);
+      if (!tChat) { try { tChat = String(selfChatId() || ''); } catch (e) { tChat = ''; } }
+      const v465Conf = String(url.searchParams.get('confirm') || (v465B.confirm == null ? '' : v465B.confirm));
+      const tConfirm = v465Conf === '1' || v465Conf === 'true';
+      console.log('[v465] ' + tKind + ' chat=' + tChat + ' confirm=' + tConfirm + ' method=' + req.method);
+      if (!OWN_IDS.has(tChat)) { await audit(tChat || 'admin', tKind, 'inject_denied', 'v465 owner chats only').catch(() => {}); res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ ok: false, error: 'owner chats only', chat: tChat })); }
       if (req.method !== 'POST') { res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ ok: false, error: 'POST only' })); }
       if (!tConfirm) { await audit(tChat, tKind, 'inject_denied', 'v451 confirm=1 required').catch(() => {}); res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ ok: false, error: 'confirm=1 required' })); }
       let tOut = { ok: false, error: 'unknown' };
