@@ -2,13 +2,12 @@
 var V403_SRC_AT = 0;
 try {
   var v403cap = v390cap;
-  v390cap = function (args) { var before = String(typeof V385_SRC === 'undefined' ? '' : V385_SRC); try { v403cap(args); } catch (e) {} if (String(V385_SRC || '') !== before) V403_SRC_AT = Date.now(); };
+  v390cap = function (args) { var before = ''; try { v403cap(args); } catch (e) {} /* v475: no global pool reads */ };
 } catch (e) { console.log('[v403] cap wrap skip ' + e.message); }
 function v403Doms() {
   var doms = [];
   try {
-    var pools = [String(typeof V385_SRC === 'undefined' ? '' : V385_SRC)];
-    try { if (typeof v392Hosts !== 'undefined' && v392Hosts.length) pools.push(v392Hosts.map(function (h) { return 'https://' + h; }).join(' ')); } catch (e) {}
+    var pools = [];
     for (var pi = 0; pi < pools.length && doms.length < 4; pi++) {
       var m = pools[pi].match(/https?:\/\/([^\/\s)"'<>]+)/g) || [];
       for (var i = 0; i < m.length && doms.length < 4; i++) {
