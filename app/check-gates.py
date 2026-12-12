@@ -107,3 +107,15 @@ if '[v516] deterministic greeting chat=' not in src:
     print('[gates] FAIL: بوابة التحية الحتمية مش موجودة')
     sys.exit(1)
 print('[gates] ok: deterministic greeting gate present')
+
+# v517: ممنوع مطابقة سؤال بنصه في مسارات التصنيف
+import re as _re2
+_badq = []
+for _m in _re2.finditer(r"/[^/\n]{0,200}؟[^/\n]{0,60}/", src):
+    body = _m.group(0)
+    if len(_re2.findall(r"[\u0621-\u064A]+", body)) >= 3:
+        _badq.append(body[:80])
+if _badq:
+    print('[gates] FAIL: مطابقة سؤال بنصه في مسار تصنيف: ' + ' | '.join(_badq[:3]))
+    sys.exit(1)
+print('[gates] ok: no literal question matching in classification')
