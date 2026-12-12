@@ -1881,3 +1881,72 @@ try {
   };
   console.log('[v516] greeting first, no punt line, who-wrote goes to the model');
 } catch (e) { console.log('[v516] skip ' + e.message); }
+
+// v517: النية من بنية الرسالة — تحية خالصة / حساب / طلب تقرير، مش قاموس أسئلة
+try {
+  // تحية = رسالة اجتماعية خالصة: مفيش أرقام، مفيش علامة سؤال، مفيش فعل طلب، وكل كلمة من قاموس اجتماعي مغلق
+  var v517SocialTok = /^(?:السلام|سلام|وعليكم|عليكم|ورحمة|ورحمه|الله|وبركاته|وبركات|أهلا|اهلا|أهلًا|اهلن|هاي|هلا|هلو|هايلو|صباح|مساء|النور|الخير|الخيري|ازيك|إزيك|ازيكم|اخبارك|أخبارك|اخباركوا|عامل|عامله|عاملة|ايه|إيه|يا|ليث|تمام|شكرا|شكرًا|متشكر|تسلم|تسلملي|باي|تصبح|على|خير|مرحبا|مرحبًا|كيف|حالك|حالكم|good|morning|evening|hi|hello|hey)$/;
+  var v517GreetCore = /(السلام|سلام|أهلا|اهلا|مرحبا|هاي|هلا|هلو|صباح|مساء|ازيك|إزيك|اخبارك|أخبارك|شكرا|شكرًا|متشكر|تسلم|باي|تصبح|hi|hello|hey|good)/;
+  var v517IsSocial = function (t) {
+    var s = String(t == null ? '' : t).trim();
+    if (!s || s.length > 40) return false;
+    if (/[0-9\u0660-\u0669]/.test(s)) return false;
+    if (/[?؟]/.test(s)) return false;
+    var n = s.replace(/[\u064B-\u0652\u0670\u0640]/g, '').replace(/[^\u0621-\u064Aa-zA-Z ]+/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (!n) return false;
+    if (!v517GreetCore.test(n)) return false;
+    var toks = n.split(' ').filter(Boolean);
+    if (!toks.length || toks.length > 6) return false;
+    for (var i = 0; i < toks.length; i++) { if (!v517SocialTok.test(toks[i])) return false; }
+    return true;
+  };
+  var v517Reply = function (n) {
+    if (/(السلام|سلام)/.test(n)) return 'وعليكم السلام ورحمة الله وبركاته 🌿';
+    if (/(شكرا|شكرًا|متشكر|تسلم)/.test(n)) return 'العفو 🙏 تحت أمرك.';
+    if (/(صباح)/.test(n)) return 'صباح النور ☀️';
+    if (/(مساء)/.test(n)) return 'مساء النور 🌇';
+    if (/(باي|تصبح)/.test(n)) return 'تصبح على خير 🌙';
+    return 'أهلاً بيك 👋 محتاج حاجة؟';
+  };
+  var v517H = handleMessage;
+  handleMessage = async function (p) {
+    try {
+      var c = String((p && (p.from || p.chatId)) || '');
+      var t = String((p && (p.body || p.text)) || '');
+      if (c && t && (p && p.fromMe !== true) && v517IsSocial(t)) {
+        console.log('[v517] pure social message -> deterministic greeting chat=' + c);
+        try { await audit(c, t.slice(0, 60), 'fast_greeting', 'v517 structural social gate'); } catch (e) {}
+        try { await send(c, v517Reply(t)); } catch (e) {}
+        return;
+      }
+    } catch (e) {}
+    return v517H(p);
+  };
+  // الحساب: أرقام + علامة عملية (رموز أو كلمات أو كسور أو أس) — تغلب أي كلمة سعرية
+  var v517D = '[0-9\u0660-\u0669]';
+  var v517Math = new RegExp('[×÷+−*/^]|(?:^|\\s)(?:ضرب|قسمة|زائد|ناقص|ناتج|حاصل|جذر|أس|اس|مرفوع|ضعف|ثلث|تلت|ربع|رباع|أرباع|نصف|نص)(?:\\s|$)|٪|%|' + v517D + '\\s*(?:في|×|\\*)\\s*' + v517D + '|' + v517D + '\\s*[-]\\s*' + v517D);
+  var v517PriceWord = /(سعر|أسعار|اسعار|بكام|بكم|كام يكلف|تكلفة|جنيه|دولار|ريال|يورو|درهم|دينار|استرليني|بيتكوين|ذهب|دهب|فضة|فضه)/;
+  var v517IsPrice = function (q) {
+    var s = String(q == null ? '' : q);
+    if (v517Math.test(s)) return false;
+    if (v517PriceWord.test(s)) return true;
+    try { if (looksLikePriceQuestion(s) || priceishQ(s)) return true; } catch (e) {}
+    return false;
+  };
+  v514IsPrice = v517IsPrice;
+  v500IsPrice = v517IsPrice;
+  v502IsPriceQ = v517IsPrice;
+  var v517W = needsWebSearch;
+  needsWebSearch = function (q) {
+    var s = String(q == null ? '' : q);
+    if (v517Math.test(s) && !v517PriceWord.test(s)) {
+      console.log('[v517] arithmetic structure -> model');
+      try { globalThis.v495ModelFirst = true; } catch (e) {}
+      return false;
+    }
+    return v517W(q);
+  };
+  // طلب تقرير: نية ملف/تقرير (أي صيغة) + موضوع
+  v506Res = /(تقرير|ريبورت|report|بحث\s*(?:عميق|معمق|موسع)|دراس[ةه]|تحليل\s*معمق|حلل\s*لي)/;
+  console.log('[v517] structure-based intent: social / arithmetic / report request');
+} catch (e) { console.log('[v517] skip ' + e.message); }
