@@ -2752,6 +2752,7 @@ const server = http.createServer(async (req, res) => {
       const simText = String(url.searchParams.get('text') || sb.text || '');
       const simAllowEmpty = url.searchParams.get('allow_empty') === '1' || sb.allow_empty === true;
       const simOpened = url.searchParams.get('opened') === '1' || sb.opened === true;
+      try { await setChatSwitch(simChat, !!simOpened); } catch (e) {}
       if (!simText && !simAllowEmpty) { res.writeHead(400); return res.end(JSON.stringify({ error: 'text required' })); }
       if (!/^sim[-_a-z0-9@.]{1,40}$/i.test(simChat)) { res.writeHead(400); return res.end(JSON.stringify({ error: 'simulate chat must look like sim-...@sim' })); }
       if (url.searchParams.get('reset') === '1') { try { v481Names.delete(simChat); } catch (e) {} }
