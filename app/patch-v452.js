@@ -433,3 +433,33 @@ try {
   };
   console.log('[v476] personal subject gate armed');
 } catch (e) { console.log('[v476] skip ' + e.message); }
+
+// v477: حارس الرد الفاضي/التعليق على مسار ownerAnswer — نفس سلسلة v464/v469 بس على آخر نقطة قبل الإرسال
+try {
+  var v477Base = ownerAnswer;
+  var v477Limit = 45000;
+  var v477Fallback = 'معلش، مش قادر أرد دلوقتي — جرّب تاني 🙏';
+  ownerAnswer = async function (chatId, text) {
+    var out;
+    try {
+      out = await Promise.race([
+        v477Base(chatId, text),
+        new Promise(function (res) { setTimeout(function () { res('__V477_TIMEOUT__'); }, v477Limit); })
+      ]);
+    } catch (e) {
+      console.log('[v477] ownerAnswer failed: ' + e.message);
+      out = '';
+    }
+    if (out === '__V477_TIMEOUT__') {
+      console.log('[v477] ownerAnswer timed out chat=' + chatId);
+      try { await audit(String(chatId || ''), 'owner_answer_timeout', 'fallback_sent', 'v477 timeout ' + v477Limit + 'ms'); } catch (e) {}
+      return v477Fallback;
+    }
+    var chk = String(out == null ? '' : out).replace(/\s+/g, ' ').trim();
+    if (chk) return out;
+    console.log('[v477] empty reply from ownerAnswer chat=' + chatId);
+    try { await audit(String(chatId || ''), 'owner_answer_empty', 'fallback_sent', 'v477 empty'); } catch (e) {}
+    return v477Fallback;
+  };
+  console.log('[v477] empty-reply guard on ownerAnswer armed');
+} catch (e) { console.log('[v477] skip ' + e.message); }
