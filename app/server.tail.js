@@ -2973,15 +2973,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/admin/pdf') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
-      const j = await readReqJson(req);
-      if (!j) { res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end('{"ok":false,"error":"bad json"}'); }
-      const spec = j.spec || j;
-      if (spec && spec.image) { res.writeHead(503); return res.end('PDF images temporarily unavailable.'); }
-      const chat = String(j.chat_id || selfChatId());
-      if (!OWN_IDS.has(chat)) { res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end('{"ok":false,"error":"own chats only"}'); }
-      const r = await makePdfAndSend(req, spec, chat, j.caption || '');
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify(r));
+      console.log('[v449] /admin/pdf is closed');
+      await audit('admin', '/admin/pdf', 'endpoint_closed', 'v449 pdf sender disabled').catch(() => {});
+      res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end('{"ok":false,"error":"/admin/pdf is disabled"}');
     }
     if (url.pathname === '/admin/settings') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
