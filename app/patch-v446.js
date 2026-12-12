@@ -1,5 +1,4 @@
-// [PROBE] gate-check test: '/api/sendPoll' must fail the build
-// v446: بوابة واحدة outboundAllowed — الرياكشن والـtyping كانوا مفتوحين تمامًا
+ v446: بوابة واحدة outboundAllowed — الرياكشن والـtyping كانوا مفتوحين تمامًا
 try {
   var v446Gate = async function (chatId, kind) {
     var c = String(chatId || '');
