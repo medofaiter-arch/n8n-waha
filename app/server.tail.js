@@ -3835,8 +3835,9 @@ async function researchReport(topic, cid, opts) {
   blocks.push({ type: 'h2', text: 'المصادر' });
   top.forEach((s, i) => {
     const shown = String(s.url);
-    blocks.push({ type: 'src', text: '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 110) });
-    blocks.push({ type: 'srcurl', text: shown });
+    const dom = hostOfUrl(s.url);
+    blocks.push({ type: 'src', text: String(s.title || '').slice(0, 110) + ' [' + (i + 1) + ']' });
+    blocks.push({ type: 'srcurl', text: dom, url: String(s.url) });
   });
   if (dropped.length) console.log('[research] dropped figures with no source: ' + dropped.slice(0, 6).join(' | '));
   const words = blocks.filter((b) => b.type === 'p' || b.type === 'li').reduce((n, b) => n + String(b.text).split(/\s+/).length, 0);
@@ -3971,6 +3972,7 @@ function pdfkitEngine() {
 }
 
 // ===== v235: طباعة PDF عربي — كلمة كلمة بترتيب بصري، والتشكيل من fontkit =====
+/* [DEAD COPY] مش مستخدمة — آخر تعريف للمحرّك في الملف هو الشغّال. متعدّلش هنا. */
 function pdfTokensEngine() {
   const PDFDocument = require('pdfkit');
   const PAGE_W = 595.28, PAGE_H = 841.89, M = 48, CW = PAGE_W - 2 * M, SPACE = 3.2;
@@ -4466,6 +4468,7 @@ writeReport = async function (topic, sub, sources) {
 
 // ===== v242: الأرقام والأقواس بتترسم كوحدات LTR كاملة (متقسمة runs حسب النص) + فحص سلامة الرسم + فلتر خلاصات على العنوان =====
 console.log('[app] build: v242-numerals');
+/* [DEAD COPY] مش مستخدمة — آخر تعريف للمحرّك في الملف هو الشغّال. متعدّلش هنا. */
 pdfTokensEngine = function () {
   const PDFDocument = require('pdfkit');
   const PAGE_W = 595.28, PAGE_H = 841.89, M = 48, CW = PAGE_W - 2 * M, SPACE = 3.2;
@@ -4601,6 +4604,7 @@ v239Feed = async function (f, keys) {
 
 // ===== v242: الأرقام والأقواس بتترسم كوحدات LTR كاملة (متقسمة runs حسب النص) + فحص سلامة الرسم + فلتر خلاصات على العنوان =====
 console.log('[app] build: v242b-numerals-fix');
+/* [DEAD COPY] مش مستخدمة — آخر تعريف للمحرّك في الملف هو الشغّال. متعدّلش هنا. */
 pdfTokensEngine = function () {
   const PDFDocument = require('pdfkit');
   const PAGE_W = 595.28, PAGE_H = 841.89, M = 48, CW = PAGE_W - 2 * M, SPACE = 3.2;
@@ -5044,6 +5048,7 @@ writeReport = async function (topic, sub, sources) {
   console.log('[v250] dropped=' + dropped + ' sections=' + doc.sections.length + ' points=' + doc.sections.reduce((n, s) => n + s.b.length, 0) + ' words=' + words);
   return doc;
 };
+/* [DEAD COPY] مش مستخدمة — آخر تعريف للمحرّك في الملف هو الشغّال. متعدّلش هنا. */
 pdfTokensEngine = function () {
   const PDFDocument = require('pdfkit');
   const PAGE_W = 595.28, PAGE_H = 841.89, M = 48, CW = PAGE_W - 2 * M, SPACE = 3.2;
@@ -5326,16 +5331,16 @@ pdfTokensEngine = function () {
       for (const ln of lines) { ensure(size * 1.72); drawLine(ln, size, indent); }
       y += gap == null ? 4 : gap;
     };
-    const srcLine = (text) => {
+    const srcLine = (text, url) => {
       const size = 8.5;
-      doc.font('ar').fontSize(size);
-      let buf = '';
-      for (const ch of String(text).trim()) {
-        if (doc.widthOfString(buf + ch) > CW) { ensure(size * 1.72); doc.text(buf, M, y, { lineBreak: false }); y += size * 1.72; buf = ch; }
-        else buf += ch;
-      }
-      if (buf) { ensure(size * 1.72); doc.text(buf, M, y, { lineBreak: false }); y += size * 1.72; }
-      y += 2;
+      doc.font('ar').fontSize(size).fillColor('#1a4f8a');
+      const t = String(text).trim();
+      ensure(size * 1.72);
+      const w = doc.widthOfString(t);
+      doc.text(t, M, y, { lineBreak: false });
+      if (url) { try { doc.link(M, y - 2, Math.max(w, 40), size * 1.5, { url: String(url) }); } catch (e) {} }
+      doc.fillColor('#000');
+      y += size * 1.72 + 2;
     };
     for (const b of blocks) {
       if (b.type === 'title') { y += 6; ensure(40); para(b.text, 19, 10); }
@@ -5349,7 +5354,7 @@ pdfTokensEngine = function () {
         para(b.text, 11.5, 2, 12);
       }
       else if (b.type === 'src') para(b.text, 9, 1);
-      else if (b.type === 'srcurl') srcLine(b.text);
+      else if (b.type === 'srcurl') srcLine(b.text, b.url);
       else if (b.type === 'space') y += (b.h || 6);
       else if (b.type === 'pagebreak') { doc.addPage(); y = M; }
     }
