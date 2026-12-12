@@ -120,3 +120,19 @@ if _qhits:
     print('[gates] FAIL: مطابقة سؤال بنصه في مسار تصنيف: ' + ' | '.join(_qhits[:3]))
     sys.exit(1)
 print('[gates] ok: no literal question matching in classification')
+
+
+# v523: أي فلتر بيرجّع نص فاضي = البناء يفشل · أي مسار بيبعت نص فاضي = البناء يفشل
+if _re2.search(r"text:\s*''\s*,\s*changed:\s*true", src):
+    print('[gates] FAIL: فلتر بيرجّع نص فاضي')
+    sys.exit(1)
+if 'filters never empty a reply' not in src:
+    print('[gates] FAIL: حارس v522 (الفلتر مايفضّيش الرد) مش موجود')
+    sys.exit(1)
+if 'empty_reply_blocked' not in src:
+    print('[gates] FAIL: حارس منع الإرسال الفاضي مش موجود')
+    sys.exit(1)
+if 'if (!t.trim() && !media)' not in src:
+    print('[gates] FAIL: بوابة النص الفاضي قبل الإرسال مش موجودة')
+    sys.exit(1)
+print('[gates] ok: no filter empties a reply, empty sends blocked')
