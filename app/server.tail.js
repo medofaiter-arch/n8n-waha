@@ -2750,7 +2750,8 @@ const server = http.createServer(async (req, res) => {
       try { sb = JSON.parse((typeof body === 'string' && body) ? body : '{}'); } catch (e) { sb = {}; }
       const simChat = String(url.searchParams.get('chat') || sb.chat || 'sim-other@sim');
       const simText = String(url.searchParams.get('text') || sb.text || '');
-      if (!simText) { res.writeHead(400); return res.end(JSON.stringify({ error: 'text required' })); }
+      const simAllowEmpty = url.searchParams.get('allow_empty') === '1' || sb.allow_empty === true;
+      if (!simText && !simAllowEmpty) { res.writeHead(400); return res.end(JSON.stringify({ error: 'text required' })); }
       if (!/^sim[-_a-z0-9@.]{1,40}$/i.test(simChat)) { res.writeHead(400); return res.end(JSON.stringify({ error: 'simulate chat must look like sim-...@sim' })); }
       if (url.searchParams.get('reset') === '1') { try { v481Names.delete(simChat); } catch (e) {} }
       try { if (!OWN_IDS.has(simChat)) await setSetting('chat_active:' + simChat, '1'); } catch (e) {}
