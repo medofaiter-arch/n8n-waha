@@ -1174,3 +1174,63 @@ try {
   };
   console.log('[v498] presence fire-and-forget + cycle-aware human delay armed');
 } catch (e) { console.log('[v498] skip ' + e.message); }
+
+// v499: تصحيح ميزانية الدورة — البحث ليه ميزانية أطول، الموديل مش بيتقطع في آخره،
+// والرد اليدوي مش بيصفّر بداية الدورة، وحارس الصمت مش بيبعت بديل ووراه الرد الحقيقي
+try {
+  v497BUDGET = 26000;
+  v497FAST = 9000;
+  var v499Ask = askGemini;
+  askGemini = async function (chatId, text, mode, extra, modelName) {
+    var c = String(chatId || '');
+    var fast = !!globalThis.v495ModelFirst;
+    var floor = fast ? 4000 : 12000;
+    var cap = fast ? Math.min(v497FAST, Math.max(floor, v497Left(c))) : Math.min(v497BUDGET, Math.max(floor, v497Left(c)));
+    var p = v499Ask(chatId, text, mode, extra, modelName);
+    var r = await Promise.race([p, new Promise(function (res) { setTimeout(function () { res('__V497__'); }, cap); })]);
+    if (r === '__V497__') {
+      console.log('[v499] cycle budget hit cap=' + cap + ' fast=' + fast);
+      try { await audit(c, 'cycle_budget', 'model_budget', 'v499 cap ' + cap + ' fast=' + fast); } catch (e) {}
+      return 'السؤال ده محتاج وقت أطول شوية مني دلوقتي — ابعتلي تاني وأجاوبك 🙏';
+    }
+    return r;
+  };
+  var v499SearchBusy = 0;
+  try {
+    var v499SA = onChatSearchAnswer;
+    onChatSearchAnswer = async function (chatId, q) {
+      v499SearchBusy++;
+      try { return await v499SA(chatId, q); } finally { v499SearchBusy--; }
+    };
+  } catch (e) { console.log('[v499] search wrap skip ' + e.message); }
+  var v499Calc = v487Calc;
+  v487Calc = function (txt) {
+    var base = 0;
+    try { base = v499Calc(txt); } catch (e) { base = 1500; }
+    var c = String(v497Chat || '');
+    var t0 = Number((globalThis.v499T0 || {})[c] || 0);
+    var elapsed = t0 ? (Date.now() - t0) : 0;
+    var budget = globalThis.v495ModelFirst ? v497FAST : v497BUDGET;
+    var allowed = budget - elapsed - 500;
+    if (allowed > 2500) allowed = 2500;
+    if (allowed < 300) allowed = 300;
+    var ms = Math.min(base, allowed);
+    if (ms < 300) ms = 300;
+    console.log('[v499] human delay ' + ms + 'ms (base ' + base + ' elapsed ' + elapsed + ')');
+    return ms;
+  };
+  var v499H = handleMessage;
+  handleMessage = async function (p) {
+    var c = String((p && (p.from || p.chatId)) || '');
+    var isMine = !!(p && p.fromMe === true);
+    if (c && !isMine) { globalThis.v499T0 = globalThis.v499T0 || {}; globalThis.v499T0[c] = Date.now(); }
+    if (c) {
+      var t = setTimeout(function () {
+        try { if (v499SearchBusy > 0) globalThis.v496Sent[c] = Date.now(); } catch (e) {}
+      }, 13000);
+      if (t.unref) t.unref();
+    }
+    return v499H(p);
+  };
+  console.log('[v499] cycle budget corrected, delay capped 2.5s, search keeps the 20s guard quiet');
+} catch (e) { console.log('[v499] skip ' + e.message); }
