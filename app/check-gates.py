@@ -101,3 +101,9 @@ if '[v506] research topic from the raw ask only' not in src:
     print('[gates] FAIL: مسار التقرير مش مثبت على السؤال الخام')
     sys.exit(1)
 print('[gates] ok: research topic from the raw ask only')
+
+# v516: التحية مسار حتمي قبل أي تصنيف
+if '[v516] deterministic greeting chat=' not in src:
+    print('[gates] FAIL: بوابة التحية الحتمية مش موجودة')
+    sys.exit(1)
+print('[gates] ok: deterministic greeting gate present')
