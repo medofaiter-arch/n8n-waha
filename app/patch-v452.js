@@ -1481,3 +1481,28 @@ try {
   };
   console.log('[v506] research: raw-ask topic, honest fallback, no file promise');
 } catch (e) { console.log('[v506] skip ' + e.message); }
+
+// v507: موضوع التقرير نضيف (شيل «عميق/شامل/مفصل») ورد البوت نفسه مايولّدش رد تاني
+try {
+  var v507Clean = function (raw) {
+    var s = String(raw == null ? '' : raw);
+    s = s.replace(/\*ليث:\*/g, ' ');
+    s = s.replace(/(?:اعمل|اعملي|اعمل لي|عايز|عاوز|ممكن|لو سمحت|من فضلك|يا ليث|ليث)\s*/g, ' ');
+    s = s.replace(/(?:تقرير|ريبورت|report|بحث عميق|ابحث بعمق|دراسه جدوى|دراسة جدوى|دراسه|دراسة)/g, ' ');
+    s = s.replace(/(?:^|\s)(?:عميق|عميقة|شامل|شاملة|مفصل|مفصلة|سريع|سريعة)(?=\s|$)/g, ' ');
+    s = s.replace(/(?:^|\s)(?:عن|حول|في|على|بخصوص|بشأن)(?=\s|$)/g, ' ');
+    return s.replace(/\s+/g, ' ').trim();
+  };
+  v506Clean = v507Clean;
+  var v507Self = /^(?:\*ليث:\*\s*)?(?:تمام، بجهز تقرير|التقرير بيتجهز|تحليل شامل|مقدرتش أطلع التقرير)/;
+  var v507H = handleMessage;
+  handleMessage = async function (p) {
+    var t = String((p && (p.body || p.text)) || '');
+    if (v507Self.test(t.trim())) {
+      console.log('[v507] own report line/caption echo ignored');
+      return;
+    }
+    return v507H(p);
+  };
+  console.log('[v507] clean research topic + no self-reply on our own report lines');
+} catch (e) { console.log('[v507] skip ' + e.message); }
