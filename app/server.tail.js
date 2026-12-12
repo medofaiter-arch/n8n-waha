@@ -3070,7 +3070,7 @@ const server = http.createServer(async (req, res) => {
         if (tKind === 'inject-sticker') v468Why = /fetch failed|ECONN|timeout/i.test(v468Err) ? 'transport_failed' : 'sticker_unavailable';
         else if (tKind === 'inject-voice') v468Why = /fetch failed|ECONN|timeout/i.test(v468Err) ? 'transport_failed' : 'voice_encode_failed';
         else if (tKind === 'react-test') v468Why = String(tOut.messageId || '') ? 'transport_failed' : 'no_target_message';
-        else if (tKind === 'typing-test') v468Why = 'transport_failed';
+        else if (tKind === 'typing-test') v468Why = String(globalThis.v484TypingReason || 'transport_failed');
         tOut = Object.assign({}, tOut, { reason: v468Why });
         await audit(tChat, tKind + ' | ' + v468Err.slice(0, 120), v468Why, 'v468 failure reason').catch(() => {});
         console.log('[v468] ' + tKind + ' failed reason=' + v468Why + ' err=' + v468Err.slice(0, 80));
