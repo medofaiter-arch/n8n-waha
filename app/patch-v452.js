@@ -2338,3 +2338,46 @@ try {
   };
   console.log('[v524] deterministic fact recall, zero model');
 } catch (e) { console.log('[v524] skip ' + e.message); }
+
+// v525: كل مسار له شرط تفعيل — ممنوع بلوك مصادر بلا بحث، وممنوع تنبيه يتحط مكان رد
+try {
+  var v525SrcRx = /^[\s\S]*?(?:\n\s*)+(?:المصادر(?:\s+اللي\s+دوّرت\s+فيها)?|أرقام\s+من\s+المصادر)\s*:[^\n]*[\s\S]*$/;
+  var v525StripSrc = function (t) {
+    var s0 = String(t == null ? '' : t);
+    var cut = s0.replace(/(?:\n\s*)+(?:المصادر(?:\s+اللي\s+دوّرت\s+فيها)?|أرقام\s+من\s+المصادر)\s*:[^\n]*/g, '').trim();
+    return cut;
+  };
+  var v525IsAlert = function (t) { return /^\s*(?:⚠️|📋\s*ملخص)/.test(String(t == null ? '' : t)); };
+  var v525Send = send;
+  send = async function (chatId, text, opts) {
+    var c = String(chatId || '');
+    var t = (text == null) ? '' : String(text);
+    var searched = (globalThis.search_ok === 1) || !!(opts && String(opts.srcText || '').trim());
+    if (!searched && /المصادر\s*:|أرقام\s+من\s+المصادر\s*:/.test(t)) {
+      var cut = v525StripSrc(t);
+      if (cut) {
+        console.log('[v525] sources block dropped (no search this turn) chat=' + c);
+        try { await audit(c, cut.slice(-80), 'src_block_dropped', 'v525 no search this turn'); } catch (e) {}
+        t = cut;
+      }
+    }
+    var own = false;
+    try { own = (typeof OWN_IDS !== 'undefined') && OWN_IDS.has(c); } catch (e) { own = false; }
+    if (own && v525IsAlert(t)) {
+      console.log('[v525] alert not mixed into a reply chat=' + c);
+      try { await audit(c, t.slice(0, 80), 'alert_not_reply', 'v525 alert to owner chat suppressed'); } catch (e) {}
+      return false;
+    }
+    return v525Send(chatId, t, opts);
+  };
+  var v525Inbox = isInboxQ;
+  isInboxQ = function (t) {
+    var n = norm(String(t == null ? '' : t));
+    var w = n.split(/\s+/).filter(Boolean);
+    if (w.length > 7) return false;
+    if (/مين\s+كتب\s+(?!لي\b|لك\b|الرسال|رسال|الرسايل|رسايل)/.test(n)) return false;
+    if (/(روايه|رواية|كتاب|فيلم|اغنيه|أغنية|قصه|قصة|مسلسل)/.test(n)) return false;
+    return v525Inbox(t);
+  };
+  console.log('[v525] route activation guards: sources need a search, alerts are not replies, inbox needs an inbox ask');
+} catch (e) { console.log('[v525] skip ' + e.message); }
