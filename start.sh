@@ -59,7 +59,7 @@ echo "[start] app owns Render's PORT ($APP_PORT); WAHA is pinned to internal por
 (
   export PORT=3000
   export WHATSAPP_API_PORT=3000
-  export NODE_OPTIONS="--max-old-space-size=180"
+  export NODE_OPTIONS="--max-old-space-size=240"
   # v457: قفل الستور — WAHA كان بياخد 353MB وهو بيحمّل تاريخ الشاتات في الذاكرة
   export WHATSAPP_STORE_ENABLED="false"
   export WHATSAPP_STORE_FULLSYNC="false"
