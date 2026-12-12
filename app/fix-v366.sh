@@ -1,5 +1,5 @@
 #!/bin/sh
-# v366: ٥ استعلامات لكل سؤال سعر + دمج لحد ٨ مصادر
+# v366: استعلامات أوسع لكل سؤال سعر + دمج لحد ٨ مصادر
 set -u
 python3 - <<'PY'
 import io, sys
@@ -10,7 +10,10 @@ new1 = ("[subject + ' \u0633\u0639\u0631 \u0641\u064a \u0645\u0635\u0631 ' + thi
         "subjectForeign + ' price in Egypt ' + thisYear, "
         "subjectForeign + ' price ' + thisYear, "
         "subjectForeign + ' review ' + thisYear, "
-        "subjectForeign + ' buy Egypt ' + thisYear]")
+        "subjectForeign + ' site:amazon.eg', "
+        "subjectForeign + ' site:jumia.com.eg', "
+        "subjectForeign + ' site:noon.com', "
+        "subject + ' \u0623\u0641\u0636\u0644 ' + thisYear]")
 old2 = "if (merged.length < 8 && queries[1]) {"
 new2 = ("for (const extraQ of queries.slice(1)) { if (merged.length >= 8) break; "
         "const secondQ = await runOne(extraQ); "
