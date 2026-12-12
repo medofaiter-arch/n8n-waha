@@ -67,3 +67,26 @@ if literal_adds:
 adds = len(re.findall(r"OWN_IDS\.add\(", src))
 
 print('[gates] ok — %d endpoint، %d هاندلر أدمن، %d إضافة OWN_IDS، كل حراس الرد موجودة' % (len(found), len(marks), adds))
+
+# v475: بلوك المصادر ممنوع يقرا من بول عام، وأي إضافة لازم تكون من بحث الدورة نفسها
+pool_bad = []
+if re.search(r"String\(\(?typeof V385_SRC", src):
+    pool_bad.append('V385_SRC')
+if re.search(r"v392Hosts\.map\(", src):
+    pool_bad.append('v392Hosts')
+for m in re.finditer(r"v344Search\.get\('last'\)", src):
+    a = src.rfind('\n', 0, m.start()) + 1
+    b = src.find('\n', m.end())
+    line = src[a:b if b > 0 else len(src)]
+    if 'search_ok' not in line:
+        pool_bad.append('v344Search slot')
+if pool_bad:
+    print('[gates] FAIL: قراءة من بول مصادر عام: ' + ', '.join(sorted(set(pool_bad))))
+    sys.exit(1)
+if '[v475]' not in src:
+    print('[gates] FAIL: حارس المصادر v475 مش موجود')
+    sys.exit(1)
+if '[v476]' not in src:
+    print('[gates] FAIL: بوابة الأسئلة الشخصية v476 مش موجودة')
+    sys.exit(1)
+print('[gates] ok: sources only from this turn search + personal gate')
