@@ -3017,7 +3017,7 @@ const server = http.createServer(async (req, res) => {
           var v467Content = String(url.searchParams.get('content') || v465B.content || 'اختبار بوابة الملفات');
           console.log('[v467] inject-file name=' + v467Name + ' bytes=' + Buffer.byteLength(v467Content));
           tOut = await sendFileBytes(tChat, Buffer.from(v467Content, 'utf8'), v467Name, 'text/plain', 'اختبار');
-        };
+        }
         else if (tKind === 'inject-sticker') { const sr = await pool.query('select id from stickers order by id desc limit 1'); const sid = sr.rows[0] && sr.rows[0].id; tOut = sid ? await sendStickerById(tChat, sid) : { ok: false, error: 'no stickers stored' }; }
         else if (tKind === 'inject-voice') tOut = { ok: await voiceNote(tChat, 'اختبار بوابة الفويس') };
         else if (tKind === 'typing-test') tOut = { ok: !!(await typingOn(tChat)) };
@@ -3033,6 +3033,17 @@ const server = http.createServer(async (req, res) => {
           tOut = { ok: await reactTo(tChat, String(mid || ''), '👍'), messageId: String(mid || '') };
         }
       } catch (e) { tOut = { ok: false, error: String(e && e.message || e).slice(0, 160) }; }
+      if (tOut && tOut.ok === false) {
+        var v468Why = 'transport_failed';
+        var v468Err = String(tOut.error || '');
+        if (tKind === 'inject-sticker') v468Why = /fetch failed|ECONN|timeout/i.test(v468Err) ? 'transport_failed' : 'sticker_unavailable';
+        else if (tKind === 'inject-voice') v468Why = /fetch failed|ECONN|timeout/i.test(v468Err) ? 'transport_failed' : 'voice_encode_failed';
+        else if (tKind === 'react-test') v468Why = String(tOut.messageId || '') ? 'transport_failed' : 'no_target_message';
+        else if (tKind === 'typing-test') v468Why = 'transport_failed';
+        tOut = Object.assign({}, tOut, { reason: v468Why });
+        await audit(tChat, tKind + ' | ' + v468Err.slice(0, 120), v468Why, 'v468 failure reason').catch(() => {});
+        console.log('[v468] ' + tKind + ' failed reason=' + v468Why + ' err=' + v468Err.slice(0, 80));
+      }
       await audit(tChat, tKind, 'test_endpoint', JSON.stringify(tOut).slice(0, 240)).catch(() => {});
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify(tOut));
