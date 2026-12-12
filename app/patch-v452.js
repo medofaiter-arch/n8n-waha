@@ -742,3 +742,52 @@ try {
   };
   console.log('[v488] trailing fragment filter armed');
 } catch (e) { console.log('[v488] skip ' + e.message); }
+
+// v489: مسار سريع للتحيات + قياس الزمن الكلي لكل رد
+try {
+  var v489Start = new Map();
+  var v489Greet = /^(السلام عليكم|السلام عليكم ورحمة الله|سلام عليكم|سلام|صباح الخير|صباح النور|مساء الخير|مساء النور|هاي|هلا|هلو|أهلا|اهلا|ازيك|إزيك|اخبارك|أخبارك|عامل ايه|عامله ايه|عاملة ايه|ازيك يا ليث|إزيك يا ليث|تمام|ماشي|اوك|أوك|ok|okay|شكرا|شكرًا|متشكر|تسلم|تسلملي|تسلم ايدك|يعطيك العافية|تصبح على خير|باي)$/;
+  var v489Reply = function (n) {
+    if (/(السلام عليكم|سلام عليكم)/.test(n)) return 'وعليكم السلام ورحمة الله وبركاته 🌿';
+    if (/(شكرا|شكرًا|متشكر|تسلم|يعطيك العافية)/.test(n)) return 'العفو 🙏 تحت أمرك.';
+    if (/(تصبح على خير|باي)/.test(n)) return 'تصبح على خير 🌙';
+    if (/(صباح الخير|صباح النور)/.test(n)) return 'صباح النور ☀️';
+    if (/(مساء الخير|مساء النور)/.test(n)) return 'مساء النور 🌇';
+    return 'أهلاً بيك 👋 محتاج حاجة؟';
+  };
+  var v489Base = handleMessage;
+  handleMessage = async function (p) {
+    try {
+      var c = String((p && (p.from || p.chatId)) || '');
+      var t = String((p && (p.body || p.text)) || '');
+      if (c && t) {
+        v489Start.set(c, Date.now());
+        var n = v474Norm(t).replace(/[^\u0621-\u064Aa-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+        if (n && n.length <= 30 && v489Greet.test(n)) {
+          var ans = v489Reply(n);
+          console.log('[v489] fast greeting reply chat=' + c);
+          try { await audit(c, t.slice(0, 60), 'fast_greeting', 'v489 deterministic'); } catch (e) {}
+          try { await send(c, ans); } catch (e) {}
+          return;
+        }
+      }
+    } catch (e) {}
+    return v489Base(p);
+  };
+  var v489SendBase = send;
+  send = async function (chatId, text, opts) {
+    var c = String(chatId || '');
+    var t0 = v489Start.get(c) || 0;
+    var out = await v489SendBase(chatId, text, opts);
+    try {
+      if (t0) {
+        var ms = Date.now() - t0;
+        await audit(c, String(ms), 'total_latency_ms', 'v489 from inbound to send');
+        console.log('[v489] total latency ' + ms + 'ms chat=' + c);
+        v489Start.delete(c);
+      }
+    } catch (e) {}
+    return out;
+  };
+  console.log('[v489] fast greeting path + total latency meter armed');
+} catch (e) { console.log('[v489] skip ' + e.message); }
