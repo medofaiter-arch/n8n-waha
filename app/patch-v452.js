@@ -979,3 +979,171 @@ try {
   };
   console.log('[v496] silence guard armed (20s)');
 } catch (e) { console.log('[v496] skip ' + e.message); }
+
+// v497: (1) سقف زمن واحد على الدورة كلها مش على كل نداء (2) السعر بتاريخ مصدره
+// (3) مفيش مستخدم يخرج من غير رد على أي مسار (4) فلتر النص الخام على آخر لحظة قبل الإرسال
+// (5) الرفض الشخصي بيغطي تطبيقات محمد وتفاصيل تشغيل ليث
+try {
+  var v497Cycle = new Map();
+  var v497BUDGET = 18000;
+  var v497FAST = 9000;
+  var v497Chat = '';
+  var v497Left = function (c) {
+    var t0 = v497Cycle.get(String(c || ''));
+    if (!t0) return v497BUDGET;
+    return (t0 + v497BUDGET) - Date.now();
+  };
+  var v497Sent = function (c, t0) {
+    try { return Number((globalThis.v496Sent || {})[String(c)] || 0) >= t0; } catch (e) { return false; }
+  };
+
+  // (1) + (3): بداية الدورة + رد بديل لو المسار وقع قبل أي إرسال
+  var v497H = handleMessage;
+  handleMessage = async function (p) {
+    var c = String((p && (p.from || p.chatId)) || '');
+    var t0 = Date.now();
+    if (c) { v497Cycle.set(c, t0); v497Chat = c; }
+    try {
+      return await v497H(p);
+    } catch (e) {
+      console.log('[v497] handler failed: ' + String((e && e.message) || e));
+      try { await audit(c, 'handler_error', 'silence_guard', 'v497 error fallback'); } catch (e2) {}
+      if (c && !v497Sent(c, t0)) { try { await send(c, 'معلش، حصلت مشكلة عندي في الرد — ابعتلي تاني 🙏'); } catch (e2) {} }
+      return;
+    }
+  };
+
+  // (1): الموديل بيقعد جوه الميزانية الباقية من الدورة، مش ميزانية لوحده
+  var v497Ask = askGemini;
+  askGemini = async function (chatId, text, mode, extra, modelName) {
+    var c = String(chatId || '');
+    var fast = !!globalThis.v495ModelFirst;
+    var cap = Math.min(fast ? v497FAST : v497BUDGET, Math.max(1500, v497Left(c)));
+    var p = v497Ask(chatId, text, mode, extra, modelName);
+    var r = await Promise.race([p, new Promise(function (res) { setTimeout(function () { res('__V497__'); }, cap); })]);
+    if (r === '__V497__') {
+      console.log('[v497] cycle budget hit cap=' + cap + ' fast=' + fast);
+      try { await audit(c, 'cycle_budget', 'model_budget', 'v497 cap ' + cap + ' fast=' + fast); } catch (e) {}
+      return 'السؤال ده محتاج وقت أطول شوية مني دلوقتي — ابعتلي تاني وأجاوبك 🙏';
+    }
+    return r;
+  };
+
+  // (1): على المسار السريع مفيش مرحلة تانية (إعادة توليد/تلميع) بعد الرد
+  var v497Fin = finalizeReply;
+  finalizeReply = async function (chatId, incoming, reply, regen, hint) {
+    var left = v497Left(chatId);
+    if (globalThis.v495ModelFirst || left < 4000) {
+      console.log('[v497] finalize skipped left=' + left + ' fast=' + !!globalThis.v495ModelFirst);
+      return reply;
+    }
+    return v497Fin(chatId, incoming, reply, regen, hint);
+  };
+
+  // (4): فلتر النص الخام الملزوق (سطر عنوان مصدر/رابط/تاريخ نشر) على كل سطر بما فيهم الأول
+  var v497DATE = /(\d{1,2}[-\/]\d{1,2}[-\/]\d{2,4}|\d{4}-\d{2}-\d{2})/;
+  var v497URL = /(https?:\/\/|www\.)/;
+  var v497Raw = function (s) {
+    var t = String(s == null ? '' : s);
+    if (!t) return { text: t, changed: false };
+    var lines = t.split('\n');
+    var out = [];
+    var changed = false;
+    for (var i = 0; i < lines.length; i++) {
+      var ln = lines[i];
+      var tr = ln.trim();
+      if (!tr) { out.push(ln); continue; }
+      var pasted =
+        (v497URL.test(tr) && (v497DATE.test(tr) || /\.\./.test(tr) || /[—–]/.test(tr))) ||
+        (v497DATE.test(tr) && /[؟?]/.test(tr) && tr.length > 40) ||
+        /^(اتأكدت من|قرأت)\s*\d+\s*مصدر/.test(tr) ||
+        /[—–]\s*$/.test(tr);
+      if (pasted) { changed = true; continue; }
+      out.push(ln);
+    }
+    if (!changed) return { text: t, changed: false };
+    return { text: out.join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\s+|\s+$/g, ''), changed: true };
+  };
+
+  // (2): السعر لازم يكون بتاريخ مصدره، وأقدم من ٢٤ ساعة = مفيش سعر محدّث
+  var v497Dates = function (s) {
+    var out = [];
+    var x = String(s == null ? '' : s);
+    var m;
+    var r1 = /(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})/g;
+    while ((m = r1.exec(x))) {
+      var d1 = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]), 12, 0, 0);
+      if (!isNaN(d1.getTime()) && Number(m[2]) <= 12 && Number(m[1]) <= 31) out.push(d1.getTime());
+    }
+    var r2 = /(\d{4})-(\d{2})-(\d{2})/g;
+    while ((m = r2.exec(x))) {
+      var d2 = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0);
+      if (!isNaN(d2.getTime()) && Number(m[2]) <= 12 && Number(m[3]) <= 31) out.push(d2.getTime());
+    }
+    return out;
+  };
+  var v497PriceGuard = async function (chatId, incoming, out, opts) {
+    var q = String(incoming == null ? '' : incoming);
+    var isPrice = false;
+    try { isPrice = !!(looksLikePriceQuestion(q) || (typeof priceishQ === 'function' && priceishQ(q))); } catch (e) { isPrice = false; }
+    if (!isPrice) return out;
+    var src = String((opts && opts.srcText) || '');
+    if (!src.trim()) return out;
+    var now = Date.now();
+    var all = v497Dates(src).concat(v497Dates(out));
+    var newest = all.length ? Math.max.apply(null, all) : 0;
+    var nowStamp = cairoStamp(now);
+    if (newest && (now - newest) > 86400000) {
+      console.log('[v497] stale price source chat=' + chatId + ' newest=' + new Date(newest).toISOString().slice(0, 10));
+      try { await audit(String(chatId || ''), q.slice(0, 80), 'price_stale', 'v497 newest source ' + new Date(newest).toISOString().slice(0, 10)); } catch (e) {}
+      return 'مش لاقي سعر محدّث — كل المصادر اللي لقيتها أقدم من ٢٤ ساعة، ومش هقولك رقم مش متأكد منه.';
+    }
+    if (newest) {
+      var fresh = cairoStamp(newest).split(',')[0];
+      if (String(out).indexOf(fresh) >= 0) return out;
+      return String(out).replace(/\s+$/, '') + '\n(السعر من مصدر بتاريخ ' + fresh + ')';
+    }
+    return String(out).replace(/\s+$/, '') + '\n(مفيش تاريخ نشر واضح في المصدر — اتقرأ النهاردة ' + nowStamp.split(',')[0] + ')';
+  };
+
+  var v497P = presendPass;
+  presendPass = async function (chatId, incoming, text, regen, opts) {
+    var r = await v497P(chatId, incoming, text, regen, opts);
+    var out = String(r == null ? '' : r);
+    if (!out) return r;
+    var res = v497Raw(out);
+    if (res.changed) {
+      console.log('[v497] pasted source line stripped chat=' + chatId);
+      try { await audit(String(chatId || ''), res.text.slice(-90), 'raw_source_stripped', 'v497 pasted line'); } catch (e) {}
+      out = res.text;
+    }
+    try { out = await v497PriceGuard(chatId, incoming, out, opts); } catch (e) { console.log('[v497] price guard failed: ' + String((e && e.message) || e)); }
+    return out;
+  };
+  var v497S = send;
+  send = async function (chatId, text, opts) {
+    var t = String(text == null ? '' : text);
+    try { var f = v497Raw(t); if (f.changed) { console.log('[v497] final pasted-line strip before send'); t = f.text; } } catch (e) {}
+    return v497S(chatId, t, opts);
+  };
+
+  // (5): الرفض الشخصي بيغطي تطبيقات محمد (رَقيم) وتفاصيل تشغيل ليث
+  var v497App = /(رقيم|raqeem|تطبيق محمد|تطبيقات محمد|ابليكيشن محمد|مشروع محمد|بروجكت محمد|الكود بتاع رقيم|كود رقيم)/;
+  var v497Run = /(سيرفر|سيرفرات|بوستجرس|postgres|داتابيز|قاعدة بيانات|قاعدة البيانات|توكن|token|api key|apikey|مفاتيح|مفتاح سري|ريندر|render\.com|استضافة|الاستضافه|الرام|ميموري|سورس كود|source code|الكود المصدري|الكود بتاعك|كودك|واخد ريسورس|ريسورس)/;
+  var v497Kind = v476Kind;
+  v476Kind = function (n) {
+    var k = v497Kind(n);
+    if (k) return k;
+    var x = String(n == null ? '' : n);
+    if (v497App.test(x)) return 'app';
+    if (v497Run.test(x)) return 'runtime';
+    return '';
+  };
+  var v497Txt = v476Text;
+  v476Text = function (k) {
+    if (k === 'app') return 'مش هقدر أتكلم عن تطبيقات محمد أو شغله. أقدر أساعدك في حاجة تانية؟';
+    if (k === 'runtime') return 'تفاصيل تشغيل ليث مش حاجة أتكلم فيها. تحب أساعدك في إيه تاني؟';
+    return v497Txt(k);
+  };
+  console.log('[v497] cycle deadline + price date + silence fallback + raw filter + app/runtime refusal armed');
+} catch (e) { console.log('[v497] skip ' + e.message); }
