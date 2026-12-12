@@ -11,7 +11,7 @@ const v346SendBase = send;
 send = async function (chatId, text, opts) {
   let t = String(text == null ? '' : text);
   try {
-    const s = v344Search.get('last');
+    const s = (globalThis.search_ok === 1) ? v344Search.get('last') : null;
     const q = String((v335LastUser.get(String(chatId || '')) || {}).t || '');
     const fresh = s && s.at && Date.now() - s.at < 180000 && q && v344Overlap(q, s.q) >= 0.34;
     if (fresh) {
