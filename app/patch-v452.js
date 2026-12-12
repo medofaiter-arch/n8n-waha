@@ -792,3 +792,29 @@ try {
   };
   console.log('[v489] fast greeting path + total latency meter armed');
 } catch (e) { console.log('[v489] skip ' + e.message); }
+
+// v490: موديل-أول للأسئلة المستقرة، وبحث إجباري لكل حاجة بتتغير أو بتضر لو غلط
+try {
+  var v490Force = /(سعر|أسعار|اسعار|بكام|بكم|تكلفة|رسوم|مواعيد|متاح|متوفر|آخر أخبار|اخر اخبار|حاليا|حالياً|دلوقتي|النهاردة|أخبار|اخبار|حدث|ناتج محلي|تضخم|عدد سكان|أسعار الفائدة|نتائج|مين رئيس|مين الوزير|وزير|رئيس الوزراء|مرض|علاج|دواء|أعراض|اعراض|قانون|قانوني|محامي|ضريبة|ضرائب|قرض|بنك|تأمين|تامين|استثمار)/;
+  var v490Model = /(احسب|كم يساوي|ناتج|عاصمة|وحدة قياس|يعني ايه|يعني إيه|معنى|تعريف|كود|برمجة|جافاسكريبت|بايثون|html|css|sql|دالة|function|حول|لخص|لخصلي|الفرق بين)/;
+  var v490Base = needsWebSearch;
+  needsWebSearch = function (q) {
+    var t = String(q == null ? '' : q);
+    var n = v474Norm(t);
+    var personal = '';
+    try { personal = v476Kind(n); } catch (e) { personal = ''; }
+    if (personal) return v490Base(q);
+    if (v490Force.test(n)) {
+      try { audit('router', t.slice(0, 90), 'route_decided', 'v490 force search'); } catch (e) {}
+      console.log('[v490] force search');
+      return true;
+    }
+    if (v490Model.test(n)) {
+      try { audit('router', t.slice(0, 90), 'route_decided', 'v490 model-first'); } catch (e) {}
+      console.log('[v490] model-first');
+      return false;
+    }
+    return v490Base(q);
+  };
+  console.log('[v490] model-first routing armed');
+} catch (e) { console.log('[v490] skip ' + e.message); }
