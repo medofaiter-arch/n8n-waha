@@ -1950,3 +1950,45 @@ try {
   v506Res = /(تقرير|ريبورت|report|بحث\s*(?:عميق|معمق|موسع)|دراس[ةه]|تحليل\s*معمق|حلل\s*لي)/;
   console.log('[v517] structure-based intent: social / arithmetic / report request');
 } catch (e) { console.log('[v517] skip ' + e.message); }
+
+// v519: رسايل محمد نفسه (self-chat) مش «صدى» — الصدى هو ردودنا بس
+try {
+  var v519Ours = /^(?:\*ليث:\*\s*)?(?:تمام، شغال على التقرير|تمام، بجهز|التقرير بيتجهز|تحليل شامل|مقدرتش أطلع التقرير|مش قادر أطلع تقرير|ملاحظة: المصادر|وعليكم السلام|أهلاً بيك|اهلا بيك|صباح النور|مساء النور|العفو|تصبح على خير)/;
+  v512Self = v519Ours;
+  v507Self = v519Ours;
+  var v519H = handleMessage;
+  handleMessage = async function (p) {
+    try {
+      var c = String((p && (p.from || p.chatId)) || '');
+      var t = String((p && (p.body || p.text)) || '');
+      var own = false;
+      try { own = !!(OWN_IDS && OWN_IDS.has(c)); } catch (e) { own = false; }
+      // التحية: بتتخدم لمحمد نفسه كمان، إلا لو النص هو ردّنا
+      if (c && t && !v519Ours.test(t.trim()) && v517IsSocial(t)) {
+        console.log('[v519] social -> greeting chat=' + c + ' fromMe=' + !!(p && p.fromMe));
+        try { await audit(c, t.slice(0, 60), 'fast_greeting', 'v519 social gate'); } catch (e) {}
+        try { await send(c, v517Reply(t)); } catch (e) {}
+        return;
+      }
+      // طلب تقرير من محمد نفسه (self-chat) لازم يشتغل — الصدى بس هو اللي بيتجاهل
+      if (own && t && !v519Ours.test(t.trim()) && v506Res.test(t)) {
+        try { await audit(c, t.slice(0, 200), 'inbound', 'v519 research inbound'); } catch (e) {}
+        var topic = v507Clean(t);
+        if (!topic || topic.length <= 3) {
+          try { await audit(c, t.slice(0, 100), 'report_not_started', 'v519 empty topic'); } catch (e) {}
+          try { await send(c, 'مش قادر أبدأ التقرير دلوقتي — اكتبلي الموضوع (سنة/بلد/نوع) وأنا أعيد.'); } catch (e) {}
+          return;
+        }
+        console.log('[v519] research fire and forget: ' + topic.slice(0, 50));
+        try { await audit(c, topic.slice(0, 120), 'research_started', 'v519 from the raw ask'); } catch (e) {}
+        researchReport(topic, c, {}).catch(async function (e) {
+          try { await audit(c, topic.slice(0, 100), 'report_not_started', 'v519 throw'); } catch (e2) {}
+          try { await send(c, 'مش قادر أبدأ التقرير دلوقتي — جرّب تاني بعد شوية.'); } catch (e2) {}
+        });
+        return;
+      }
+    } catch (e) { console.log('[v519] gate failed: ' + String((e && e.message) || e)); }
+    return v519H(p);
+  };
+  console.log('[v519] own messages are not echoes; only our reply lines are');
+} catch (e) { console.log('[v519] skip ' + e.message); }
