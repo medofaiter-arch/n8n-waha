@@ -90,3 +90,14 @@ if '[v476]' not in src:
     print('[gates] FAIL: بوابة الأسئلة الشخصية v476 مش موجودة')
     sys.exit(1)
 print('[gates] ok: sources only from this turn search + personal gate')
+
+# v507: موضوع البحث لازم ييجي من سؤال المستخدم الخام — أي قراءة لسياق تيرن سابق تفشّل البناء
+import re as _re
+_bad = [ln.strip()[:120] for ln in src.splitlines() if 'researchTopic(' in ln and _re.search(r'(ctxGet|lastTurn|prevTurn|followMerge|v349Raw|ctxSet)', ln)]
+if _bad:
+    print('[gates] FAIL: موضوع البحث بيتقرا من سياق تيرن سابق: ' + ' | '.join(_bad[:3]))
+    sys.exit(1)
+if '[v506] research topic from the raw ask only' not in src:
+    print('[gates] FAIL: مسار التقرير مش مثبت على السؤال الخام')
+    sys.exit(1)
+print('[gates] ok: research topic from the raw ask only')
