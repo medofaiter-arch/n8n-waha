@@ -717,7 +717,8 @@ try {
       var t = lines[i].trim();
       if (!t) { out.push(lines[i]); continue; }
       var isBullet = /^([•\-*]|[\u0661-\u0669]|\d+[.)])/.test(t);
-      var hasEnd = /[.!?؟]/.test(t);
+      var plain = t.replace(/https?:\/\/\S+/g, '').replace(/[\w.-]+\.(com|org|net|eg|sa|info|io)\S*/g, '');
+      var hasEnd = /[.!?؟]/.test(plain);
       if (!hasEnd && !isBullet && t.length < 240) { changed = true; continue; }
       out.push(lines[i]);
     }
