@@ -37,7 +37,10 @@ echo "[start] app owns Render's PORT ($APP_PORT); WAHA is pinned to internal por
 (
   while true; do
     total=$(awk '/VmRSS/ {s+=$2} END {printf "%.0f", s/1024}' /proc/[0-9]*/status 2>/dev/null)
-    echo "[rss] container RSS total ${total} MB"
+    app=$(ps -eo rss=,args= 2>/dev/null | awk '/srv\/app\/server\.js/ {s+=$1} END {printf "%.0f", s/1024}')
+    waha=$(ps -eo rss=,args= 2>/dev/null | awk '/dist\/main/ {s+=$1} END {printf "%.0f", s/1024}')
+    py=$(ps -eo rss=,args= 2>/dev/null | awk '/pdf\.py/ {s+=$1} END {printf "%.0f", s/1024}')
+    echo "[rss] container RSS total ${total} MB | app ${app:-0} | waha ${waha:-0} | python ${py:-0}"
     sleep 30
   done
 ) &
