@@ -1147,3 +1147,30 @@ try {
   };
   console.log('[v497] cycle deadline + price date + silence fallback + raw filter + app/runtime refusal armed');
 } catch (e) { console.log('[v497] skip ' + e.message); }
+
+// v498: الإحساس البشري مش بيأخّر الرد — الـpresence بدون انتظار، والتأخير محسوب على ميزانية الدورة
+try {
+  var v498Presence = function (chatId, p) {
+    try {
+      fetch(WAHA + '/api/' + SESSION + '/presence', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY }, body: JSON.stringify({ session: SESSION, chatId: String(chatId || ''), presence: p }) }).catch(function () {});
+    } catch (e) {}
+    return true;
+  };
+  var v498Calc = v487Calc;
+  v487Presence = v498Presence;
+  v487Calc = function (txt) {
+    var base = 0;
+    try { base = v498Calc(txt); } catch (e) { base = 1500; }
+    var c = String(v497Chat || '');
+    var t0 = Number(v497Cycle.get(c) || 0);
+    var elapsed = t0 ? (Date.now() - t0) : 0;
+    var budget = globalThis.v495ModelFirst ? v497FAST : v497BUDGET;
+    var allowed = budget - elapsed - 400;
+    if (allowed < 400) allowed = 400;
+    var ms = Math.min(base, allowed);
+    if (ms < 400) ms = 400;
+    console.log('[v498] human delay ' + ms + 'ms (base ' + base + ' elapsed ' + elapsed + ' allowed ' + allowed + ')');
+    return ms;
+  };
+  console.log('[v498] presence fire-and-forget + cycle-aware human delay armed');
+} catch (e) { console.log('[v498] skip ' + e.message); }
