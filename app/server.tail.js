@@ -2743,6 +2743,22 @@ const server = http.createServer(async (req, res) => {
       handleMessage({ from: chat, id: id, type: 'chat', body: text, fromMe: asMe, source: 'inject', timestamp: Math.floor(Date.now() / 1000) }).catch((e) => console.error('[inject]', e.message));
       return;
     }
+    if (url.pathname === '/admin/simulate') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      if (req.method !== 'POST') { res.writeHead(405); return res.end(JSON.stringify({ error: 'POST only' })); }
+      let sb = {};
+      try { sb = JSON.parse((typeof body === 'string' && body) ? body : '{}'); } catch (e) { sb = {}; }
+      const simChat = String(url.searchParams.get('chat') || sb.chat || 'sim-other@sim');
+      const simText = String(url.searchParams.get('text') || sb.text || '');
+      if (!simText) { res.writeHead(400); return res.end(JSON.stringify({ error: 'text required' })); }
+      const simBase = Number((await pool.query('select coalesce(max(id),0) as m from audit_log')).rows[0].m) || 0;
+      let simFinal = '';
+      let simErr = '';
+      try { simFinal = await ownerAnswer(simChat, simText); } catch (e) { simErr = String((e && e.message) || e); }
+      const simRows = (await pool.query('select id, kind, reason, text from audit_log where id > $1 order by id', [simBase])).rows;
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ chat: simChat, text: simText, final: String(simFinal == null ? '' : simFinal), has_sources: /المصادر/.test(String(simFinal || '')), searched: simRows.some((r) => String(r.kind || '').indexOf('search') === 0), audit: simRows, error: simErr }));
+    }
     if (url.pathname === '/admin/compose') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       // اختبار التأليف من الحقائق بس. مفيش أي إرسال هنا.
