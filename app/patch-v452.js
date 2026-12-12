@@ -1716,3 +1716,38 @@ try {
   };
   console.log('[v512] self-line guard + longer sections');
 } catch (e) { console.log('[v512] skip ' + e.message); }
+
+// v513: فشل التقرير بيطلع رسالة واحدة موسومة «ملخص» + محاولة مصادر تانية لو العدد قليل
+try {
+  var v513Fail = /(مش قادر أكتب التقرير|جمعت \d+ مصدر بس قدرت أكتب|مش لاقي مصادر كفاية|جهزت الملف بس مش قادر أبعته|مش قادر أطلع تقرير)/;
+  var v513S = send;
+  send = async function (chatId, text, opts) {
+    var t = String(text == null ? '' : text);
+    if (v513Fail.test(t)) {
+      console.log('[v513] report failure line -> one labelled summary');
+      try { await audit(String(chatId || ''), t.slice(0, 90), 'report_write_failed', 'v513 gate/writer failure'); } catch (e) {}
+      var q = String(globalThis.v502Q || '').trim();
+      var sum = '';
+      if (q) { try { sum = await onChatSearchAnswer(String(chatId || ''), q); } catch (e) { sum = ''; } }
+      sum = String(sum == null ? '' : sum).trim();
+      if (sum && sum.indexOf('مش لاقي') < 0) return v513S(chatId, 'مش قادر أطلع تقرير كامل موثوق للموضوع ده دلوقتي. ده ملخص سريع مش تقرير:\n\n' + sum.slice(0, 900), opts);
+      return v513S(chatId, 'مش قادر أطلع تقرير كامل موثوق للموضوع ده دلوقتي، ومفيش مصادر كفاية أعمل منها ملخص. حدد الموضوع أكتر (سنة/بلد/نوع) وأنا أعيد.', opts);
+    }
+    return v513S(chatId, t, opts);
+  };
+  var v513G = gatherDeep;
+  gatherDeep = async function (topic) {
+    var a = await v513G(topic);
+    var arr = Array.isArray(a) ? a : [];
+    if (arr.length >= 12) return arr;
+    console.log('[v513] only ' + arr.length + ' sources, one more pass');
+    var more = [];
+    try { more = await v513G(String(topic) + ' 2026 تحليل أسعار سوق تقرير'); } catch (e) { more = []; }
+    var seen = {};
+    arr.forEach(function (s) { if (s && s.url) seen[String(s.url)] = 1; });
+    (Array.isArray(more) ? more : []).forEach(function (s) { if (s && s.url && !seen[String(s.url)]) { seen[String(s.url)] = 1; arr.push(s); } });
+    console.log('[v513] merged sources=' + arr.length);
+    return arr;
+  };
+  console.log('[v513] single labelled failure line + extra source pass');
+} catch (e) { console.log('[v513] skip ' + e.message); }
