@@ -7,8 +7,7 @@ try {
     try {
       if (s && s.indexOf('المصادر:') < 0 && s.indexOf('المصادر اللي دوّرت فيها') < 0) {
         var doms = [];
-        var pools = [String((typeof V385_SRC === 'undefined' ? '' : V385_SRC))];
-        try { if (typeof v392Hosts !== 'undefined' && v392Hosts.length) pools.push(v392Hosts.map(function (h) { return 'https://' + h; }).join(' ')); } catch (e) {}
+        var pools = [];
         for (var pi = 0; pi < pools.length && doms.length < 4; pi++) {
           var m = pools[pi].match(/https?:\/\/([^\/\s)"'<>]+)/g) || [];
           for (var i = 0; i < m.length && doms.length < 4; i++) {
