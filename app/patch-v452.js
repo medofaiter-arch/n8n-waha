@@ -356,22 +356,12 @@ try {
   presendPass = async function (chatId, incoming, text, regen, opts) {
     var o = opts || {};
     var own = String(o.srcText || '').trim().length > 0;
-    var savedSrc = '';
-    var savedHosts = [];
     if (!own) {
-      try { savedSrc = String(typeof V385_SRC === 'undefined' ? '' : V385_SRC); V385_SRC = ''; } catch (e) {}
-      try { if (typeof v392Hosts !== 'undefined') { savedHosts = v392Hosts.slice(); v392Hosts.length = 0; } } catch (e) {}
+      try { V385_SRC = ''; } catch (e) {}
+      try { if (typeof v392Hosts !== 'undefined') v392Hosts.length = 0; } catch (e) {}
       try { if (typeof v344Search !== 'undefined') v344Search.delete('last'); } catch (e) {}
     }
-    var r;
-    try {
-      r = await v475P(chatId, incoming, text, regen, o);
-    } finally {
-      if (!own) {
-        try { V385_SRC = savedSrc; } catch (e) {}
-        try { if (typeof v392Hosts !== 'undefined') { v392Hosts.length = 0; for (var z = 0; z < savedHosts.length; z++) v392Hosts.push(savedHosts[z]); } } catch (e) {}
-      }
-    }
+    var r = await v475P(chatId, incoming, text, regen, o);
     var out = String(r == null ? '' : r);
     if (!own && out) {
       var res = v475Strip(out);
