@@ -1992,3 +1992,120 @@ try {
   };
   console.log('[v519] own messages are not echoes; only our reply lines are');
 } catch (e) { console.log('[v519] skip ' + e.message); }
+
+// v520: الحساب البحت بيتحسب في الكود — محلل آمن بدون eval، رد فوري، صفر موديل
+try {
+  var v520Digit = function (s) {
+    return String(s == null ? '' : s)
+      .replace(/[\u0660-\u0669]/g, function (d) { return String(d.charCodeAt(0) - 0x0660); })
+      .replace(/[\u06F0-\u06F9]/g, function (d) { return String(d.charCodeAt(0) - 0x06F0); });
+  };
+  var v520WordNum = { 'صفر': 0, 'واحد': 1, 'واحدة': 1, 'اثنين': 2, 'اتنين': 2, 'اثنان': 2, 'ثلاثة': 3, 'تلاتة': 3, 'اربعة': 4, 'خمسة': 5, 'ستة': 6, 'سبعة': 7, 'تمانية': 8, 'ثمانية': 8, 'تسعة': 9, 'عشرة': 10, 'عشرين': 20, 'عشرون': 20, 'ثلاثين': 30, 'ثلاثون': 30, 'اربعين': 40, 'خمسين': 50, 'ستين': 60, 'سبعين': 70, 'تمانين': 80, 'تسعين': 90, 'مية': 100, 'مئة': 100, 'ميه': 100, 'الف': 1000 };
+  var v520L = '[\\u0621-\\u064A]';
+  var v520Rep = function (s, words, to) {
+    for (var i = 0; i < words.length; i++) {
+      var re = new RegExp('(^|[^\\u0621-\\u064A])' + words[i] + '([^\\u0621-\\u064A]|$)', 'g');
+      s = s.replace(re, function (m, a, b) { return a + ' ' + to + ' ' + b; });
+    }
+    return s;
+  };
+  var v520ToExpr = function (raw) {
+    var s = v520Digit(String(raw || '')).toLowerCase();
+    s = s.replace(/[\u064B-\u0652\u0670\u0640]/g, '');
+    s = s.replace(/[؟?،,!.]+/g, ' ').replace(/[×✕]/g, '*').replace(/[÷]/g, '/').replace(/[−–—]/g, '-').replace(/[٪]/g, '%');
+    s = v520Rep(s, ['ثلاثة\\s*ارباع', 'ثلاثة\\s*أرباع', 'تلات\\s*اربع'], '(3/4)');
+    s = v520Rep(s, ['نص', 'نصف'], '(1/2)');
+    s = v520Rep(s, ['ربع'], '(1/4)');
+    s = v520Rep(s, ['تلت', 'ثلث'], '(1/3)');
+    s = v520Rep(s, ['خمس'], '(1/5)');
+    s = v520Rep(s, ['عشر'], '(1/10)');
+    s = v520Rep(s, ['كام', 'كم', 'احسب', 'احسبلي', 'احسبها', 'ناتج', 'حاصل', 'ايه', 'إيه', 'هو', 'يساوي', 'تساوي', 'بيساوي', 'الناتج', 'من فضلك', 'لو سمحت', 'يا ليث', 'ليث', 'قولي', 'قلي'], ' ');
+    s = v520Rep(s, ['مرفوع\\s*(?:لأس|ل\\s*أس|الى|إلى)'], '^');
+    s = v520Rep(s, ['أس', 'اس'], '^');
+    s = v520Rep(s, ['مضروب\\s*في'], '*');
+    s = v520Rep(s, ['ضرب'], '*');
+    s = v520Rep(s, ['مقسوم\\s*(?:على|علي)'], '/');
+    s = v520Rep(s, ['قسمة'], '/');
+    s = v520Rep(s, ['زائد', 'نجمع', 'جمع', 'واجمع'], '+');
+    s = v520Rep(s, ['ناقص', 'نطرح', 'طرح'], '-');
+    s = v520Rep(s, ['جذر', 'الجذر\\s*التربيعي'], ' sqrt ');
+    s = s.replace(/(\d|\))\s*في\s*(\d|\()/g, '$1*$2');
+    s = s.replace(/(\d|\))\s*على\s*(\d|\()/g, '$1/$2');
+    s = s.replace(/(\d)\s*%\s*من\s*(\d|\()/g, '$1/100*$2');
+    s = s.replace(/%/g, '/100');
+    s = s.replace(/\)\s*(\d)/g, ')*$1').replace(/(\d)\s*\(/g, '$1*(');
+    var keys = Object.keys(v520WordNum).sort(function (a, b) { return b.length - a.length; });
+    for (var i = 0; i < keys.length; i++) {
+      var re = new RegExp('(^|[^\\u0621-\\u064A])' + keys[i] + '([^\\u0621-\\u064A]|$)', 'g');
+      s = s.replace(re, function (m, a, b) { return a + ' ' + v520WordNum[keys[i]] + ' ' + b; });
+    }
+    return s.replace(/\s+/g, ' ').trim();
+  };
+  var v520Eval = function (expr) {
+    var src = String(expr || '');
+    if (!src) return null;
+    var flat = src.replace(/sqrt/g, '');
+    if (!/^[\d\s.+\-*/^()%]+$/.test(flat)) return null;
+    var pos = 0;
+    var peek = function () { while (src[pos] === ' ') pos++; return src[pos]; };
+    var num = function () { var st = pos; while (pos < src.length && /[0-9.]/.test(src[pos])) pos++; if (st === pos) return null; var v = Number(src.slice(st, pos)); return isFinite(v) ? v : null; };
+    var exprFn, termFn, powFn, unaryFn, primFn;
+    primFn = function () {
+      var c = peek();
+      if (c === '(') { pos++; var v = exprFn(); if (peek() === ')') pos++; return v; }
+      if (src.substr(pos, 4) === 'sqrt') { pos += 4; var a = primFn(); return a == null ? null : Math.sqrt(a); }
+      if (c === '-') { pos++; var u = unaryFn(); return u == null ? null : -u; }
+      if (c === '+') { pos++; return unaryFn(); }
+      return num();
+    };
+    unaryFn = function () { return primFn(); };
+    powFn = function () { var base = unaryFn(); if (base == null) return null; if (peek() === '^') { pos++; var ex = powFn(); if (ex == null) return null; return Math.pow(base, ex); } return base; };
+    termFn = function () {
+      var v = powFn(); if (v == null) return null;
+      for (;;) { var c = peek(); if (c === '*' || c === '/') { pos++; var r = powFn(); if (r == null) return null; v = (c === '*') ? v * r : v / r; } else break; }
+      return v;
+    };
+    exprFn = function () {
+      var v = termFn(); if (v == null) return null;
+      for (;;) { var c = peek(); if (c === '+' || c === '-') { pos++; var r = termFn(); if (r == null) return null; v = (c === '+') ? v + r : v - r; } else break; }
+      return v;
+    };
+    var out = exprFn();
+    while (src[pos] === ' ') pos++;
+    if (pos !== src.length) return null;
+    if (out == null || !isFinite(out)) return null;
+    return out;
+  };
+  var v520Fmt = function (n) {
+    var x = Math.round(Number(n) * 1e6) / 1e6;
+    var s = String(x);
+    if (s.indexOf('e') >= 0) s = x.toFixed(6).replace(/0+$/, '').replace(/\.$/, '');
+    return s.replace(/[0-9]/g, function (d) { return String.fromCharCode(0x0660 + Number(d)); });
+  };
+  var v520Calc = function (raw) {
+    var e = v520ToExpr(raw);
+    if (!e || !/\d/.test(e)) return null;
+    if (!/[+\-*/^%]|sqrt/.test(e)) return null;
+    var v = v520Eval(e);
+    if (v == null) return null;
+    return { expr: e, value: v };
+  };
+  var v520H = handleMessage;
+  handleMessage = async function (p) {
+    try {
+      var c = String((p && (p.from || p.chatId)) || '');
+      var t = String((p && (p.body || p.text)) || '');
+      if (c && t && !v519Ours.test(t.trim())) {
+        var r = v520Calc(t);
+        if (r) {
+          console.log('[v520] local math: ' + r.expr + ' = ' + r.value);
+          try { await audit(c, String(t).slice(0, 80), 'local_math', 'v520 ' + r.expr + ' = ' + r.value); } catch (e) {}
+          try { await send(c, 'الناتج: ' + v520Fmt(r.value)); } catch (e) {}
+          return;
+        }
+      }
+    } catch (e) { console.log('[v520] math gate failed: ' + String((e && e.message) || e)); }
+    return v520H(p);
+  };
+  console.log('[v520] local arithmetic without eval, zero model');
+} catch (e) { console.log('[v520] skip ' + e.message); }
