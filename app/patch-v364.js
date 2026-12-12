@@ -1,10 +1,11 @@
-// ===== v364: استعلام بحث نظيف + نوع المنتج + فلتر نتايج + شيل «اتأكد إنت بنفسك» =====
+
+// ===== v364b: استعلام بحث نظيف + فلتر نوع المنتج + شيل «اتأكد إنت بنفسك» =====
 console.log('[app] build: v364-searchclean');
 const V364_TYPES = [
   ['سماع', ['سماع', 'headphone', 'earbud', 'freebuds', 'buds', 'airpods']],
   ['موبايل', ['موبايل', 'هاتف', 'phone', 'smartphone', 'redmi', 'galaxy', 'iphone']],
   ['لابتوب', ['لابتوب', 'laptop', 'notebook', 'macbook']],
-  ['تكييف', ['تكييف', 'مكيف', 'air conditioner', 'ac ']],
+  ['تكييف', ['تكييف', 'مكيف', 'air conditioner']],
   ['تلفزيون', ['تلفزيون', 'شاشه', 'tv', 'television']],
   ['ساعه', ['ساعه', 'smartwatch', 'watch']],
   ['تابلت', ['تابلت', 'tablet', 'ipad']],
@@ -19,9 +20,11 @@ function v364TypeOf(t) {
 function v364Clean(q) {
   let s = String(q || '');
   s = s.replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 0x0660));
-  s = s.replace(/^(?:تقدر|تقدرى|ممكن|يا ليث|ليث)\s+/g, ' ');
-  s = s.replace(/\b(?:تبحث|ابحث|ابحثلي|دور|هاتلي|هات لي|عايز اعرف|عايز أعرف|قولي)\b/g, ' ');
-  s = s.replace(/(?:مواصفاتها|و ?اسعارها|و ?مواصفاتها|اسعارها|سعرها|في فئة|فى فئة)/g, ' ');
+  s = s.replace(/(?:تقدر|تقدرى|ممكن|يا ليث)\s+/g, ' ');
+  s = s.replace(/(?:تبحث عن|تبحث|ابحث عن|ابحث|دور عن|دور|هات لي|هاتلي|جيب لي|جيبلي|قولي|عايز اعرف|عايز أعرف)\s*/g, ' ');
+  s = s.replace(/(?:مواصفاتها|و ?اسعارها|و ?مواصفاتها|اسعارها|سعرها|في فئة|فى فئة|حدود)\s*/g, ' ');
+  s = s.replace(/ال(?=\d)/g, '');
+  s = s.replace(/^(?:عن|لي|فى|في)\s+/g, ' ');
   s = s.replace(/\s+/g, ' ').trim();
   return s;
 }
@@ -30,11 +33,8 @@ try {
   gatherSources = async function (q, n) {
     let qq = String(q || '');
     try {
-      const ty = v364TypeOf(qq);
       const base = v364Clean(qq);
-      if (ty) qq = base + ' ' + ty.ar + ' سعر مصر';
-      else qq = base;
-      if (qq.length < 4) qq = String(q || '');
+      if (base && base.length >= 4) qq = base;
       await audit('search', qq.slice(0, 160), 'search_q', 'v364 query sent').catch(() => {});
     } catch (e) { console.log('[v364] query build failed: ' + String((e && e.message) || e)); qq = String(q || ''); }
     let res = await v364G(qq, n);
@@ -43,7 +43,7 @@ try {
       const srcs = (res && res.sources) || [];
       if (ty && srcs.length) {
         const keep = srcs.filter((s) => {
-          const hay = norm(String((s && s.title) || '') + ' ' + String((s && (s.snippet || s.desc || '')) || ''));
+          const hay = norm(String((s && s.title) || '') + ' ' + String((s && (s.text || s.snippet || s.desc || '')) || ''));
           return ty.words.some((w) => hay.indexOf(norm(w)) >= 0);
         });
         if (keep.length) {
