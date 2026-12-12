@@ -6,7 +6,7 @@ const v345SendBase = send;
 send = async function (chatId, text, opts) {
   let t = String(text == null ? '' : text);
   try {
-    const s = v344Search.get('last');
+    const s = (globalThis.search_ok === 1) ? v344Search.get('last') : null;
     if (s && s.at && Date.now() - s.at < 120000) {
       const q = String((v335LastUser.get(String(chatId || '')) || {}).t || '');
       if (q && V345_WANT.test(q) && v344Overlap(q, s.q) >= 0.34) {
