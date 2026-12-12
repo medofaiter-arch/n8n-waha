@@ -3549,6 +3549,7 @@ function buildPDF(opts) {
     return lines;
   };
   const para = (text, size, o) => {
+    if (!(o && o.__sent)) { const parts = String(text).split(/(?<=[.!؟])\s+/).filter(Boolean); if (parts.length > 1) { for (let pi = 0; pi < parts.length; pi++) { if (y < M + Math.round(size * 1.65) * 3) newPage(); para(parts[pi], size, Object.assign({}, o, { __sent: 1 })); } return; } }
     const opts2 = o || {};
     const lh = Math.round(size * 1.65);
     for (const ln of wrap(text, size, PAGE_W - 2 * M)) {
@@ -3571,7 +3572,7 @@ function buildPDF(opts) {
   }
   // page numbers (drawn into each page's own stream)
   for (let i = 0; i < pages.length; i++) {
-    const label = 'صفحة ' + (i + 1) + ' من ' + pages.length;
+    const label = 'صفحة ' + '\u2066' + (i + 1) + '\u2069' + ' من ' + '\u2066' + pages.length + '\u2069';
     const vis = visual(label);
     const w = widthOf(vis, 8.5);
     const x = (PAGE_W - w) / 2;
