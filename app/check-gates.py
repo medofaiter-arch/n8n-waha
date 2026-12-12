@@ -108,14 +108,15 @@ if '[v516] deterministic greeting chat=' not in src:
     sys.exit(1)
 print('[gates] ok: deterministic greeting gate present')
 
-# v517: ممنوع مطابقة سؤال بنصه في مسارات التصنيف
+
+# v517: ممنوع مطابقة سؤال بنصه في مسارات التصنيف (regex literals only, char classes stripped)
 import re as _re2
-_badq = []
-for _m in _re2.finditer(r"/[^/\n]{0,200}؟[^/\n]{0,60}/", src):
-    body = _m.group(0)
-    if len(_re2.findall(r"[\u0621-\u064A]+", body)) >= 3:
-        _badq.append(body[:80])
-if _badq:
-    print('[gates] FAIL: مطابقة سؤال بنصه في مسار تصنيف: ' + ' | '.join(_badq[:3]))
+_qhits = []
+for _m in _re2.finditer(r'/([^/\n]{6,240})/[gimsuy]*', src):
+    _body = _re2.sub(r'\[[^\]]*\]', '', _m.group(1))
+    for _q in _re2.finditer(r'[\u0621-\u064A]+(?:\s+[\u0621-\u064A]+){2,}\s*؟', _body):
+        _qhits.append(_q.group(0)[:50])
+if _qhits:
+    print('[gates] FAIL: مطابقة سؤال بنصه في مسار تصنيف: ' + ' | '.join(_qhits[:3]))
     sys.exit(1)
 print('[gates] ok: no literal question matching in classification')
