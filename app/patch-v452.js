@@ -903,3 +903,22 @@ try {
   };
   console.log('[v493] per-chat serialization + units model-first armed');
 } catch (e) { console.log('[v493] skip ' + e.message); }
+
+// v494: تعريفات ووحدات وبرمجة = موديل-أول (كانت بتروح بحث وتاخد ٢٥-٥٩ ثانية)
+try {
+  var v494Model = /(كام مللي|كام جرام|كام كيلو|كام متر|كام سنتيمتر|كام لتر|كام مل|زوج أضلاع|زوج اضلاع|الأضلاع|الاضلاع|أضلاع|اضلاع|محيط|نهر|جبل|عنصر|كيميائي|رمز|loop|rebase|merge|commit|let|const|var|tuple|list|dictionary|array|object|class|function|دالة|مصفوفة|قاموس|برمجة|كود|بايثون|جافاسكريبت|js|html|sql|git|api|json)/i;
+  var v494Base = needsWebSearch;
+  needsWebSearch = function (q) {
+    var n = v474Norm(String(q == null ? '' : q));
+    var personal = '';
+    try { personal = v476Kind(n); } catch (e) { personal = ''; }
+    if (personal) return v494Base(q);
+    if (v494Model.test(n) && !/(سعر|جنيه|دولار|يورو|النهاردة|آخر أخبار|اخر اخبار|حاليا|دلوقتي)/.test(n)) {
+      try { audit('router', String(q).slice(0, 90), 'route_decided', 'v494 definition/programming model-first'); } catch (e) {}
+      console.log('[v494] definition/programming -> model-first');
+      return false;
+    }
+    return v494Base(q);
+  };
+  console.log('[v494] definition/programming model-first armed');
+} catch (e) { console.log('[v494] skip ' + e.message); }
