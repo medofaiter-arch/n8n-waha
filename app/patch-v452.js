@@ -88,3 +88,25 @@ try {
   };
   console.log('[v460] empty-reply gate armed');
 } catch (e) { console.log('[v460] skip ' + e.message); }
+
+
+// v461: طابور التقارير — تقرير واحد في نفس الوقت، الباقي يستنى دوره
+try {
+  var v461Busy = false;
+  var v461Waiters = [];
+  var v461Base = researchReport;
+  researchReport = async function (topic, cid, opts) {
+    if (v461Busy) {
+      console.log('[v461] report queued behind a running one');
+      await new Promise(function (res) { v461Waiters.push(res); });
+    }
+    v461Busy = true;
+    try { return await v461Base(topic, cid, opts); }
+    finally {
+      v461Busy = false;
+      var nx = v461Waiters.shift();
+      if (nx) nx();
+    }
+  };
+  console.log('[v461] report queue armed (one at a time)');
+} catch (e) { console.log('[v461] skip ' + e.message); }
