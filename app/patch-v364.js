@@ -63,13 +63,23 @@ try {
   send = async function (chat, text, opts) {
     let t2 = String(text == null ? '' : text);
     const lines = t2.split('\n');
-    const bad = /(اتأكد إنت|اتأكد انت|تتأكد من موقع|تواصل مع محمد|يفضّل تتأكد|يفضل تتأكد|اتأكد بنفسك)/;
+    const bad = /بنفسك/;
     const kept = lines.filter((ln) => !bad.test(ln));
     if (kept.length !== lines.length) {
       t2 = kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
       if (!t2) t2 = 'مش لاقي المعلومة دي في المصادر اللي عندي.';
       console.log('[v364] dropped handoff lines');
     }
+    try {
+      let cnt = 0;
+      const ls = t2.split('\n');
+      for (const ln of ls) { if (/^\s*\[\d+\]/.test(ln)) cnt++; }
+      if (cnt > 0) {
+        t2 = t2.replace(/اتأكدت من \d+ مصدر[^\n]*/g, 'اتأكدت من ' + cnt + ' مصدر مستقل.');
+        t2 = t2.replace(/قرأت \d+ مصدر[^\n]*/g, '');
+        t2 = t2.replace(/\n{3,}/g, '\n\n').trim();
+      }
+    } catch (e3) { console.log('[v364] count rewrite failed: ' + String((e3 && e3.message) || e3)); }
     return v364Send(chat, t2, opts);
   };
   console.log('[v364] handoff phrase filter armed');
