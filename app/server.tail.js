@@ -3828,9 +3828,12 @@ async function researchReport(topic, cid, opts) {
   blocks.push({ type: 'h2', text: 'الملخص التنفيذي' });
   for (const s of (doc.summary || [])) { const t = check(s); if (t) pushOnce('p', t); }
   for (const sec of (doc.sections || [])) {
+    const kept = [];
+    for (const p of (sec.p || [])) { const t = check(p); if (t) kept.push(['p', t]); }
+    for (const b of (sec.b || [])) { const t = check(b); if (t) kept.push(['li', t]); }
+    if (!kept.length) { console.log('[v436] dropped a heading with no content: ' + String(sec.h || '')); continue; }
     pushOnce('h2', String(sec.h || ''));
-    for (const p of (sec.p || [])) { const t = check(p); if (t) pushOnce('p', t); }
-    for (const b of (sec.b || [])) { const t = check(b); if (t) pushOnce('li', t); }
+    for (const kv of kept) pushOnce(kv[0], kv[1]);
   }
   blocks.push({ type: 'h2', text: 'المصادر' });
   top.forEach((s, i) => {
