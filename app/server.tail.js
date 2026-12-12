@@ -2754,6 +2754,8 @@ const server = http.createServer(async (req, res) => {
       if (!/^sim[-_a-z0-9@.]{1,40}$/i.test(simChat)) { res.writeHead(400); return res.end(JSON.stringify({ error: 'simulate chat must look like sim-...@sim' })); }
       if (url.searchParams.get('reset') === '1') { try { v481Names.delete(simChat); } catch (e) {} }
       try { if (!OWN_IDS.has(simChat)) await setSetting('chat_active:' + simChat, '1'); } catch (e) {}
+      try { await pool.query('insert into cover_sent (chat_id, sent_at) values ($1, now()) on conflict (chat_id) do update set sent_at=now()', [simChat]); } catch (e) {}
+      try { await pool.query('insert into cover_intro (chat_id, sent_at) values ($1, now()) on conflict (chat_id) do update set sent_at=now()', [simChat]); } catch (e) {}
       const simBase = Number((await pool.query('select coalesce(max(id),0) as m from audit_log')).rows[0].m) || 0;
       let simFinal = '';
       let simErr = '';
