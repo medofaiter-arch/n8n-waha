@@ -1382,3 +1382,29 @@ try {
   };
   console.log('[v502] non-price questions never get the price line, search capped 12s');
 } catch (e) { console.log('[v502] skip ' + e.message); }
+
+// v503: الردود الحتمية بتطلع زي ما هي — مفيش إعادة صياغة بالموديل بعدها (كانت بتزود ٥-٨ ثواني)
+try {
+  var v503Fixed = function (s) {
+    var t = String(s == null ? '' : s);
+    if (!t) return false;
+    return t.indexOf('مش لاقي سعر محدّث') >= 0 ||
+      t.indexOf('مش لاقي مصادر أتأكد منها') >= 0 ||
+      t.indexOf('مش لاقي إجابة واضحة للسؤال ده') >= 0 ||
+      t.indexOf('مش فاهم قصدك بالظبط') >= 0 ||
+      t.indexOf('مش هقدر أتكلم عن تطبيقات محمد') >= 0 ||
+      t.indexOf('تفاصيل تشغيل ليث مش حاجة') >= 0;
+  };
+  var v503P = presendPass;
+  presendPass = async function (chatId, incoming, text, regen, opts) {
+    var s0 = String(text == null ? '' : text);
+    if (v503Fixed(s0)) { console.log('[v503] canned line passes through'); return s0; }
+    return v503P(chatId, incoming, text, regen, opts);
+  };
+  var v503F = finalizeReply;
+  finalizeReply = async function (chatId, incoming, reply, regen, hint) {
+    if (v503Fixed(reply)) return reply;
+    return v503F(chatId, incoming, reply, regen, hint);
+  };
+  console.log('[v503] canned answers skip regeneration');
+} catch (e) { console.log('[v503] skip ' + e.message); }
