@@ -2222,3 +2222,33 @@ try {
   };
   console.log('[v521] greeting prefix + facts save/recall + one result per report');
 } catch (e) { console.log('[v521] skip ' + e.message); }
+
+// v522: الحارس مايبلعش الرد — فلتر نص المصادر ممنوع يفضّي رسالة، والإرسال الفاضي ممنوع
+try {
+  var v522HasSrc = function (s) { return /https?:\/\/|المصادر|المصدر/.test(String(s == null ? '' : s)); };
+  var v522Count = function (s) { return String(s == null ? '' : s).split('\n').filter(function (x) { return String(x).trim(); }).length; };
+  var v522Guard = function (orig, s) {
+    var o = String(s == null ? '' : s);
+    var t = String((orig && orig.text) == null ? '' : orig.text);
+    if (!t.trim()) return { text: o, changed: false };
+    if (v522Count(o) < 2) return { text: o, changed: false };
+    if (!v522HasSrc(o)) return { text: o, changed: false };
+    return { text: t, changed: !!(orig && orig.changed) };
+  };
+  var v522S487 = v487Strip;
+  v487Strip = function (s) { return v522Guard(v522S487(s), s); };
+  var v522S488 = v488Strip;
+  v488Strip = function (s) { return v522Guard(v522S488(s), s); };
+  var v522Send = send;
+  send = async function (chatId, text, opts) {
+    var t = (text == null) ? '' : String(text);
+    var media = !!(opts && (opts.media || opts.file || opts.url || opts.document || opts.ptt || opts.image));
+    if (!t.trim() && !media) {
+      try { await audit(String(chatId || ''), '', 'empty_reply_blocked', 'v522 empty text after filters'); } catch (e) {}
+      console.log('[v522] empty reply blocked chat=' + chatId);
+      return false;
+    }
+    return v522Send(chatId, t, opts);
+  };
+  console.log('[v522] filters never empty a reply + empty sends blocked');
+} catch (e) { console.log('[v522] skip ' + e.message); }
