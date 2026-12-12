@@ -2751,12 +2751,15 @@ const server = http.createServer(async (req, res) => {
       const simChat = String(url.searchParams.get('chat') || sb.chat || 'sim-other@sim');
       const simText = String(url.searchParams.get('text') || sb.text || '');
       const simAllowEmpty = url.searchParams.get('allow_empty') === '1' || sb.allow_empty === true;
+      const simOpened = url.searchParams.get('opened') === '1' || sb.opened === true;
       if (!simText && !simAllowEmpty) { res.writeHead(400); return res.end(JSON.stringify({ error: 'text required' })); }
       if (!/^sim[-_a-z0-9@.]{1,40}$/i.test(simChat)) { res.writeHead(400); return res.end(JSON.stringify({ error: 'simulate chat must look like sim-...@sim' })); }
       if (url.searchParams.get('reset') === '1') { try { v481Names.delete(simChat); } catch (e) {} }
+      if (simOpened) {
       try { if (!OWN_IDS.has(simChat)) await setSetting('chat_active:' + simChat, '1'); } catch (e) {}
       try { await pool.query('insert into cover_sent (chat_id, sent_at) values ($1, now()) on conflict (chat_id) do update set sent_at=now()', [simChat]); } catch (e) {}
       try { await pool.query('insert into cover_intro (chat_id, sent_at) values ($1, now()) on conflict (chat_id) do update set sent_at=now()', [simChat]); } catch (e) {}
+      }
       const simBase = Number((await pool.query('select coalesce(max(id),0) as m from audit_log')).rows[0].m) || 0;
       let simFinal = '';
       let simErr = '';
@@ -2775,7 +2778,7 @@ const server = http.createServer(async (req, res) => {
       } catch (e) {}
       const simRows = (await pool.query('select id, kind, reason, text from audit_log where id > $1 order by id', [simBase])).rows;
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify({ chat: simChat, text: simText, final: String(simFinal == null ? '' : simFinal), has_sources: /المصادر/.test(String(simFinal || '')), searched: simRows.some((r) => String(r.kind || '') === 'search_q'), audit: simRows, captured: simCaptured, error: simErr }));
+      return res.end(JSON.stringify({ chat: simChat, text: simText, final: String(simFinal == null ? '' : simFinal), has_sources: /المصادر/.test(String(simFinal || '')), searched: simRows.some((r) => String(r.kind || '') === 'search_q'), audit: simRows, captured: simCaptured, opened: simOpened, error: simErr }));
     }
     if (url.pathname === '/admin/compose') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
