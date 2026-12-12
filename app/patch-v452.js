@@ -1234,3 +1234,66 @@ try {
   };
   console.log('[v499] cycle budget corrected, delay capped 2.5s, search keeps the 20s guard quiet');
 } catch (e) { console.log('[v499] skip ' + e.message); }
+
+// v500: مسار البحث محدود بـ١٥ ثانية ونتيجته مضمونة — مفيش بديل عام ولا صمت على سؤال سعر
+try {
+  var v500STALE = 'مش لاقي سعر محدّث — المصادر اللي لقيتها مش محدّثة أو مش فيها سعر بتاريخ واضح، ومش هقولك رقم مش متأكد منه.';
+  var v500NOSRC = 'مش لاقي مصادر أتأكد منها دلوقتي — جرّب تسألني تاني بعد شوية.';
+  var v500Budget = 15000;
+  var v500IsPrice = function (q) {
+    var s = String(q == null ? '' : q);
+    try { if (looksLikePriceQuestion(s) || priceishQ(s)) return true; } catch (e) {}
+    return /(سعر|بكام|بكم|كام|اسعار|أسعار|price)/.test(s);
+  };
+  try { v499SearchBusy = -1000; } catch (e) {}
+  var v500G = gatherSources;
+  gatherSources = async function (q, maxN) {
+    var p = v500G(q, maxN);
+    var r = await Promise.race([p, new Promise(function (res) { setTimeout(function () { res(null); }, 5000); })]);
+    return r;
+  };
+  var v500S = onChatSearchAnswer;
+  onChatSearchAnswer = async function (chatId, q) {
+    var price = v500IsPrice(q);
+    var t0 = Date.now();
+    var p = Promise.resolve().then(function () { return v500S(chatId, q); }).catch(function (e) { console.log('[v500] search failed: ' + String((e && e.message) || e)); return ''; });
+    var r = await Promise.race([p, new Promise(function (res) { setTimeout(function () { res('__V500__'); }, v500Budget); })]);
+    var ms = Date.now() - t0;
+    if (r === '__V500__' || !String(r == null ? '' : r).trim()) {
+      console.log('[v500] search capped ms=' + ms + ' price=' + price);
+      try { await audit(String(chatId || ''), String(q).slice(0, 80), 'search_capped', 'v500 ' + ms + 'ms price=' + price); } catch (e) {}
+      return price ? v500STALE : v500NOSRC;
+    }
+    console.log('[v500] search answered ms=' + ms);
+    return r;
+  };
+  var v500P = presendPass;
+  presendPass = async function (chatId, incoming, text, regen, opts) {
+    var out = await v500P(chatId, incoming, text, regen, opts);
+    var s = String(out == null ? '' : out);
+    if (!s) return out;
+    if (!v500IsPrice(incoming)) return out;
+    if (s.indexOf('مش لاقي سعر محدّث') >= 0) return s;
+    var dates = [];
+    try { dates = v497Dates(s); } catch (e) { dates = []; }
+    var newest = dates.length ? Math.max.apply(null, dates) : 0;
+    if (!newest || (Date.now() - newest) > 86400000) {
+      console.log('[v500] price reply without a fresh date -> stale line');
+      try { await audit(String(chatId || ''), String(incoming).slice(0, 80), 'price_stale', 'v500 no fresh date in reply'); } catch (e) {}
+      return v500STALE;
+    }
+    return out;
+  };
+  var v500OA = ownerAnswer;
+  ownerAnswer = async function (chatId, text) {
+    var r = await v500OA(chatId, text);
+    var s = String(r == null ? '' : r);
+    if (v500IsPrice(text) && (s.indexOf('مقدرتش أجهز رد') >= 0 || s.indexOf('مش قادر أتأكد') >= 0)) {
+      console.log('[v500] generic fallback on a price question -> stale line');
+      try { await audit(String(chatId || ''), String(text).slice(0, 80), 'price_stale', 'v500 generic fallback replaced'); } catch (e) {}
+      return v500STALE;
+    }
+    return r;
+  };
+  console.log('[v500] search capped 15s, price needs a fresh date, no generic fallback on prices, guard unblocked');
+} catch (e) { console.log('[v500] skip ' + e.message); }
