@@ -2760,11 +2760,16 @@ const server = http.createServer(async (req, res) => {
       let simCaptured = false;
       try {
         globalThis.v482Last = null;
-        globalThis.v482Dry = true;
+        globalThis.v482DryChat = simChat;
+        globalThis.v482DryUntil = Date.now() + 25000;
         await handleMessage({ from: simChat, id: 'sim-' + Date.now(), type: 'chat', body: simText, fromMe: false, source: 'simulate', timestamp: Math.floor(Date.now() / 1000) });
       } catch (e) { simErr = String((e && e.message) || e); }
-      finally { globalThis.v482Dry = false; }
-      try { const cap = globalThis.v482Last; if (cap && String(cap.chat || '') === simChat) { simFinal = String(cap.text || ''); simCaptured = true; } } catch (e) {}
+      try {
+        for (let w = 0; w < 24; w++) { const capw = globalThis.v482Last; if (capw && String(capw.chat || '') === simChat && String(capw.text || '').trim()) break; await new Promise((r) => setTimeout(r, 500)); }
+        const cap = globalThis.v482Last;
+        if (cap && String(cap.chat || '') === simChat) { simFinal = String(cap.text || ''); simCaptured = true; }
+        globalThis.v482DryUntil = 0;
+      } catch (e) {}
       const simRows = (await pool.query('select id, kind, reason, text from audit_log where id > $1 order by id', [simBase])).rows;
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ chat: simChat, text: simText, final: String(simFinal == null ? '' : simFinal), has_sources: /المصادر/.test(String(simFinal || '')), searched: simRows.some((r) => String(r.kind || '') === 'search_q'), audit: simRows, captured: simCaptured, error: simErr }));
