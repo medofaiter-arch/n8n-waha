@@ -874,3 +874,32 @@ try {
   };
   console.log('[v492] reply_pre_send logging + digit-question routing armed');
 } catch (e) { console.log('[v492] skip ' + e.message); }
+
+// v493: رسالة واحدة في المرة لكل شات — عشان الرد مايروحش لسؤال تاني
+try {
+  var v493Chains = new Map();
+  var v493Base = handleMessage;
+  handleMessage = async function (p) {
+    var c = String((p && (p.from || p.chatId)) || '');
+    if (!c) return v493Base(p);
+    var prev = v493Chains.get(c) || Promise.resolve();
+    var next = prev.then(function () { return v493Base(p); }).catch(function (e) { console.log('[v493] chain error: ' + String((e && e.message) || e)); });
+    v493Chains.set(c, next);
+    try { return await next; } finally { if (v493Chains.get(c) === next) v493Chains.delete(c); }
+  };
+  var v493Model = /(كام مللي|كام جرام|كام كيلو|كام متر|كام سنتيمتر|كام لتر|أكبر محيط|اكبر محيط|أطول نهر|اطول نهر|أعلى جبل|اعلى جبل|عدد الأضلاع|عدد اضلاع|وحدة قياس|التر|الكيلو|المتر)/;
+  var v493Route = needsWebSearch;
+  needsWebSearch = function (q) {
+    var n = v474Norm(String(q == null ? '' : q));
+    var personal = '';
+    try { personal = v476Kind(n); } catch (e) { personal = ''; }
+    if (personal) return v493Route(q);
+    if (v493Model.test(n) && !/(سعر|جنيه|دولار|النهاردة|آخر|اخر)/.test(n)) {
+      try { audit('router', String(q).slice(0, 90), 'route_decided', 'v493 units/constants model-first'); } catch (e) {}
+      console.log('[v493] units/constants -> model-first');
+      return false;
+    }
+    return v493Route(q);
+  };
+  console.log('[v493] per-chat serialization + units model-first armed');
+} catch (e) { console.log('[v493] skip ' + e.message); }
