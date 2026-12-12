@@ -207,3 +207,5 @@ COPY app/patch-v407.js /srv/app/patch-v407.js
 RUN cat /srv/app/patch-v407.js >> /srv/app/server.js && rm -f /srv/app/patch-v407.js
 COPY app/patch-v408.js /srv/app/patch-v408.js
 RUN cat /srv/app/patch-v408.js >> /srv/app/server.js && rm -f /srv/app/patch-v408.js
+COPY app/patch-v409.js /srv/app/patch-v409.js
+RUN cat /srv/app/patch-v409.js >> /srv/app/server.js && rm -f /srv/app/patch-v409.js
