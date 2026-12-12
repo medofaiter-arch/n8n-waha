@@ -269,3 +269,28 @@ try {
   setInterval(function () { v471Tick().catch(function () {}); }, 60000);
   console.log('[v471] waha rss recycler armed (ceil ' + v471Ceil + 'MB, idle 5min)');
 } catch (e) { console.log('[v471] skip ' + e.message); }
+
+// v473: تفكيك ذاكرة WAHA من /proc (قياس فقط) — أنونيم vs ملفات مموّلة
+try {
+  var v473Tick = function () {
+    var fs3 = require('fs');
+    var dirs = [];
+    try { dirs = fs3.readdirSync('/proc'); } catch (e) { return; }
+    for (var i = 0; i < dirs.length; i++) {
+      if (!/^\d+$/.test(dirs[i])) continue;
+      var d = '/proc/' + dirs[i];
+      var cmd = '';
+      try { cmd = fs3.readFileSync(d + '/cmdline', 'utf8'); } catch (e) { continue; }
+      if (cmd.indexOf('dist/main') < 0) continue;
+      try {
+        var st = fs3.readFileSync(d + '/status', 'utf8');
+        var g = function (k) { var m = st.match(new RegExp(k + ':\\s+(\\d+)')); return m ? Math.round(Number(m[1]) / 1024) : 0; };
+        console.log('[v473] waha rss breakdown pid=' + dirs[i] + ' rss=' + g('VmRSS') + 'MB anon=' + g('RssAnon') + 'MB file=' + g('RssFile') + 'MB shmem=' + g('RssShmem') + 'MB peak=' + g('VmHWM') + 'MB');
+      } catch (e) {}
+      return;
+    }
+  };
+  setTimeout(v473Tick, 20000);
+  setInterval(v473Tick, 300000);
+  console.log('[v473] waha rss breakdown armed');
+} catch (e) { console.log('[v473] skip ' + e.message); }
