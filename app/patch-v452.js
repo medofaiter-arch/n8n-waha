@@ -1408,3 +1408,31 @@ try {
   };
   console.log('[v503] canned answers skip regeneration');
 } catch (e) { console.log('[v503] skip ' + e.message); }
+
+// v504: سؤال السعر بيقفل البحث عند ٨ ثواني (والباقي ١٢)، والردود الحتمية بتتبعت بسرعة
+try {
+  var v504S = onChatSearchAnswer;
+  onChatSearchAnswer = async function (chatId, q) {
+    var price = false;
+    try { price = v500IsPrice(q); } catch (e) { price = false; }
+    var cap = price ? 8000 : v500Budget;
+    var t0 = Date.now();
+    var p = Promise.resolve().then(function () { return v504S(chatId, q); }).catch(function (e) { console.log('[v504] search failed: ' + String((e && e.message) || e)); return ''; });
+    var r = await Promise.race([p, new Promise(function (res) { setTimeout(function () { res('__V504__'); }, cap); })]);
+    var ms = Date.now() - t0;
+    if (r === '__V504__' || !String(r == null ? '' : r).trim()) {
+      console.log('[v504] search capped ms=' + ms + ' price=' + price);
+      try { await audit(String(chatId || ''), String(q).slice(0, 80), 'search_capped', 'v504 ' + ms + 'ms price=' + price); } catch (e) {}
+      return price ? v500STALE : v500NOSRC;
+    }
+    return r;
+  };
+  var v504Calc = v487Calc;
+  v487Calc = function (txt) {
+    var s = String(txt == null ? '' : txt);
+    var canned = s.indexOf('مش لاقي سعر محدّث') >= 0 || s.indexOf('مش لاقي مصادر') >= 0 || s.indexOf('مش لاقي إجابة واضحة') >= 0 || s.indexOf('مش فاهم قصدك') >= 0;
+    if (canned) { console.log('[v504] canned answer, short delay'); return 500; }
+    return v504Calc(txt);
+  };
+  console.log('[v504] price search capped 8s, canned answers go out fast');
+} catch (e) { console.log('[v504] skip ' + e.message); }
