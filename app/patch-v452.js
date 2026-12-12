@@ -2223,36 +2223,6 @@ try {
   console.log('[v521] greeting prefix + facts save/recall + one result per report');
 } catch (e) { console.log('[v521] skip ' + e.message); }
 
-// v522: الحارس مايبلعش الرد — فلتر نص المصادر ممنوع يفضّي رسالة، والإرسال الفاضي ممنوع
-try {
-  var v522HasSrc = function (s) { return /https?:\/\/|المصادر|المصدر/.test(String(s == null ? '' : s)); };
-  var v522Count = function (s) { return String(s == null ? '' : s).split('\n').filter(function (x) { return String(x).trim(); }).length; };
-  var v522Guard = function (orig, s) {
-    var o = String(s == null ? '' : s);
-    var t = String((orig && orig.text) == null ? '' : orig.text);
-    if (!t.trim()) return { text: o, changed: false };
-    if (v522Count(o) < 2) return { text: o, changed: false };
-    if (!v522HasSrc(o)) return { text: o, changed: false };
-    return { text: t, changed: !!(orig && orig.changed) };
-  };
-  var v522S487 = v487Strip;
-  v487Strip = function (s) { return v522Guard(v522S487(s), s); };
-  var v522S488 = v488Strip;
-  v488Strip = function (s) { return v522Guard(v522S488(s), s); };
-  var v522Send = send;
-  send = async function (chatId, text, opts) {
-    var t = (text == null) ? '' : String(text);
-    var media = !!(opts && (opts.media || opts.file || opts.url || opts.document || opts.ptt || opts.image));
-    if (!t.trim() && !media) {
-      try { await audit(String(chatId || ''), '', 'empty_reply_blocked', 'v522 empty text after filters'); } catch (e) {}
-      console.log('[v522] empty reply blocked chat=' + chatId);
-      return false;
-    }
-    return v522Send(chatId, t, opts);
-  };
-  console.log('[v522] filters never empty a reply + empty sends blocked');
-} catch (e) { console.log('[v522] skip ' + e.message); }
-
 // v523: الحقائق مربوطة بالشات — ممنوع معلومة شات تبان في شات تاني
 try {
   var v523ALS = null;
@@ -2339,55 +2309,18 @@ try {
   console.log('[v524] deterministic fact recall, zero model');
 } catch (e) { console.log('[v524] skip ' + e.message); }
 
-// v525: كل مسار له شرط تفعيل — ممنوع بلوك مصادر بلا بحث، وممنوع تنبيه يتحط مكان رد
-try {
-  var v525SrcRx = /^[\s\S]*?(?:\n\s*)+(?:المصادر(?:\s+اللي\s+دوّرت\s+فيها)?|أرقام\s+من\s+المصادر)\s*:[^\n]*[\s\S]*$/;
-  var v525StripSrc = function (t) {
-    var s0 = String(t == null ? '' : t);
-    var cut = s0.replace(/(?:\n\s*)+(?:المصادر(?:\s+اللي\s+دوّرت\s+فيها)?|أرقام\s+من\s+المصادر)\s*:[^\n]*/g, '').trim();
-    return cut;
-  };
-  var v525IsAlert = function (t) { return /^\s*(?:⚠️|📋\s*ملخص)/.test(String(t == null ? '' : t)); };
-  var v525Send = send;
-  send = async function (chatId, text, opts) {
-    var c = String(chatId || '');
-    var t = (text == null) ? '' : String(text);
-    var searched = (globalThis.search_ok === 1) || !!(opts && String(opts.srcText || '').trim());
-    if (!searched && /المصادر\s*:|أرقام\s+من\s+المصادر\s*:/.test(t)) {
-      var cut = v525StripSrc(t);
-      if (cut) {
-        console.log('[v525] sources block dropped (no search this turn) chat=' + c);
-        try { await audit(c, cut.slice(-80), 'src_block_dropped', 'v525 no search this turn'); } catch (e) {}
-        t = cut;
-      }
-    }
-    var own = false;
-    try { own = (typeof OWN_IDS !== 'undefined') && OWN_IDS.has(c); } catch (e) { own = false; }
-    if (own && v525IsAlert(t)) {
-      console.log('[v525] alert not mixed into a reply chat=' + c);
-      try { await audit(c, t.slice(0, 80), 'alert_not_reply', 'v525 alert to owner chat suppressed'); } catch (e) {}
-      return false;
-    }
-    return v525Send(chatId, t, opts);
-  };
-  var v525Inbox = isInboxQ;
-  isInboxQ = function (t) {
-    var n = norm(String(t == null ? '' : t));
-    var w = n.split(/\s+/).filter(Boolean);
-    if (w.length > 7) return false;
-    if (/مين\s+كتب\s+(?!لي\b|لك\b|الرسال|رسال|الرسايل|رسايل)/.test(n)) return false;
-    if (/(روايه|رواية|كتاب|فيلم|اغنيه|أغنية|قصه|قصة|مسلسل)/.test(n)) return false;
-    return v525Inbox(t);
-  };
-  console.log('[v525] route activation guards: sources need a search, alerts are not replies, inbox needs an inbox ask');
-} catch (e) { console.log('[v525] skip ' + e.message); }
-
 // v526: شات محمد مايفضلش ساكت — لو الدورة مابعتتش أي حاجة، رد حتمي بدل البلع
 try {
   var v526ALS = new (require('async_hooks').AsyncLocalStorage)();
   var v526Send = send;
   send = async function (chatId, text, opts) {
-    try { var st0 = v526ALS.getStore(); if (st0 && String(chatId || '') === st0.chat) st0.sent = true; } catch (e) {}
+    try {
+      var st0 = v526ALS.getStore();
+      if (st0 && String(chatId || '') === st0.chat) {
+        if (st0.fallback) { console.log('[v526] late reply after fallback chat=' + chatId); try { await audit(String(chatId || ''), String(text || '').slice(0, 60), 'fallback_blocked_by_late_reply', 'v526 late reply'); } catch (e) {} }
+        st0.sent = true;
+      }
+    } catch (e) {}
     return v526Send(chatId, text, opts);
   };
   var v526H = handleMessage;
@@ -2399,55 +2332,100 @@ try {
     if (!c || !t || !own) return v526H(p);
     var st = { chat: c, sent: false };
     await v526ALS.run(st, function () { return v526H(p); });
-    await new Promise(function (r) { setTimeout(r, 2000); });
+    var waited = 0;
+    while (!st.sent && waited < 3000) { await new Promise(function (r) { setTimeout(r, 250); }); waited += 250; }
     var mode = 'canned';
     try { mode = await getSetting('mode', 'canned'); } catch (e) {}
     if (!st.sent && mode !== 'smart') {
       console.log('[v526] no reply this turn -> deterministic fallback chat=' + c);
       try { await audit(c, t.slice(0, 80), 'no_reply_fallback', 'v526 deterministic fallback'); } catch (e) {}
-      try { await send(c, 'مش لاقي إجابة واضحة للسؤال ده. اكتبه بطريقة تانية أو قولي محتاج إيه بالظبط وأنا أساعدك.'); } catch (e) {}
+      try { await send(c, 'مش لاقي إجابة واضحة للسؤال ده. اكتبه بطريقة تانية أو قولي محتاج إيه بالظبط وأنا أساعدك.'); st.fallback = true; } catch (e) {}
     }
   };
   console.log('[v526] owner chat never ends silent in canned mode');
 } catch (e) { console.log('[v526] skip ' + e.message); }
 
-// v527: رسالة نتيجة واحدة للتقرير — أي رسالة بعد النتيجة في نفس الدورة بتتمنع
+
+// v528: مرحلة التحقق النهائي — المكان الوحيد اللي بيلمس نص الرد قبل الإرسال
 try {
-  var v527State = {};
-  var v527AckRx = /(?:شغال على التقرير|بجهز التقرير|التقرير بيتجهز)/;
-  var v527NoteRx = /^\s*ملاحظة\s*:/;
-  var v527Send = send;
-  send = async function (chatId, text, opts) {
+  var v528SrcRx = /المصادر\s*:|أرقام\s+من\s+المصادر\s*:/;
+  var v528StripSrc = function (t) {
+    return String(t == null ? '' : t).replace(/(?:\n\s*)+(?:المصادر(?:\s+اللي\s+دوّرت\s+فيها)?|أرقام\s+من\s+المصادر)\s*:[^\n]*/g, '').trim();
+  };
+  var v528IsAlert = function (t) { return /^\s*(?:⚠️|📋\s*ملخص)/.test(String(t == null ? '' : t)); };
+  var v528AckRx = /(?:شغال على التقرير|بجهز التقرير|التقرير بيتجهز)/;
+  var v528NoteRx = /^\s*ملاحظة\s*:/;
+  var v528Reports = {};
+  var v528Validate = async function (chatId, text, opts) {
     var c = String(chatId || '');
     var t = String(text == null ? '' : text);
-    var st = v527State[c];
-    if (st && (Date.now() - Number(st.at || 0) > 600000)) { delete v527State[c]; st = null; }
-    if (v527AckRx.test(t)) {
-      v527State[c] = { at: Date.now(), ack: true, result: false };
-      return v527Send(chatId, t, opts);
+    var own = false;
+    try { own = OWN_IDS.has(c); } catch (e) { own = false; }
+    var media = !!(opts && (opts.media || opts.file || opts.url || opts.document || opts.ptt || opts.image));
+    if (!t.trim() && !media) {
+      try { await audit(c, '', 'empty_reply_blocked', 'v528 empty text after filters'); } catch (e) {}
+      return { action: 'drop', text: '', why: 'empty' };
     }
-    if (st && st.ack && !st.result && !v527NoteRx.test(t)) {
+    if (own && v528IsAlert(t)) {
+      try { await audit(c, t.slice(0, 80), 'alert_not_reply', 'v528 alert to owner chat suppressed'); } catch (e) {}
+      return { action: 'drop', text: '', why: 'alert_not_reply' };
+    }
+    var searched = (globalThis.search_ok === 1) || !!(opts && String(opts.srcText || '').trim());
+    if (!searched && v528SrcRx.test(t)) {
+      var cutSrc = v528StripSrc(t);
+      if (cutSrc) {
+        try { await audit(c, cutSrc.slice(-80), 'src_block_dropped', 'v528 no search this turn'); } catch (e) {}
+        t = cutSrc;
+      }
+    }
+    var st = v528Reports[c];
+    if (st && (Date.now() - Number(st.at || 0) > 600000)) { delete v528Reports[c]; st = null; }
+    if (v528AckRx.test(t)) {
+      v528Reports[c] = { at: Date.now(), result: false };
+      return { action: 'send', text: t, why: 'report_ack' };
+    }
+    if (st && !st.result && !v528NoteRx.test(t)) {
       st.result = true; st.at = Date.now();
-      return v527Send(chatId, t, opts);
+      return { action: 'send', text: t, why: 'report_result' };
     }
     if (st && st.result) {
-      console.log('[v527] second report message suppressed chat=' + c);
-      try { await audit(c, t.slice(0, 60), 'report_duplicate_suppressed', 'v527 one result per report'); } catch (e) {}
-      return false;
+      try { await audit(c, t.slice(0, 60), 'report_duplicate_suppressed', 'v528 one result per report'); } catch (e) {}
+      return { action: 'drop', text: '', why: 'report_duplicate' };
     }
-    return v527Send(chatId, t, opts);
+    return { action: 'send', text: t, why: 'plain' };
   };
-  var v527H = handleMessage;
+  var v528HasSrc = function (x) { return /https?:\/\/|المصادر|المصدر/.test(String(x == null ? '' : x)); };
+  var v528Count = function (x) { return String(x == null ? '' : x).split('\n').filter(function (y) { return String(y).trim(); }).length; };
+  var v528Guard = function (orig, x) {
+    var o = String(x == null ? '' : x);
+    var t = String((orig && orig.text) == null ? '' : orig.text);
+    if (!t.trim()) return { text: o, changed: false };
+    if (v528Count(o) < 2) return { text: o, changed: false };
+    if (!v528HasSrc(o)) return { text: o, changed: false };
+    return { text: t, changed: !!(orig && orig.changed) };
+  };
+  var v528S487 = v487Strip;
+  v487Strip = function (x) { return v528Guard(v528S487(x), x); };
+  var v528S488 = v488Strip;
+  v488Strip = function (x) { return v528Guard(v528S488(x), x); };
+  var v528Send = send;
+  send = async function (chatId, text, opts) {
+    var v = await v528Validate(chatId, text, opts);
+    if (v.action === 'drop') { console.log('[v528] drop (' + v.why + ') chat=' + String(chatId || '')); return false; }
+    return v528Send(chatId, v.text, opts);
+  };
+  var v528H = handleMessage;
   handleMessage = async function (p) {
     try {
       var c = String((p && (p.from || p.chatId)) || '');
       var t = String((p && (p.body || p.text)) || '');
       if (c && t && !v519Ours.test(t.trim())) {
-        var st0 = v527State[c];
-        if (st0 && st0.result) delete v527State[c];
+        var st0 = v528Reports[c];
+        if (st0 && st0.result) delete v528Reports[c];
       }
     } catch (e) {}
-    return v527H(p);
+    return v528H(p);
   };
-  console.log('[v527] one result message per report cycle');
-} catch (e) { console.log('[v527] skip ' + e.message); }
+  globalThis.v528Stage = true;
+  console.log('[v528] final validation stage: empty, alert, sources, one-result — one place');
+} catch (e) { console.log('[v528] skip ' + e.message); }
