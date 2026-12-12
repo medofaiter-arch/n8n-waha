@@ -2410,3 +2410,44 @@ try {
   };
   console.log('[v526] owner chat never ends silent in canned mode');
 } catch (e) { console.log('[v526] skip ' + e.message); }
+
+// v527: رسالة نتيجة واحدة للتقرير — أي رسالة بعد النتيجة في نفس الدورة بتتمنع
+try {
+  var v527State = {};
+  var v527AckRx = /(?:شغال على التقرير|بجهز التقرير|التقرير بيتجهز)/;
+  var v527NoteRx = /^\s*ملاحظة\s*:/;
+  var v527Send = send;
+  send = async function (chatId, text, opts) {
+    var c = String(chatId || '');
+    var t = String(text == null ? '' : text);
+    var st = v527State[c];
+    if (st && (Date.now() - Number(st.at || 0) > 600000)) { delete v527State[c]; st = null; }
+    if (v527AckRx.test(t)) {
+      v527State[c] = { at: Date.now(), ack: true, result: false };
+      return v527Send(chatId, t, opts);
+    }
+    if (st && st.ack && !st.result && !v527NoteRx.test(t)) {
+      st.result = true; st.at = Date.now();
+      return v527Send(chatId, t, opts);
+    }
+    if (st && st.result) {
+      console.log('[v527] second report message suppressed chat=' + c);
+      try { await audit(c, t.slice(0, 60), 'report_duplicate_suppressed', 'v527 one result per report'); } catch (e) {}
+      return false;
+    }
+    return v527Send(chatId, t, opts);
+  };
+  var v527H = handleMessage;
+  handleMessage = async function (p) {
+    try {
+      var c = String((p && (p.from || p.chatId)) || '');
+      var t = String((p && (p.body || p.text)) || '');
+      if (c && t && !v519Ours.test(t.trim())) {
+        var st0 = v527State[c];
+        if (st0 && st0.result) delete v527State[c];
+      }
+    } catch (e) {}
+    return v527H(p);
+  };
+  console.log('[v527] one result message per report cycle');
+} catch (e) { console.log('[v527] skip ' + e.message); }
