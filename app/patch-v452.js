@@ -209,3 +209,22 @@ try {
   };
   console.log('[v466] search_ok tracked per turn');
 } catch (e) { console.log('[v466b] skip ' + e.message); }
+
+// v469: حارس التعليق — لو التوليد علّق، بديل مسجل بدل ما المستخدم يفضل مستني
+try {
+  var v469Base = composeDraft;
+  var v469Limit = 45000;
+  composeDraft = async function (incoming, force, chatId, opts) {
+    var out = await Promise.race([
+      v469Base(incoming, force, chatId, opts),
+      new Promise(function (res) { setTimeout(function () { res('__V469_TIMEOUT__'); }, v469Limit); })
+    ]);
+    if (out === '__V469_TIMEOUT__') {
+      console.log('[v469] generation timed out after ' + v469Limit + 'ms chat=' + chatId);
+      try { await audit(String(chatId || ''), 'generation_timeout', 'fallback_sent', 'v469 timeout ' + v469Limit + 'ms'); } catch (e) {}
+      return 'معلش، الرد واخد وقت أطول من المعتاد — ابعتلي تاني 🙏';
+    }
+    return out;
+  };
+  console.log('[v469] reply watchdog armed (' + v469Limit + 'ms)');
+} catch (e) { console.log('[v469] skip ' + e.message); }
