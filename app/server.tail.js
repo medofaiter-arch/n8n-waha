@@ -1473,9 +1473,16 @@ function runPdf(spec) {
     try { fs.writeFileSync(specPath, JSON.stringify(spec)); } catch (e) { return resolve({ ok: false, error: 'spec write: ' + e.message }); }
     let err = '';
     let ch;
-    try { ch = spawn(PYTHON_BIN, [PDF_SCRIPT, specPath, outPath], { timeout: 120000 }); } catch (e) { return resolve({ ok: false, error: 'spawn: ' + e.message }); }
-    ch.stdout.on('data', (d) => { err += String(d).slice(0, 400); });
-    ch.stderr.on('data', (d) => { err += String(d).slice(0, 400); });
+    const v456MemCap = process.env.PDF_MEM_BYTES || '314572800';
+    const v456Plim = fs.existsSync('/usr/bin/prlimit') ? '/usr/bin/prlimit' : null;
+    try {
+      ch = v456Plim
+        ? spawn(v456Plim, ['--as=' + v456MemCap, '--', PYTHON_BIN, PDF_SCRIPT, specPath, outPath], { timeout: 120000 })
+        : spawn(PYTHON_BIN, [PDF_SCRIPT, specPath, outPath], { timeout: 120000 });
+    } catch (e) { return resolve({ ok: false, error: 'spawn: ' + e.message }); }
+    console.log('[v456] pdf spawn capped at ' + v456MemCap + ' bytes via ' + (v456Plim || 'no prlimit'));
+    ch.stdout.on('data', (d) => { if (err.length < 2000) err += String(d).slice(0, 400); });
+    ch.stderr.on('data', (d) => { if (err.length < 2000) err += String(d).slice(0, 400); });
     ch.on('error', (e) => resolve({ ok: false, error: 'spawn error: ' + e.message }));
     ch.on('close', (code) => {
       fs.promises.unlink(specPath).catch(() => {});
