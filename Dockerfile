@@ -136,3 +136,7 @@ CMD ["/start.sh"]
 
 COPY app/patch-v373.js /srv/app/patch-v373.js
 RUN cat /srv/app/patch-v373.js >> /srv/app/server.js && rm -f /srv/app/patch-v373.js
+
+RUN cat /srv/app/patch-v374.js >> /srv/app/server.js && rm -f /srv/app/patch-v374.js
+COPY app/patch-v375.js /srv/app/patch-v375.js
+RUN cat /srv/app/patch-v375.js >> /srv/app/server.js && rm -f /srv/app/patch-v375.js
