@@ -71,18 +71,3 @@ try {
 } catch (e) { console.log('[v455] skip ' + e.message); }
 
 
-// v460: بوابة الرد الفاضي — أي نص فاضي أو مسافات بس ميتسجلش كأنه اتبعت
-try {
-  var v460Base = send;
-  send = async function (chatId, text, opts) {
-    var raw = String(text == null ? '' : text);
-    var clean = raw.replace(/[\s\u200b\u200c\u200d\ufeff]+/g, ' ').trim();
-    if (!clean) {
-      console.log('[v460] empty_reply blocked chat=' + String(chatId || ''));
-      try { await audit(String(chatId || ''), 'empty_reply', 'empty_reply', 'v460 blocked empty text'); } catch (e) {}
-      return false;
-    }
-    return v460Base(chatId, text, opts);
-  };
-  console.log('[v460] empty-reply gate armed');
-} catch (e) { console.log('[v460] skip ' + e.message); }
