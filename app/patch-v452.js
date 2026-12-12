@@ -843,3 +843,32 @@ try {
   };
   console.log('[v491] arabic-digit arithmetic routing armed');
 } catch (e) { console.log('[v491] skip ' + e.message); }
+
+// v492: سجل الرد الخام قبل الإرسال + سؤال فيه أرقام (مش حساب) يروح للبحث
+try {
+  var v492Base = send;
+  send = async function (chatId, text, opts) {
+    var t = String(text == null ? '' : text);
+    try {
+      var codes = t.slice(0, 160).split('').map(function (ch) { var cd = ch.charCodeAt(0); return cd < 32 ? '\\u' + ('000' + cd.toString(16)).slice(-4) : ch; }).join('');
+      await audit(String(chatId || ''), t.slice(0, 400), 'reply_pre_send', 'len=' + t.length + ' lines=' + (t.split('\n').length) + ' codes=' + codes);
+    } catch (e) {}
+    return v492Base(chatId, t, opts);
+  };
+  var v492Route = needsWebSearch;
+  needsWebSearch = function (q) {
+    var t = String(q == null ? '' : q);
+    var n = v474Norm(t.replace(/[\u0660-\u0669]/g, function (d) { return String(d.charCodeAt(0) - 0x0660); }));
+    var personal = '';
+    try { personal = v476Kind(n); } catch (e) { personal = ''; }
+    if (personal) return v492Route(q);
+    var isCalc = /\d/.test(n) && (/[+\-*/x×÷]/.test(n) || /(كام|كم يساوي|احسب|ناتج|حاصل)/.test(n)) && !/(سعر|بكام|بكم|تكلفة|دولار|جنيه|يورو|ريال|درهم|دينار)/.test(n);
+    if (!isCalc && /\d/.test(n)) {
+      try { audit('router', t.slice(0, 90), 'route_decided', 'v492 digits force search'); } catch (e) {}
+      console.log('[v492] question has digits -> search');
+      return true;
+    }
+    return v492Route(q);
+  };
+  console.log('[v492] reply_pre_send logging + digit-question routing armed');
+} catch (e) { console.log('[v492] skip ' + e.message); }
