@@ -6918,7 +6918,7 @@ onChatReply = async function (chatId, q, group, extraCtx) {
     console.log('[v274] first contact without intro, retrying');
     const a2 = v274Clean(await v274ReplyBase(chatId, q, group, (extraCtx || '') + rules + '\nأول جملة لازم تعريف بسيط إنك مساعد محمد.'));
     if (a2 && /مساعد محمد|مساعد شخصي/.test(a2)) ans = a2;
-    else { await v274Review(chatId, q, a2, 'مش عارف يعرّف نفسه'); return 'أنا مساعد محمد الشخصي — هرد عليك وأوصّل الكلام له.'; }
+    else { var v518A = v274Clean(String(a2 || '')).trim(); if (v518A.length > 3) { ans = 'أنا مساعد محمد الشخصي — ' + v518A; console.log('[v518] keep the answer, add the intro'); } else { await v274Review(chatId, q, a2, 'مش عارف يعرّف نفسه'); return 'أنا مساعد محمد الشخصي — هرد عليك وأوصّل الكلام له.'; } }
   }
   if (V274_SENSITIVE.test(String(q || '')) || V274_SENSITIVE.test(ans)) {
     console.log('[v274] sensitive, neutral reply + review chat=' + chatId);
