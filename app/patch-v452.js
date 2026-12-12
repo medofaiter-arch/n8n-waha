@@ -659,6 +659,7 @@ try {
   send = async function (chatId, text, opts) {
     var t = String(text == null ? '' : text);
     var c = String(chatId || '');
+    try { if (typeof v487Strip === 'function') { var fs = v487Strip(t); if (fs.changed) { console.log('[v487] final strip before send chat=' + c); t = fs.text; } } } catch (e) {}
     if (!/^sim[-_]/i.test(c)) {
       var ms = v487Calc(t);
       try { await v487Presence(c, 'typing'); } catch (e) {}
@@ -682,11 +683,9 @@ try {
       var ln = lines[i];
       var t = ln.trim();
       if (!t) { out.push(ln); continue; }
-      var head = /(^|\s)[—–-]\s*$/.test(t);
-      var dashy = (t.match(/[—–]/g) || []).length >= 1 && t.length < 140;
       var noEnd = !/[.!?؟]/.test(t);
-      if (head && noEnd && t.length < 160) { changed = true; continue; }
-      if (dashy && noEnd && t.length < 140) { changed = true; continue; }
+      if (/[—–]/.test(t) && noEnd && t.length < 220) { changed = true; continue; }
+      if (/[—–]\s*$/.test(t)) { changed = true; continue; }
       out.push(ln);
     }
     if (!changed) return { text: String(s == null ? '' : s), changed: false };
