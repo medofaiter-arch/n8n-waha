@@ -818,3 +818,28 @@ try {
   };
   console.log('[v490] model-first routing armed');
 } catch (e) { console.log('[v490] skip ' + e.message); }
+
+// v491: الحساب بأرقام عربية (١٧ × ٢٣) يروح للموديل-أول مش للبحث
+try {
+  var v491Digits = function (x) {
+    return String(x == null ? '' : x).replace(/[\u0660-\u0669]/g, function (d) { return String(d.charCodeAt(0) - 0x0660); }).replace(/[\u06F0-\u06F9]/g, function (d) { return String(d.charCodeAt(0) - 0x06F0); });
+  };
+  var v491Base = needsWebSearch;
+  needsWebSearch = function (q) {
+    var t = String(q == null ? '' : q);
+    var n = v474Norm(v491Digits(t));
+    var personal = '';
+    try { personal = v476Kind(n); } catch (e) { personal = ''; }
+    if (personal) return v491Base(q);
+    var digits = /\d/.test(n);
+    var op = /[+\-*/x×÷]|ضرب|قسمة|جمع|طرح/.test(n);
+    var askCalc = /(كام|كم يساوي|احسب|ناتج|حاصل)/.test(n);
+    if (digits && (op || askCalc) && !/(سعر|بكام|بكم|تكلفة|دولار|جنيه|يورو|ريال|درهم|دينار)/.test(n)) {
+      try { audit('router', t.slice(0, 90), 'route_decided', 'v491 arithmetic model-first'); } catch (e) {}
+      console.log('[v491] arithmetic -> model-first');
+      return false;
+    }
+    return v491Base(q);
+  };
+  console.log('[v491] arabic-digit arithmetic routing armed');
+} catch (e) { console.log('[v491] skip ' + e.message); }
