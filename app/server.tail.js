@@ -3834,7 +3834,7 @@ async function researchReport(topic, cid, opts) {
   }
   blocks.push({ type: 'h2', text: 'المصادر' });
   top.forEach((s, i) => {
-    let shown = String(s.url); try { shown = decodeURIComponent(shown); } catch (e) {}
+    const shown = String(s.url);
     blocks.push({ type: 'src', text: '[' + (i + 1) + '] ' + String(s.title || '').slice(0, 110) });
     blocks.push({ type: 'srcurl', text: shown });
   });
