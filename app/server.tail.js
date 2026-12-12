@@ -3857,9 +3857,9 @@ async function researchReport(topic, cid, opts) {
   const biggest = Math.max(0, ...hostCounts.values());
   const share = top.length ? biggest / top.length : 1;
   console.log('[research] hosts=' + hostCounts.size + ' biggest share=' + Math.round(share * 100) + '%');
-  if (words < 700 || top.length < 10 || dupRatio > 0.15 || share > 0.34) {
-    console.log('[research] gate failed, nothing sent');
-    return 'جمعت ' + top.length + ' مصدر وكتبت ' + words + ' كلمة، وده مش كفاية لتقرير محترم، فمش هبعت ملف ناقص. هجرب تاني بعد شوية.';
+  if (words < 2000 || top.length < 10 || dupRatio > 0.15 || share > 0.34) {
+    console.log('[research] gate failed words=' + words + ' sources=' + top.length + ' dup=' + Math.round(dupRatio * 100) + '% share=' + Math.round(share * 100) + '%');
+    return 'جمعت ' + top.length + ' مصدر بس قدرت أكتب ' + words + ' كلمة، وده مش تقرير كامل، فمش هبعتلك ملف ناقص. غالبًا استهلاك النموذج اليومي قرب يخلص — جرب تاني بعد شوية، ولو المشكلة كررت يبقى نستنى بكرة.';
   }
   let pdf = null;
   const fontBuf = await pdfFontBuffer();
