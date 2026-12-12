@@ -4022,7 +4022,7 @@ function pdfTokensEngine() {
       const parts = String(text).split(/(?<=[.!؟])\s+/).filter(Boolean);
       for (let pi = 0; pi < parts.length; pi++) {
         const lines = wrap(parts[pi], size);
-        if (lines.length && y + size * 1.72 * Math.min(lines.length, 3) > bottom) { doc.addPage(); y = M; }
+        if (lines.length && y + size * 1.72 * lines.length > bottom) { doc.addPage(); y = M; }
         for (const ln of lines) { ensure(size * 1.72); drawLine(ln, size); }
       }
       y += gap == null ? 4 : gap;
