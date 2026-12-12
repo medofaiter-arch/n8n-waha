@@ -1751,3 +1751,84 @@ try {
   };
   console.log('[v513] single labelled failure line + extra source pass');
 } catch (e) { console.log('[v513] skip ' + e.message); }
+
+// v514: علامة الحساب تغلب مسار السعر — «كام ١٣ في ٧» رياضيات مش سعر
+try {
+  var v514PriceWord = /(سعر|أسعار|اسعار|بكام|بكم|كام يكلف|تكلفة|جنيه|دولار|ريال|يورو|درهم|دينار|استرليني|بيتكوين|ذهب|دهب|فضة|فضه)/;
+  var v514Math = /[×÷+−]|(?:^|\s)(?:ضرب|قسمة|زائد|ناقص|ناتج|جذر|حاصل)(?:\s|$)|٪|%|\d\s*(?:في|×|\*)\s*\d|\d\s*[-]\s*\d/;
+  var v514IsPrice = function (q) {
+    var s = String(q == null ? '' : q);
+    if (v514Math.test(s)) return false;
+    if (v514PriceWord.test(s)) return true;
+    try { if (looksLikePriceQuestion(s) || priceishQ(s)) return true; } catch (e) {}
+    return false;
+  };
+  v500IsPrice = v514IsPrice;
+  v502IsPriceQ = v514IsPrice;
+  var v514W = needsWebSearch;
+  needsWebSearch = function (q) {
+    var s = String(q == null ? '' : q);
+    if (v514Math.test(s) && !v514PriceWord.test(s)) {
+      console.log('[v514] arithmetic wins -> model');
+      return false;
+    }
+    return v514W(q);
+  };
+  console.log('[v514] arithmetic beats the price path');
+} catch (e) { console.log('[v514] skip ' + e.message); }
+
+// v515: حارس السعر على مسار السعر بس + التقرير مابيعلّقش الشات وميسيبش رسالة بلا أثر
+try {
+  var v515PriceTurn = {};
+  var v515LP = livePrice;
+  livePrice = async function (text, cid) { v515PriceTurn[String(cid || '')] = Date.now(); return v515LP(text, cid); };
+  var v515MM = multiMarketPrice;
+  multiMarketPrice = async function (text, cid) { v515PriceTurn[String(cid || '')] = Date.now(); return v515MM(text, cid); };
+  var v515P = presendPass;
+  presendPass = async function (chatId, incoming, text, regen, opts) {
+    var out = await v515P(chatId, incoming, text, regen, opts);
+    var s = String(out == null ? '' : out);
+    if (!s) return out;
+    var onPriceRoute = (Date.now() - Number(v515PriceTurn[String(chatId || '')] || 0)) < 180000;
+    if (!onPriceRoute) return out;
+    if (s.indexOf('مش لاقي سعر محدّث') >= 0) return s;
+    var dates = [];
+    try { dates = v497Dates(s); } catch (e) { dates = []; }
+    var newest = dates.length ? Math.max.apply(null, dates) : 0;
+    if (!newest || (Date.now() - newest) > 86400000) {
+      console.log('[v515] price route reply without a fresh date -> stale line');
+      try { await audit(String(chatId || ''), String(incoming).slice(0, 80), 'price_stale', 'v515 price route only'); } catch (e) {}
+      return v500STALE;
+    }
+    return out;
+  };
+  var v515H = handleMessage;
+  handleMessage = async function (p) {
+    try {
+      var chat = String((p && (p.from || p.chatId)) || '');
+      var raw = String((p && (p.body || p.text)) || '');
+      var own = false;
+      try { own = !!(OWN_IDS && OWN_IDS.has(chat)); } catch (e) { own = false; }
+      if (chat) { delete v515PriceTurn[chat]; }
+      if (own && raw && (p && p.fromMe !== true) && !v507Self.test(raw.trim()) && v506Res.test(raw)) {
+        try { await audit(chat, raw.slice(0, 200), 'inbound', 'v515 research inbound'); } catch (e) {}
+        var topic = v507Clean(raw);
+        if (!topic || topic.length <= 3) {
+          try { await audit(chat, raw.slice(0, 100), 'report_not_started', 'v515 empty topic'); } catch (e) {}
+          try { await send(chat, 'مش قادر أبدأ التقرير دلوقتي — اكتبلي الموضوع (سنة/بلد/نوع) وأنا أعيد.'); } catch (e) {}
+          return;
+        }
+        console.log('[v515] research starts without blocking the chat: ' + topic.slice(0, 50));
+        try { await audit(chat, topic.slice(0, 120), 'research_started', 'v515 fire and forget'); } catch (e) {}
+        researchReport(topic, chat, {}).catch(async function (e) {
+          console.log('[v515] research failed: ' + String((e && e.message) || e));
+          try { await audit(chat, topic.slice(0, 100), 'report_not_started', 'v515 throw'); } catch (e2) {}
+          try { await send(chat, 'مش قادر أبدأ التقرير دلوقتي — جرّب تاني بعد شوية.'); } catch (e2) {}
+        });
+        return;
+      }
+    } catch (e) { console.log('[v515] research guard failed: ' + String((e && e.message) || e)); }
+    return v515H(p);
+  };
+  console.log('[v515] stale guard only on the price route + research never blocks the chat');
+} catch (e) { console.log('[v515] skip ' + e.message); }
