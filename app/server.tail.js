@@ -2140,7 +2140,7 @@ async function handleMessage(p) {
     return;
   }
   console.log('[skip] busy mode off, not replying to ' + chatId);
-  if (SELF_CHAT_ONLY) { console.log('[skip] self-chat-only mode, ignoring chat: ' + chatId); return; }
+  if (SELF_CHAT_ONLY && !/^sim[-_]/i.test(String(chatId || ''))) { console.log('[skip] self-chat-only mode, ignoring chat: ' + chatId); return; }
   await schedule(chatId, text);
 }
 
@@ -2761,11 +2761,11 @@ const server = http.createServer(async (req, res) => {
       try {
         globalThis.v482Last = null;
         globalThis.v482DryChat = simChat;
-        globalThis.v482DryUntil = Date.now() + 90000;
+        globalThis.v482DryUntil = Date.now() + 180000;
         await handleMessage({ from: simChat, id: 'sim-' + Date.now(), type: 'chat', body: simText, fromMe: false, source: 'simulate', timestamp: Math.floor(Date.now() / 1000) });
       } catch (e) { simErr = String((e && e.message) || e); }
       try {
-        for (let w = 0; w < 60; w++) { const capw = globalThis.v482Last; if (capw && String(capw.chat || '') === simChat && String(capw.text || '').trim()) break; await new Promise((r) => setTimeout(r, 500)); }
+        for (let w = 0; w < 170; w++) { const capw = globalThis.v482Last; if (capw && String(capw.chat || '') === simChat && String(capw.text || '').trim()) break; await new Promise((r) => setTimeout(r, 500)); }
         const cap = globalThis.v482Last;
         if (cap && String(cap.chat || '') === simChat) { simFinal = String(cap.text || ''); simCaptured = true; }
       } catch (e) {}
