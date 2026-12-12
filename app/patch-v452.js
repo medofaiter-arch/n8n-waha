@@ -1671,3 +1671,48 @@ try {
   };
   console.log('[v511] honest ack + section-by-section writer + labelled summary on failure');
 } catch (e) { console.log('[v511] skip ' + e.message); }
+
+// v512: ردودنا نفسها مايبدأش بيها تقرير + أقسام أطول تعدّي بوابة عدد الكلمات
+try {
+  var v512Self = /^(?:\*ليث:\*\s*)?(?:تمام، شغال على التقرير|تمام، بجهز|التقرير بيتجهز|تحليل شامل|مقدرتش أطلع التقرير|مش قادر أطلع تقرير|ملاحظة: المصادر)/;
+  var v512H = handleMessage;
+  handleMessage = async function (p) {
+    var t = String((p && (p.body || p.text)) || '').trim();
+    if ((p && p.fromMe === true) && (v512Self.test(t) || v506Res.test(t))) {
+      console.log('[v512] our own line never starts a report');
+      return;
+    }
+    return v512H(p);
+  };
+  var v512W = writeReport;
+  writeReport = async function (topic, sub, sources) {
+    var doc = await v512W(topic, sub, sources);
+    try {
+      var n = 0;
+      (doc && doc.sections || []).forEach(function (s) { (s.p || []).forEach(function (p) { n += String(p).split(/\s+/).length; }); (s.b || []).forEach(function (b) { n += String(b).split(/\s+/).length; }); });
+      console.log('[v512] report words=' + n + ' sections=' + ((doc && doc.sections) || []).length);
+      if (!doc || !doc.sections || !doc.sections.length) return doc;
+      if (n < 1500) {
+        console.log('[v512] too short, rewriting sections longer');
+        var lines = (sources || []).map(function (s, i) { return '[' + (i + 1) + '] ' + String((s && s.title) || '').slice(0, 120) + ' — ' + (s && s.url) + '\n' + String((s && s.text) || '').slice(0, 1200); }).join('\n\n');
+        var sys2 = 'إنت باحث مصري. رد بـ JSON بس بالشكل: {"p":["فقرة","فقرة","فقرة","فقرة","فقرة"],"b":["نقطة","نقطة","نقطة"]} — ممنوع أي رقم مش في المصادر، وكل رقم جنبه [رقم المصدر].';
+        for (var i = 0; i < doc.sections.length; i++) {
+          var sec = doc.sections[i];
+          var ask = 'القسم: ' + String(sec.h || '') + '\nالموضوع: ' + topic + '\nاكتب ٥ فقرات، كل فقرة من ٧٠ إلى ٩٠ كلمة، و٣ نقاط، من المصادر اللي تحت بس.\n\nالمصادر:\n' + lines;
+          var o = '';
+          try { o = await askGemini('research', ask, 'auto', sys2); } catch (e) { o = ''; }
+          try {
+            var m = String(o || '').match(/\{[\s\S]*\}/);
+            var j = m ? JSON.parse(m[0]) : null;
+            if (j && Array.isArray(j.p) && j.p.length >= 3) { sec.p = j.p.map(String); sec.b = (j.b || []).map(String); }
+          } catch (e) {}
+        }
+        var n2 = 0;
+        doc.sections.forEach(function (s) { (s.p || []).forEach(function (p) { n2 += String(p).split(/\s+/).length; }); });
+        console.log('[v512] rewritten words=' + n2);
+      }
+    } catch (e) { console.log('[v512] length pass failed: ' + String((e && e.message) || e)); }
+    return doc;
+  };
+  console.log('[v512] self-line guard + longer sections');
+} catch (e) { console.log('[v512] skip ' + e.message); }
