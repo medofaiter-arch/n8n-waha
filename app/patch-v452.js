@@ -864,7 +864,8 @@ try {
     try { personal = v476Kind(n); } catch (e) { personal = ''; }
     if (personal) return v492Route(q);
     var isCalc = /\d/.test(n) && (/[+\-*/x×÷]/.test(n) || /(كام|كم يساوي|احسب|ناتج|حاصل)/.test(n)) && !/(سعر|بكام|بكم|تكلفة|دولار|جنيه|يورو|ريال|درهم|دينار)/.test(n);
-    if (!isCalc && /\d/.test(n)) {
+    var world = /(سعر|أسعار|اسعار|جنيه|دولار|يورو|ريال|درهم|دينار|سكان|عمر|سنه|سنين|سنة|النهاردة|اليوم|آخر|اخر|حاليا|حالياً|دلوقتي|عدد|كمية|مليون|مليار|نسبة|تضخم|نتيجة|نتائج|مباراة|متى|امتى|إمتى|كام سنة)/;
+    if (!isCalc && /\d/.test(n) && world.test(n)) {
       try { audit('router', t.slice(0, 90), 'route_decided', 'v492 digits force search'); } catch (e) {}
       console.log('[v492] question has digits -> search');
       return true;
