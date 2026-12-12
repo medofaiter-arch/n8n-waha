@@ -561,3 +561,21 @@ try {
   };
   console.log('[v483] typingOn returns a real result');
 } catch (e) { console.log('[v483] skip ' + e.message); }
+
+// v484: typing عبر /presence (الـstartTyping مش موجود في نسخة WAHA دي — بيرجّع 404)
+try {
+  typingOn = async function (chatId) {
+    var c = String(chatId || '');
+    globalThis.v484TypingReason = 'ok';
+    try {
+      var g = (typeof outboundAllowed === 'function') ? await outboundAllowed(c, 'typing') : { ok: true };
+      if (g && g.ok === false) { globalThis.v484TypingReason = 'gate_denied'; console.log('[v484] typing gate_denied ' + String(g.reason || '')); return false; }
+      var r = await fetch(WAHA + '/api/' + SESSION + '/presence', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_KEY }, body: JSON.stringify({ session: SESSION, chatId: c, presence: 'typing' }) });
+      if (r && r.ok) { console.log('[v484] typing ok'); return true; }
+      globalThis.v484TypingReason = (r && r.status === 404) ? 'endpoint_missing' : ('http_' + String(r && r.status));
+      console.log('[v484] typing status ' + String(r && r.status));
+      return false;
+    } catch (e) { globalThis.v484TypingReason = 'transport_failed'; console.log('[v484] typing failed: ' + String((e && e.message) || e)); return false; }
+  };
+  console.log('[v484] typing via /presence');
+} catch (e) { console.log('[v484] skip ' + e.message); }
