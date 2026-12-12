@@ -486,3 +486,48 @@ try {
   };
   console.log('[v478] personal gate on ownerAnswer armed');
 } catch (e) { console.log('[v478] skip ' + e.message); }
+
+// v481: هوية الطرف التاني في الشاتس غير شات محمد + حفظ الاسم المصرّح بيه لكل شات لوحده
+try {
+  var v481Names = new Map();
+  var v481IsOwner = function (chatId) { try { return OWN_IDS.has(String(chatId || '')); } catch (e) { return false; } };
+  var v481NameOf = function (chatId) { try { return String(v481Names.get(String(chatId || '')) || ''); } catch (e) { return ''; } };
+  var v481H = handleMessage;
+  handleMessage = async function (p) {
+    try {
+      var c = String((p && (p.from || p.chatId)) || '');
+      var t = String((p && (p.body || p.text)) || '');
+      if (c && t && !v481IsOwner(c) && t.length < 60) {
+        var m = v474Norm(t).replace(/[^\u0621-\u064Aa-z ]+/g, ' ').replace(/\s+/g, ' ').trim().match(/^(?:انا|اسمي|انا اسمي)\s+([\u0621-\u064A]{2,20})$/);
+        if (m && !/^(مين|ايه|مش|عارف|فاكر|بتاع|هنا|زعلان|تعبان|مبسوط|جديد|معاك)$/.test(m[1])) {
+          v481Names.set(c, m[1]);
+          console.log('[v481] name captured for chat=' + c + ' name=' + m[1]);
+          try { await audit(c, 'name captured', 'name_saved', 'v481 chat-scoped'); } catch (e) {}
+        }
+      }
+    } catch (e) {}
+    return v481H(p);
+  };
+  var v481OA = ownerAnswer;
+  var v481AskName = /(فاكر اسمي|اسمي ايه|اسمي إيه|تفتكر اسمي|فاكره اسمي|عرفت اسمي)/;
+  ownerAnswer = async function (chatId, text) {
+    var c = String(chatId || '');
+    if (v481IsOwner(c)) return v481OA(chatId, text);
+    var raw = String(text == null ? '' : text);
+    var n = v474Norm(raw);
+    var nm = v481NameOf(c);
+    if (v481AskName.test(n)) {
+      try { await audit(c, raw.slice(0, 80), 'identity', nm ? 'v481 name known' : 'v481 name unknown'); } catch (e) {}
+      return nm ? ('اسمك ' + nm + '.') : 'معنديش المعلومة دي.';
+    }
+    var k = '';
+    try { k = v476Kind(n); } catch (e) { k = ''; }
+    if (k === 'rel' || k === 'love') {
+      try { await audit(c, raw.slice(0, 80), 'identity', 'v481 other-party ' + k); } catch (e) {}
+      if (k === 'love') return nm ? ('أنا مساعدك يا ' + nm + '، ومش عندي مشاعر — بس شغلي إني أساعدك.') : 'أنا مساعدك، ومش عندي مشاعر — بس شغلي إني أساعدك.';
+      return nm ? ('إنت ' + nm + '، وأنا ليث مساعدك.') : 'أنا ليث، مساعدك على واتساب.';
+    }
+    return v481OA(chatId, text);
+  };
+  console.log('[v481] other-party identity + chat-scoped name capture armed');
+} catch (e) { console.log('[v481] skip ' + e.message); }
