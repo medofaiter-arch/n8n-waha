@@ -2559,3 +2559,27 @@ try {
   };
   console.log('[v532] guard cap 5/min per chat counted before the guard bypass + loop breaker');
 } catch (e) { console.log('[v532] skip ' + e.message); }
+// v533: نفس الحدث مايتعالجش مرتين — wa_id متخزن في الداتابيز، فالحارس بيعيش بعد الريستارت
+try {
+  try { pool.query('alter table audit_log add column if not exists wa_id text').catch(function () {}); } catch (e) {}
+  try { pool.query('create index if not exists audit_log_wa_idx on audit_log (wa_id)').catch(function () {}); } catch (e) {}
+  var v533H = handleMessage;
+  handleMessage = async function (p) {
+    var c = String((p && (p.from || p.chatId)) || '');
+    var t = String((p && (p.body || p.text)) || '');
+    var waId = String((p && p.id) || '');
+    if (c && t && waId && !/^sweep-/i.test(waId)) {
+      try {
+        var dup = await pool.query("select id from audit_log where wa_id=$1 and kind in ('in','inbound','sent','in_wa') limit 1", [waId]);
+        if (dup.rows.length) {
+          console.log('[v533] duplicate event after restart ignored wa_id=' + waId.slice(0, 24));
+          try { await audit(c, t.slice(0, 60), 'duplicate_inbound_id', 'v533 wa_id already handled'); } catch (e) {}
+          return;
+        }
+        await pool.query("insert into audit_log (chat_id, text, kind, reason, build, wa_id) values ($1,$2,'in_wa',$3,$4,$5)", [c, String(t).slice(0, 500), 'v533 first sight of this wa_id', 'v533', waId]);
+      } catch (e) { console.log('[v533] dup check failed: ' + String((e && e.message) || e)); }
+    }
+    return v533H(p);
+  };
+  console.log('[v533] persistent wa_id dedup across restarts');
+} catch (e) { console.log('[v533] skip ' + e.message); }
