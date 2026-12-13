@@ -2583,3 +2583,22 @@ try {
   };
   console.log('[v533] persistent wa_id dedup across restarts');
 } catch (e) { console.log('[v533] skip ' + e.message); }
+// v534: paused قفل حقيقي على أعمق نقطة إرسال — بيمنع حتى شات محمد (الكونسول) والتذكيرات
+try {
+  var v534Send = send;
+  send = async function (chatId, text, opts) {
+    var locked = false;
+    try {
+      var e1 = String(process.env.PAUSED || process.env.V531_PAUSED || '').trim();
+      if (e1 === '1') locked = true;
+      if (!locked) { if ((await getSetting('paused', '0')) === '1') locked = true; }
+    } catch (e) { locked = false; }
+    if (locked) {
+      try { await audit(String(chatId || ''), String(text == null ? '' : text).slice(0, 120), 'blocked_paused', 'v534 hard lock'); } catch (e) {}
+      console.log('[v534] paused hard lock, send blocked chat=' + chatId);
+      return false;
+    }
+    return v534Send(chatId, text, opts);
+  };
+  console.log('[v534] paused blocks every send path including console and reminders');
+} catch (e) { console.log('[v534] skip ' + e.message); }
