@@ -3433,7 +3433,7 @@ const server = http.createServer(async (req, res) => {
         const kD = String(p.id || '');
         const nD = Date.now();
         for (const [k, ts] of HOOK_SEEN) { if (nD - ts > 120000) HOOK_SEEN.delete(k); }
-        if (HOOK_SEEN.has(kD)) { console.log('[dedupe] same message delivered twice, skipped: ' + kD); return; }
+        if (HOOK_SEEN.has(kD)) { console.log('[dedupe] same message delivered twice, skipped: ' + kD); audit(String(p.from || ''), String(p.body || '').slice(0, 120), 'duplicate_inbound_id', 'hook_seen same id <120s').catch(function () {}); return; }
         HOOK_SEEN.set(kD, nD);
       }
       handleMessage(p).catch((e) => console.error('[webhook]', e.message));
