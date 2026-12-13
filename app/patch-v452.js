@@ -2503,6 +2503,8 @@ try {
 // v532: سقف الحارس + قاطع الحلقة — الحساب قبل استثناء الـguard، والسقف لكل شات
 try {
   var v532GuardAt = {};
+  var v532ChatAt = {};
+  var v532CapNotified = {};
   var v532LastTxt = {};
   var v532Notified = {};
   var v532Send = send;
@@ -2511,6 +2513,21 @@ try {
     var c = String(chatId || '');
     var t = (text == null) ? '' : String(text);
     var isGuard = !!(opts && opts.guard === true);
+    var nowC = Date.now();
+    var allAt = (v532ChatAt[c] || []).filter(function (x) { return nowC - x < 60000; });
+    if (allAt.length >= 8) {
+      v532ChatAt[c] = allAt;
+      try { await audit(c, t.slice(0, 60), 'chat_rate_cap', 'v532 8 sends/min per chat'); } catch (e) {}
+      console.log('[v532] chat rate cap hit chat=' + c);
+      var lastC = Number(v532CapNotified[c] || 0);
+      if (!lastC || nowC - lastC > 600000) {
+        v532CapNotified[c] = nowC;
+        try { await v532Send(c, '⚠️ وقفت الإرسال في الشات ده مؤقتًا — كمية رسايل غير طبيعية.', { guard: true }); } catch (e) {}
+      }
+      return false;
+    }
+    allAt.push(nowC);
+    v532ChatAt[c] = allAt;
     var st = v532LastTxt[c] || { text: '', n: 0, at: 0 };
     var nowT = Date.now();
     if (t && t === st.text && (nowT - Number(st.at || 0)) < 120000) { st.n += 1; } else { st.text = t; st.n = 1; }
