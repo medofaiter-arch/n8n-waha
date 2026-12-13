@@ -2781,6 +2781,20 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ chat: simChat, text: simText, final: String(simFinal == null ? '' : simFinal), has_sources: /المصادر/.test(String(simFinal || '')), searched: simRows.some((r) => String(r.kind || '') === 'search_q'), audit: simRows, captured: simCaptured, opened: simOpened, error: simErr }));
     }
+    if (req.method === 'POST' && url.pathname === '/admin/health-deep') {
+      if (!ok) { res.writeHead(404); return res.end('not found'); }
+      const out = { at: new Date().toISOString(), paused: await getSetting('paused', '0') };
+      try { const r = await pool.query('select 1 as x'); out.db = r.rows.length === 1 ? 'ok' : 'bad'; } catch (e) { out.db = 'fail'; }
+      try { const r = await fetch(WAHA + '/api/sessions', { headers: { 'X-Api-Key': WAHA_KEY } }); const j = await r.json(); out.waha = (j && j[0] && j[0].status) || 'unknown'; } catch (e) { out.waha = 'fail'; }
+      out.gemini = GEMINI_KEY ? 'present' : 'missing';
+      try { out.groq = GROQ_KEY ? 'present' : 'missing'; } catch (e) { out.groq = 'unknown'; }
+      try {
+        const r2 = await pool.query("select kind, count(*)::int as n from audit_log where created_at > now() - interval '24 hours' and kind in ('provider_error','model_failed','search_capped','rate cap','guard_cap_hit','loop_breaker_tripped','blocked') group by kind order by n desc");
+        out.alerts_24h = r2.rows;
+      } catch (e) { out.alerts_24h = []; }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify(out));
+    }
     if (url.pathname === '/admin/compose') {
       if (!ok) { res.writeHead(404); return res.end('not found'); }
       // اختبار التأليف من الحقائق بس. مفيش أي إرسال هنا.
