@@ -2500,3 +2500,45 @@ try {
   };
   console.log('[v531] paused env priority + sweep replay cannot flip it');
 } catch (e) { console.log('[v531] skip ' + e.message); }
+// v532: سقف الحارس + قاطع الحلقة — الحساب قبل استثناء الـguard، والسقف لكل شات
+try {
+  var v532GuardAt = {};
+  var v532LastTxt = {};
+  var v532Notified = {};
+  var v532Send = send;
+  var v532Limit = 5;
+  send = async function (chatId, text, opts) {
+    var c = String(chatId || '');
+    var t = (text == null) ? '' : String(text);
+    var isGuard = !!(opts && opts.guard === true);
+    var st = v532LastTxt[c] || { text: '', n: 0, at: 0 };
+    var nowT = Date.now();
+    if (t && t === st.text && (nowT - Number(st.at || 0)) < 120000) { st.n += 1; } else { st.text = t; st.n = 1; }
+    st.at = nowT;
+    v532LastTxt[c] = st;
+    if (t && st.n >= 3) {
+      try { await audit(c, t.slice(0, 60), 'loop_breaker_tripped', 'v532 3 identical consecutive replies'); } catch (e) {}
+      console.log('[v532] loop breaker tripped chat=' + c);
+      var lastN = Number(v532Notified[c] || 0);
+      if (!lastN || Date.now() - lastN > 600000) {
+        v532Notified[c] = Date.now();
+        try { await v532Send(c, '⚠️ وقفت الردود المتكررة في الشات ده — محتاج مراجعة.', { guard: true }); } catch (e) {}
+      }
+      return false;
+    }
+    if (isGuard) {
+      var now = Date.now();
+      var arr = (v532GuardAt[c] || []).filter(function (x) { return now - x < 60000; });
+      if (arr.length >= v532Limit) {
+        v532GuardAt[c] = arr;
+        try { await audit(c, t.slice(0, 60), 'guard_cap_hit', 'v532 guard cap ' + v532Limit + '/min'); } catch (e) {}
+        console.log('[v532] guard cap hit chat=' + c);
+        return false;
+      }
+      arr.push(now);
+      v532GuardAt[c] = arr;
+    }
+    return v532Send(chatId, t, opts);
+  };
+  console.log('[v532] guard cap 5/min per chat counted before the guard bypass + loop breaker');
+} catch (e) { console.log('[v532] skip ' + e.message); }
