@@ -925,7 +925,8 @@ async function reminderTick() {
   try {
     const r = await pool.query('select id, chat_id, text from reminders where sent=false and due_at <= now() order by id limit 10');
     for (const row of r.rows) {
-      await send(row.chat_id, '⏰ تذكير: ' + row.text).catch((e) => console.log('[remind] send failed: ' + e.message));
+      const okR = await send(row.chat_id, '⏰ تذكير: ' + row.text).catch((e) => { console.log('[remind] send failed: ' + e.message); return false; });
+      if (okR === false) { console.log('[remind] held by paused/block #' + row.id); continue; }
       await pool.query('update reminders set sent=true where id=$1', [row.id]);
       console.log('[remind] fired #' + row.id + ' ' + row.chat_id);
     }
