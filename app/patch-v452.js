@@ -2716,3 +2716,28 @@ try {
   }
   console.log('[v535] paused lock armed on sticker/reaction/voice/file/typing');
 } catch (e) { console.log('[v535b] skip ' + e.message); }
+// v536: قالب التحية مايمسكش سؤال — لو الرسالة فيها سؤال/طلب واضح، التحية تتخطى والمسار العادي يكمل
+// نفس منطق v535Asks: شكل الرسالة (؟ / رابط / رقم+معامل / أداة استفهام أو طلب)، مفيش قاموس أسئلة.
+try {
+  var v536Asks = (typeof v535Asks === 'function') ? v535Asks : function () { return false; };
+  var v536Route = needsWebSearch;
+  needsWebSearch = function (t) {
+    var r = v536Route(t);
+    try {
+      if (typeof V424_REASON !== 'undefined' && V424_REASON === 'greeting' && v536Asks(t, false)) {
+        V424_REASON = '';
+        console.log('[v536] greeting template skipped: the message asks something');
+        audit('chat', String(t || '').slice(0, 60), 'greeting_skipped', 'v536 asks-something').catch(function () {});
+      }
+    } catch (e) {}
+    return r;
+  };
+  if (typeof v517IsSocial === 'function') {
+    var v536Social = v517IsSocial;
+    v517IsSocial = function (q) {
+      try { if (v536Asks(q, false)) return false; } catch (e) {}
+      return v536Social(q);
+    };
+  }
+  console.log('[v536] greeting templates yield to real questions');
+} catch (e) { console.log('[v536] skip ' + e.message); }
